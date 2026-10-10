@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type BrowserContext, type Page } from "playwright";
+import { chromium, type BrowserContext, type Frame, type Page } from "playwright";
 import type { Bootstrap, DraftRequest, LogApplicationRequest, SaveAnswersRequest } from "@kestrel/shared";
 import { answers, profile } from "../test/profile";
 
@@ -61,11 +61,13 @@ export function startApi(): { server: Server; recorded: Recorded } {
 }
 
 export async function launch(): Promise<BrowserContext> {
-  const dist = here("../dist");
+  const dist = here("../dist-e2e"); // built for the stand-in API on PORT; see the e2e:* scripts
   const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), "kestrel-e2e-")), {
     channel: "chromium", // full Chromium: its headless mode can load extensions
     headless: process.env.HEADED !== "1",
     viewport: { width: 1360, height: 900 },
+    // Several systems word their labels and pick their defaults (phone prefix) from the browser's locale.
+    locale: "en-US", timezoneId: "America/Los_Angeles",
     args: [`--disable-extensions-except=${dist}`, `--load-extension=${dist}`],
   });
   const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
@@ -75,23 +77,39 @@ export async function launch(): Promise<BrowserContext> {
   return context;
 }
 
+/** A page, or the frame inside it that holds the form (iCIMS and embedded boards render theirs in an iframe). */
+export type Surface = Page | Frame;
+
+/** The frame Kestrel mounted its panel in: wherever the application form is. */
+export async function panelFrame(page: Page, timeout = 45_000): Promise<Frame> {
+  const end = Date.now() + timeout;
+  for (;;) {
+    for (const f of page.frames()) {
+      if (await f.locator("[data-testid='kestrel-tab'], [data-testid='kestrel-fill']").count().catch(() => 0)) return f;
+    }
+    if (Date.now() > end) throw new Error("The Kestrel panel did not appear in any frame of this page");
+    await page.waitForTimeout(300);
+  }
+}
+
 /** Opens the panel and runs autofill; resolves when the report is on screen. */
-export async function autofill(page: Page): Promise<void> {
-  await page.getByTestId("kestrel-tab").click({ timeout: 15_000 });
-  await page.getByTestId("kestrel-fill").click();
+export async function autofill(page: Surface): Promise<void> {
+  await page.getByTestId("kestrel-tab").click({ timeout: 30_000 });
+  // The profile is fetched through the service worker, which can take a while to wake on a busy machine.
+  await page.getByTestId("kestrel-fill").click({ timeout: 90_000 });
   await reportReady(page);
 }
 
-export async function reportReady(page: Page, step?: string): Promise<void> {
+export async function reportReady(page: Surface, step?: string): Promise<void> {
   // On a wizard, first wait for the panel to notice the new step (it clears the old report when it does).
-  if (step) await page.locator(".sub", { hasText: `Step: ${step}` }).waitFor({ timeout: 15_000 });
-  await page.getByTestId("kestrel-stats").waitFor({ timeout: 60_000 });
-  await page.getByTestId("kestrel-fill").filter({ hasNotText: "Filling" }).waitFor({ timeout: 60_000 });
+  if (step) await page.locator(".sub", { hasText: `Step: ${step}` }).waitFor({ timeout: 30_000 });
+  await page.getByTestId("kestrel-stats").waitFor({ timeout: 120_000 });
+  await page.getByTestId("kestrel-fill").filter({ hasNotText: "Filling" }).waitFor({ timeout: 120_000 });
 }
 
 export interface PanelItem { status: string; label: string; detail: string }
 
-export async function readPanel(page: Page): Promise<PanelItem[]> {
+export async function readPanel(page: Surface): Promise<PanelItem[]> {
   // Collapsed <details> still hold their items in the DOM.
   return page.locator(".item").evaluateAll((els) =>
     els.map((el) => ({

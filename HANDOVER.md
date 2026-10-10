@@ -27,8 +27,10 @@ These are standing instructions. Do not relitigate them.
 
 | Area | Evidence |
 |---|---|
-| Field taxonomy, option matching, answer memory | `npm test` — 23 tests in `packages/shared` |
-| Autofill engine on real Lever, Greenhouse, Ashby, Workable markup | `npm test` — 15 tests in `apps/extension`, fixtures cut from live forms |
+| Field taxonomy, option matching, answer memory | `npm test` — 32 tests in `packages/shared` |
+| Autofill engine on real Lever, Greenhouse, Ashby, Workable, Rippling, BambooHR, Dayforce, Jobvite, SuccessFactors, Taleo Business Edition and UKG Ready markup | `npm test` — 56 tests in `apps/extension`, fixtures cut from live forms |
+| The same engine on live forms of ten systems, writes blocked | `npm run test:live` — no failed fields on any of them (2026-10-09) |
+| Recognising the sign-in / email / consent / bot-check page on the twelve systems that have one | `npm run test:gates` — all recognised on live sites; 13 fixtures in `apps/extension/test/fixtures/gates` |
 | Workday-style multi-step forms | `npm run test:e2e` — real Chromium, built extension, practice wizard served under a `*.myworkdayjobs.com` URL |
 | Whole product: sign-up → resume → live roles → ranking → connect extension → Autopilot → submit → tracker | `npm run test:journey` (needs `npm run dev` running) |
 | Real forms, real profile, no submit | `apps/extension/e2e/real.ts fill` on Greenhouse, Lever, Ashby postings: no failed fields |
@@ -39,7 +41,9 @@ These are standing instructions. Do not relitigate them.
 - **Greenhouse submissions stop at an emailed security code** when run from an automated browser. **Lever stops at a CAPTCHA.** Both are the sites scoring the browser as a bot. Autopilot detects each, stops, and leaves the tab filled.
 - **Workday has never met a live tenant.** It is verified against `apps/web/public/practice/workday.html`, a behavioural simulator built from documented selectors. Reaching a real Workday form requires an account on the employer's tenant.
 - **The Claude back-ends have never run.** `apps/web/src/lib/llm/index.ts` type-checks against the SDK, but no API key was available and the local `claude` CLI returned 403 on the build machine. Everything "AI" so far came from the template drafter in `lib/llm/mock.ts`, or from answers written by hand into `seed/owner/answers.json`.
-- iCIMS, SmartRecruiters, Oracle, Taleo, SuccessFactors and the long tail run on the general engine only and are untested.
+- **Workday, iCIMS, Oracle, Taleo Enterprise, ADP, UKG Pro and classic SuccessFactors: the form itself is untested**, because it only exists for a signed-in candidate. What is tested is that Kestrel recognises their gate and types nothing into it. SmartRecruiters refuses automated browsers outright. `npm run supervise` is the tool for closing this with a person signing in; see [docs/ATS-SUPPORT.md](docs/ATS-SUPPORT.md).
+- Dayforce, Jobvite and UKG Ready are verified on their first step only: later steps need a save, which the live test blocks.
+- Paylocity, JazzHR, Teamtailor, Recruitee, Breezy and Personio run on the general engine only and are untested.
 - No billing, minimal first-party auth, resumes stored base64 in Postgres, practice endpoints unauthenticated. See "Before this meets real users" in the README.
 
 ## Open work, most valuable first
@@ -49,7 +53,7 @@ These are standing instructions. Do not relitigate them.
 3. **Missing facts in the owner's profile:** earliest start date (required by some forms, for example OpenAI's). Pronouns and all self-identification answers are set to "decline" only because no values were given; confirm or replace them.
 4. **Feed quality for the owner:** non-US postings rank highly because there is no country preference. Add one to `preferences` and honour it in `lib/queries.ts`.
 5. **A second document slot** for a cover-letter PDF (the owner has one in `seed/owner/`), and server-rendered PDFs so tailored resumes can be attached.
-6. **A supervised Workday pass** on real tenants, with the owner signed in.
+6. **Supervised passes on the gated systems**, with a person signed in: Workday first, then iCIMS, Oracle, Taleo, ADP, UKG Pro. `npm run supervise -- <name> <url>` does everything but the sign-in and saves each step's markup, so each pass should end with a fixture and a test. The owner said dummy accounts are fine for this (2026-10-09); creating them is still a person's job, not the assistant's.
 7. Billing, managed auth, object storage, Chrome Web Store packaging, legal review. All listed in the README.
 
 ## How to get a working local setup from this repo
@@ -96,7 +100,11 @@ HEADED=1 npx tsx e2e/real.ts submit <jobId>    # Autopilot in submit mode: SENDS
 - **A form can drop an answer after a later one lands.** `runAutofill` ends with a read-back that re-enters or reports it, and Autopilot re-fills before pressing Submit and once more if the form reports a missing field.
 - **The extension panel leaves the bottom strip of the page free** so wizard buttons stay clickable. Do not make it full height.
 - **Ingest keeps every posting** (~14,000). The feed scores at most the newest 4,000 in the person's families per request and caches the posting-side work per job.
-- **`npm run e2e:workday` and `e2e:live` rebuild the extension for port 3999 and then rebuild it for port 3000.** If one is interrupted, run `npm run build:ext` before using the extension against the dev server.
+- **The e2e suites build their own copy of the extension into `apps/extension/dist-e2e`** (wired to the stand-in API on port 3999). `dist` is only ever written by `npm run build:ext`, so a test run cannot replace the build loaded in someone's Chrome.
+- **A dropdown must be tied to its own list.** While one list animates shut the next is opening, and "the last listbox on the page" is then the wrong one. `drivers.ts` ignores rows that were on screen before it opened anything, and prefers a list the control names (`aria-controls`, `aria-owns`, `data-menu-id`).
+- **Synthetic clicks do not open every dropdown.** BambooHR's opens on the keyboard only, SuccessFactors' on a click on the input rather than its wrapper. The drivers try several ways in turn.
+- **A list's empty row ("No Selection") can look like "No".** `matchOption` blanks such rows before matching.
+- **The e2e suites time out on a heavily loaded machine** (the profile is fetched through the service worker, which can take many seconds to answer). If the panel sits on "Loading your profile…", check the load before suspecting the code.
 
 ## Where to look
 
@@ -110,6 +118,8 @@ HEADED=1 npx tsx e2e/real.ts submit <jobId>    # Autopilot in submit mode: SENDS
 | Autopilot (queue runner; in-page routine) | `apps/extension/src/background.ts`; `autopilot()` in `src/content/index.ts` |
 | Which button is Submit | `apps/extension/src/engine/advance.ts` |
 | Supported sites and manifest hosts | `apps/extension/src/engine/ats.ts` |
+| What one system does differently (wizard step, upload slots) | `apps/extension/src/engine/sites.ts` |
+| Sign-in / consent / bot-check pages | `apps/extension/src/engine/gate.ts` |
 | Role families, exclusions | `apps/web/src/lib/jobs/roles.ts` |
 | Fit scoring | `apps/web/src/lib/jobs/match.ts`, `lexicon.ts` |
 | The feed and its per-person rules | `apps/web/src/lib/queries.ts` |

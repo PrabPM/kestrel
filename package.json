@@ -13,7 +13,9 @@
     "typecheck": "npm run typecheck -w @kestrel/shared && npm run typecheck -w @kestrel/extension && npm run typecheck -w @kestrel/web",
     "test:e2e": "npm run e2e:workday -w @kestrel/extension",
     "test:journey": "npm run e2e:journey -w @kestrel/extension",
-    "test:live": "npm run e2e:live -w @kestrel/extension"
+    "test:live": "npm run e2e:live -w @kestrel/extension",
+    "test:gates": "npm run e2e:gates -w @kestrel/extension",
+    "supervise": "npm run supervise -w @kestrel/extension --"
   },
   "engines": {
     "node": ">=22"

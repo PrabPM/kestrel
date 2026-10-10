@@ -1,6 +1,7 @@
 node_modules
 .next
 dist
+dist-e2e
 .env
 .env.local
 .data
@@ -14,3 +15,7 @@ playwright-report
 # seed/owner (the owner's profile, answers and resume) IS committed, so this repo must stay private.
 apps/web/seed/**/credentials.local.json
 apps/web/seed/**/real-run-*/
+
+# Supervised runs: the browser profile holds the tester's sign-in; captures are raw pages from signed-in sites.
+apps/extension/.profiles
+apps/extension/e2e/captures

@@ -70,7 +70,11 @@ export function isHidden(el: HTMLElement): boolean {
 }
 
 export function inOwnUi(el: Element): boolean {
-  return !!el.closest(`[${UI_ATTR}]`);
+  // The panel lives in a shadow root, and closest() stops at its boundary: climb through the host.
+  for (let n: Element | null = el; n; n = (n.getRootNode() as ShadowRoot).host ?? null) {
+    if (n.closest(`[${UI_ATTR}]`)) return true;
+  }
+  return false;
 }
 
 let uidCounter = 0;

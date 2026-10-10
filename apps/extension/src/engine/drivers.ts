@@ -19,6 +19,8 @@ export type WriteResult = { ok: true; shown: string } | { ok: false; reason: str
 
 const PLACEHOLDER = /^(select|choose|please select|pick|search|type|start typing|none|n\/a|-+|—+|\.\.\.)\b|^$/i;
 const fail = (reason: string, noMatch = false): WriteResult => ({ ok: false, reason, noMatch });
+/** "Select…", "–Select–", "Choose": what an empty dropdown shows. */
+const isPlaceholder = (t: string) => PLACEHOLDER.test(t.replace(/^[\s–—-]+|[\s–—-]+$/g, ""));
 
 function comboShell(input: HTMLElement): HTMLElement {
   return (
@@ -37,26 +39,29 @@ export function readValue(f: Field): string {
     case "select": {
       const sel = f.el as unknown as HTMLSelectElement;
       const opt = sel.options[sel.selectedIndex];
-      if (!opt || !opt.value || PLACEHOLDER.test((opt.textContent || "").trim())) return "";
+      if (!opt || !opt.value || isPlaceholder((opt.textContent || "").trim())) return "";
       return (opt.textContent || "").trim();
     }
     case "radio": {
       const i = (f.members as HTMLInputElement[]).findIndex((m) => m.checked);
-      return i >= 0 ? f.options[i] : "";
+      // Some forms pre-check a "No Selection" row: that is the absence of an answer, not one.
+      return i >= 0 && !/^(no selection|not selected|none selected|select( one)?|please select|-+)$/i.test(f.options[i].trim()) ? f.options[i] : "";
     }
     case "checkbox":
       return el.checked ? "checked" : "";
     case "checkbox_group":
       return (f.members as HTMLInputElement[]).map((m, i) => (m.checked ? f.options[i] : "")).filter(Boolean).join("; ");
     case "combobox": {
+      const ant = el.closest(".ant-select");
+      if (ant) return text(ant.querySelector(".ant-select-selection-item"));
       const shell = comboShell(el);
       const shown = shell.querySelector("[class*='single-value' i], [class*='singleValue' i], [class*='multi-value__label' i], [class*='multiValue' i]");
       const t = shown ? text(shown) : (el.value || "").trim();
-      return PLACEHOLDER.test(t) && !el.value ? "" : t;
+      return isPlaceholder(t) && !el.value ? "" : t;
     }
     case "listbox_button": {
       const t = text(el);
-      return PLACEHOLDER.test(t) ? "" : t;
+      return isPlaceholder(t) ? "" : t;
     }
     case "multiselect": {
       // Most specific first: the label node, else the chip, else the list row.
@@ -146,18 +151,42 @@ export async function writeText(f: Field, raw: string, bridge?: Bridge, opts: { 
 
 // ---- choices --------------------------------------------------------------
 
-function visibleOptions(anchor: HTMLElement): HTMLElement[] {
-  const doc = anchor.ownerDocument;
-  const pick = (root: ParentNode | null) =>
-    root ? Array.from(root.querySelectorAll<HTMLElement>("[role='option'], [data-automation-id='promptOption'], [data-automation-id='promptLeafNode']")).filter((o) => !inOwnUi(o) && !isHidden(o) && o.getAttribute("aria-disabled") !== "true") : [];
+const OPTION = "[role='option'], [data-automation-id='promptOption'], [data-automation-id='promptLeafNode']";
 
-  for (const attr of ["aria-controls", "aria-owns"]) {
+/** Every option row on screen right now: taken before a dropdown is opened, these are some other control's. */
+function optionsOnScreen(doc: Document): Set<HTMLElement> {
+  return new Set(deepQueryAll<HTMLElement>(doc, OPTION).filter((o) => !inOwnUi(o) && !isHidden(o)));
+}
+
+/**
+ * The rows of the dropdown `anchor` has just opened. `stale` are rows that were already on screen
+ * before it was opened (the last dropdown, still closing): never ours, unless the control names
+ * the list they sit in.
+ */
+function visibleOptions(anchor: HTMLElement, stale?: Set<HTMLElement>): HTMLElement[] {
+  const doc = anchor.ownerDocument;
+  const all = (root: ParentNode | null) =>
+    root ? Array.from(root.querySelectorAll<HTMLElement>(OPTION)).filter((o) => !inOwnUi(o) && !isHidden(o) && o.getAttribute("aria-disabled") !== "true") : [];
+  const pick = (root: ParentNode | null) => all(root).filter((o) => !stale?.has(o));
+
+  // A list the control names itself is the surest. Its rows may be menu items rather than options (BambooHR).
+  const named = (root: HTMLElement | null) => {
+    const opts = all(root);
+    return opts.length || !root ? opts : Array.from(root.querySelectorAll<HTMLElement>("[role='menuitem'], [role='menuitemradio']")).filter((o) => !isHidden(o) && o.getAttribute("aria-disabled") !== "true");
+  };
+  let ownList = false;
+  for (const attr of ["aria-controls", "aria-owns", "data-menu-id"]) {
     const ids = (anchor.getAttribute(attr) || "").split(/\s+/).filter(Boolean);
     for (const id of ids) {
-      const opts = pick(byId(anchor, id));
+      const list = byId(anchor, id);
+      const opts = named(list);
       if (opts.length) return opts;
+      if (list && !isHidden(list)) ownList = true;
     }
   }
+  // The control names its list and that list is open but still loading: wait for it. Looking further
+  // afield would pick up the rows of whichever dropdown was open a moment ago.
+  if (ownList) return [];
   // Menu rendered next to the control (react-select default)…
   for (let n: HTMLElement | null = anchor.parentElement, d = 0; n && d < 5; n = n.parentElement, d++) {
     const opts = pick(n);
@@ -172,14 +201,14 @@ function visibleOptions(anchor: HTMLElement): HTMLElement[] {
   return [];
 }
 
-async function settledOptions(anchor: HTMLElement, timeout: number): Promise<HTMLElement[]> {
+async function settledOptions(anchor: HTMLElement, timeout: number, stale?: Set<HTMLElement>): Promise<HTMLElement[]> {
   // Async typeaheads repaint as results arrive; wait until the list stops changing.
   let last = "";
   let stableSince = Date.now();
   const end = Date.now() + timeout;
   let opts: HTMLElement[] = [];
   while (Date.now() < end) {
-    opts = visibleOptions(anchor);
+    opts = visibleOptions(anchor, stale);
     const sig = opts.map((o) => text(o)).join("|");
     if (sig !== last) { last = sig; stableSince = Date.now(); }
     else if (opts.length && Date.now() - stableSince >= 250) break;
@@ -196,7 +225,10 @@ function query(key: FieldKey, value: string): string {
 }
 
 function chooseIndex(key: FieldKey, value: string, opts: HTMLElement[], typed: string): number {
-  const labels = opts.map((o) => text(o));
+  return chooseLabel(key, value, opts.map((o) => text(o)), typed);
+}
+
+function chooseLabel(key: FieldKey, value: string, labels: string[], typed: string): number {
   let idx = matchOption(key, value, labels);
   // Location / school typeaheads return "San Francisco, California, United States": accept the first hit that starts with what we typed.
   if (idx < 0 && typed && (key === "location" || key === "city" || key === "school" || key === "edu_school" || key === "edu_field" || key === "field_of_study")) {
@@ -211,20 +243,99 @@ function closePopup(anchor: HTMLElement): void {
   blur(anchor);
 }
 
+/**
+ * Ant Design select (Dayforce and many in-house career sites). Its options live in a virtual list
+ * appended to <body>: only the rows in view exist, and the role="option" nodes it keeps for screen
+ * readers cannot be clicked. So: open the list, narrow it by typing when the select is searchable,
+ * otherwise walk it, then click the real row.
+ */
+async function writeAntSelect(f: Field, key: FieldKey, value: string): Promise<WriteResult> {
+  const input = f.el as HTMLInputElement;
+  const shell = input.closest(".ant-select") as HTMLElement;
+  const doc = input.ownerDocument;
+  const visibleLists = () => Array.from(doc.querySelectorAll<HTMLElement>(".ant-select-dropdown")).filter((d) => !d.classList.contains("ant-select-dropdown-hidden") && !isHidden(d));
+  const rows = (d: HTMLElement) => Array.from(d.querySelectorAll<HTMLElement>(".ant-select-item-option")).filter((o) => !o.classList.contains("ant-select-item-option-disabled"));
+  const label = (o: HTMLElement) => (o.getAttribute("title") || text(o)).trim();
+  const shown = () => text(shell.querySelector(".ant-select-selection-item"));
+
+  // The previous select's list is still on screen while it animates shut. Ours is the one that
+  // appears after the click (or the one holding this input's own listbox id).
+  const before = new Set(visibleLists());
+  const own = () => (byId(input, input.getAttribute("aria-controls") || "")?.closest(".ant-select-dropdown") as HTMLElement | null) ?? null;
+  focus(input);
+  click((shell.querySelector(".ant-select-selector") as HTMLElement | null) ?? shell);
+  let list = await waitFor(() => { const d = own() ?? visibleLists().find((x) => !before.has(x)); return d && !isHidden(d) && rows(d).length ? d : null; }, 2500);
+  // Nothing new appeared: once the old lists have gone, whatever is open is ours.
+  if (!list) { await sleep(300); const open = visibleLists(); list = open.length === 1 && rows(open[0]).length ? open[0] : null; }
+  if (!list) { closePopup(input); return fail("The dropdown did not open"); }
+
+  const menu = list;
+  const holder = menu.querySelector<HTMLElement>(".rc-virtual-list-holder");
+  // Rows are only missing when the list is virtual: taller than its window *and* rendering fewer rows than fit that height.
+  const scrolls = !!holder && holder.scrollHeight > holder.clientHeight + 4 && rows(menu).length * 24 < holder.scrollHeight;
+  const find = (typed: string) => { const r = rows(menu); const i = chooseLabel(key, value, r.map(label), typed); return i >= 0 ? r[i] : null; };
+  // Every row is on screen: choose among them. Otherwise a near-miss in view could beat the right row further down.
+  let target = scrolls ? null : find("");
+  if (!target && scrolls && !input.readOnly) {
+    const typed = query(key, value);
+    if (typed) {
+      typeKeys(input, typed);
+      await sleep(400);
+      target = find(typed);
+      if (!target) { setNativeValue(input, ""); fire(input, "input"); await sleep(200); }
+    }
+  }
+  if (!target && scrolls && holder) {
+    const at = new Map<string, number>();
+    const stride = Math.max(64, holder.clientHeight - 64);
+    for (let top = 0, guard = 0; guard < 400; top += stride, guard++) {
+      holder.scrollTop = top;
+      fire(holder, "scroll");
+      await sleep(50);
+      for (const r of rows(menu)) if (!at.has(label(r))) at.set(label(r), top);
+      if (top + holder.clientHeight >= holder.scrollHeight) break;
+    }
+    const labels = [...at.keys()];
+    const i = chooseLabel(key, value, labels, "");
+    if (i >= 0) {
+      holder.scrollTop = at.get(labels[i])!;
+      fire(holder, "scroll");
+      await sleep(80);
+      target = rows(menu).find((r) => label(r) === labels[i]) ?? null;
+    }
+  }
+  if (!target) { closePopup(input); return fail("No option matches your saved answer", true); }
+  const chosen = label(target);
+  click(target);
+  const got = await waitFor(() => shown(), 1000);
+  if (!got) closePopup(input);
+  return got ? { ok: true, shown: got } : fail(`Could not select "${chosen}"`);
+}
+
 async function writeCombobox(f: Field, key: FieldKey, value: string): Promise<WriteResult> {
   const input = f.el as HTMLInputElement;
+  if (input.closest(".ant-select")) return writeAntSelect(f, key, value);
   const control = (input.closest("[class*='control' i]") as HTMLElement | null) ?? input;
+  const stale = optionsOnScreen(input.ownerDocument);
   focus(input);
-  click(control);
   let typed = "";
-  let opts = await waitFor(() => { const o = visibleOptions(input); return o.length ? o : null; }, 500) ?? [];
+  // What opens the list varies: a click on the surrounding control (react-select), on the input
+  // itself (SuccessFactors), or the down arrow. Lists that only appear once you type come next.
+  let opts: HTMLElement[] = [];
+  const openers = [() => click(control), ...(control === input ? [] : [() => click(input)]), () => press(input, "ArrowDown")];
+  for (let n = 0; n < openers.length && !opts.length; n++) {
+    openers[n]();
+    opts = await waitFor(() => { const o = visibleOptions(input, stale); return o.length ? o : null; }, n === 0 ? 700 : 450) ?? [];
+  }
   let idx = opts.length && opts.length <= 80 ? chooseIndex(key, value, opts, "") : -1;
 
   if (idx < 0) {
     typed = query(key, value);
     if (!typed) { closePopup(input); return fail("No option matches your saved answer", true); }
     typeKeys(input, typed);
-    opts = await settledOptions(input, 3000);
+    opts = await settledOptions(input, 3000, stale);
+    // A list that is always on screen (no popup at all) was there before we started: use it after all.
+    if (!opts.length && stale.size) opts = await settledOptions(input, 300);
     idx = chooseIndex(key, value, opts, typed);
   }
   if (idx < 0) {
@@ -246,8 +357,21 @@ async function writeCombobox(f: Field, key: FieldKey, value: string): Promise<Wr
 async function writeListboxButton(f: Field, key: FieldKey, value: string): Promise<WriteResult> {
   const btn = f.el;
   focus(btn);
-  click(btn);
-  const opts = await waitFor(() => { const o = visibleOptions(btn); return o.length ? o : null; }, 1500);
+  // Kits differ in what opens them: a full pointer sequence, a bare click (one that toggles on both
+  // mousedown and click would open and shut again), or the keyboard.
+  let opts: HTMLElement[] | null = null;
+  const stale = optionsOnScreen(btn.ownerDocument);
+  for (const open of [() => click(btn), () => btn.click(), () => press(btn, "Enter"), () => press(btn, "ArrowDown"), () => press(btn, " ")]) {
+    open();
+    opts = await waitFor(() => { const o = visibleOptions(btn, stale); return o.length ? o : null; }, 700);
+    if (opts) break;
+    // Open but still fetching its rows (a state list that depends on the country): wait, do not toggle it shut.
+    const popup = byId(btn, btn.getAttribute("data-menu-id") || btn.getAttribute("aria-controls") || "");
+    if (btn.getAttribute("aria-expanded") === "true" || (popup && !isHidden(popup))) {
+      opts = await waitFor(() => { const o = visibleOptions(btn, stale); return o.length ? o : null; }, 2500);
+      break;
+    }
+  }
   if (!opts) { closePopup(btn); return fail("The dropdown did not open"); }
   const idx = chooseIndex(key, value, opts, "");
   if (idx < 0) { closePopup(btn); return fail("No option matches your saved answer", true); }
@@ -314,7 +438,7 @@ export async function writeChoice(f: Field, key: FieldKey, value: string, bridge
     case "select": {
       const sel = f.el as unknown as HTMLSelectElement;
       // Never "match" the placeholder row.
-      const usable = f.options.map((o, i) => (PLACEHOLDER.test(o) || !sel.options[i].value ? "" : o));
+      const usable = f.options.map((o, i) => (isPlaceholder(o) || !sel.options[i].value ? "" : o));
       const idx = matchOption(key, value, usable);
       if (idx < 0) return fail("No option matches your saved answer", true);
       focus(sel);
@@ -422,7 +546,8 @@ export async function writeFile(f: Field, file: File, bridge?: Bridge): Promise<
   const input = f.el as HTMLInputElement;
   const accept = (input.getAttribute("accept") || "").toLowerCase();
   const ext = "." + (file.name.split(".").pop() || "").toLowerCase();
-  if (accept && !accept.split(",").some((a) => { const t = a.trim(); return t === ext || t === file.type || t === "*/*" || (t.endsWith("/*") && file.type.startsWith(t.slice(0, -1))); })) {
+  // Some forms list bare extensions ("doc,docx,pdf") where the attribute calls for ".pdf".
+  if (accept && !accept.split(",").some((a) => { const raw = a.trim(); const t = /^[a-z0-9]+$/.test(raw) ? `.${raw}` : raw; return t === ext || t === file.type || t === "*/*" || (t.endsWith("/*") && file.type.startsWith(t.slice(0, -1))); })) {
     return fail(`This field does not accept ${ext} files`);
   }
   const DT = (input.ownerDocument.defaultView as unknown as { DataTransfer?: typeof DataTransfer }).DataTransfer;

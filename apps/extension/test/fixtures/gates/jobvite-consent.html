@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- Structural fixture. Source: https://jobs.jobvite.com/egnyte/job/o0LMAfwR/apply · captured 2026-10-10 · form markup only. -->
+<html><head><meta charset="utf-8"><title>Egnyte Careers</title></head>
+<body class="jv-desktop jv-page-consentform  ng-scope" ng-app="jv.careersite.desktop.app">
+<form ng-form-commit="" name="consentForm" class="jv-form ng-pristine ng-invalid ng-invalid-required" method="POST" action="/egnyte/job/o0LMAfwR/apply">
+        <div>
+            <label for="jv-country-select">
+Location of Residence and Language:
+            </label>
+        </div>
+        <br>
+        <select id="jv-country-select" jv-select-basic="state.consentPolicies" ng-model="consentPolicyId" ng-required="true" ng-change="getConsentFormDetails(consentForm)" class="ng-pristine ng-untouched ng-empty ng-invalid ng-invalid-required" required="required">
+            <option value="" selected="selected">Select your location of residence and language</option>
+            <option ng-repeat="policy in consentPolicies" value="c3a38d35-2bc8-40af-af8e-02457a174c32" class="ng-binding ng-scope">US / UK / India</option><option ng-repeat="policy in consentPolicies" value="a0b5e369-b186-4d3c-af05-9d98cd3e5f99" class="ng-binding ng-scope">Poland</option>
+        </select>
+        <div ng-show="showBackButton">
+            <br>
+            <a class="jv-button" type="button" href="#">
+                <i class="icon icon-arrow-3-left"></i>
+Back            </a>
+        </div>
+        <div ng-show="showConsentPolicyDetails" class="ng-hide">
+            <br>
+            <p class="ng-binding">  </p>
+            <br>
+            <div ng-show="showBackButton">
+                        <br>
+                        <a class="jv-button" type="button" href="#">
+                            <i class="icon icon-arrow-3-left"></i>
+Back                        </a>
+            </div>
+        </div> 
+    </form>
+</body></html>

@@ -82,8 +82,31 @@ export function extractJobMeta(doc: Document, ats: AtsInfo): JobMeta {
       company = titleCase(seg[0] && seg[0] !== "j" ? seg[0] : "");
       break;
     case "smartrecruiters":
-      title = first("h1.job-title", "h1");
+      title = first("h1.job-title", "[data-test='topbar-job-title']", "h1");
       company = titleCase(seg[0] === "oneclick-ui" ? seg[2] || "" : seg[0] || "");
+      break;
+    case "rippling":
+      // "Application: Senior Product Manager" heads the form; the board slug is the employer ("acme-open-positions").
+      title = first("form h4", "h1", "h2").replace(/^Application:\s*/i, "") || (doc.title || "").replace(/^Apply\s*-\s*/i, "").trim();
+      company = titleCase((seg[0] && /^[a-z]{2}(-[A-Z]{2})?$/.test(seg[0]) ? seg[1] : seg[0]) || "").replace(/\s+(Open Positions|Careers|Jobs)$/i, "");
+      break;
+    case "bamboohr":
+      title = doc.querySelector("meta[property='og:title']")?.getAttribute("content") || first("h1", "h2");
+      company = titleCase((loc?.hostname || "").split(".")[0]);
+      break;
+    case "dayforce":
+      title = first("[test-id='job-detail-title']", "h1");
+      company = titleCase(seg[1] || "");
+      where = first("[test-id='job-detail-location-name']");
+      break;
+    case "jobvite":
+      title = first(".jv-header", "h2.jv-header", "h2");
+      company = titleCase(seg[0] || "");
+      break;
+    case "successfactors":
+      // "Career Opportunities: Tooling Service Apprentice (46216)"
+      title = first("h1").replace(/^Career Opportunities:\s*/i, "").replace(/\s*\(\d+\)\s*$/, "");
+      company = titleCase(new URLSearchParams(loc?.search || "").get("company") || "");
       break;
     default:
       title = first("h1");

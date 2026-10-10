@@ -1,0 +1,272 @@
+<!doctype html>
+<!-- Structural fixture. Source: https://jobs.jobvite.com/planetfitness/job/o1geffwu/apply · captured 2026-10-10 · form markup only. -->
+<html><head><meta charset="utf-8"><title>Planet Fitness Careers - Apply for Fitness Trainer Inverness</title></head>
+<body>
+<body class="jv-desktop jv-page-apply  ng-scope" ng-app="jv.careersite.desktop.app" ng-controller="JVMain">
+            <div class="jv-page-container">
+        <div class="jv-page">
+                <div class="jv-page-content">
+            <header class="jv-page-header" role="banner">
+        <div class="jv-wrapper">
+            <h1 class="jv-logo">
+                    <a href="/planetfitness/jobs">
+Planet Fitness Careers                    </a>
+            </h1>
+        </div>
+    </header>
+    <article class="jv-page-body ng-scope" role="main" ng-controller="JVApply">
+            <div class="jv-wrapper">
+            <h2 class="jv-header">
+                                Fitness Trainer Inverness
+    </h2>
+    <p class="jv-apply-meta">
+        Customer Service<span class="jv-inline-separator"></span>
+            Inverness,
+            Florida
+    </p>
+                <p>
+Thank you for considering a career at Planet Fitness. Please take a minute to fill out the following form. After you have completed your application an email will be sent to you with information about how to check the status of your application.        </p>
+        <hr>
+    <div class="jv-content-loader ng-hide" ng-hide="initialized">
+        <span class="jv-spinner"></span>
+    </div>
+    <div class="jv-form jv-apply-form">
+        <form name="scopeData.applyForm" ng-submit="submitApplication()" novalidate="" ng-class="{ 'jv-form-submitted': applyForm.submitted }" aria-live="polite" class="ng-pristine ng-invalid ng-invalid-required ng-valid-pattern ng-valid-maxlength">
+    <div ng-form="scopeData.step1" ng-if="showStep(1)" class="jv-apply-step ng-pristine ng-scope ng-invalid ng-invalid-required ng-valid-pattern ng-valid-maxlength">
+    <div ng-show="showInvalidField(errors.resume)">
+    <h3 class="jv-step-header" id="jv-resume-header">
+        Add Resume*
+    </h3>
+        <div ng-controller="JVApplyWith" class="jv-apply-with jv-apply-section ng-scope" id="attachResume">
+            <div ng-show="!resumeName" ng-class="{ 'jv-invalid-field': errors.resume }">
+                <button jv-add-attachment="{ social: true }" on-success="sendResume(type, res)" attachment-label="Resume" pasted-label="Pasted Resume" class="jv-button ng-isolate-scope" type="button" aria-haspopup="true" aria-labelledby="jv-resume-header" aria-expanded="false" jv-focus-on="resumeDeleted" aria-required="true">
+Select <i class="icon icon-arrow-down jv-text-icon"></i>
+                </button>
+            </div>
+            <div jv-edit-resume="" resume-content="resumeContent" visible="showEditResume" on-success="saveContent(resumeContent)" class="ng-isolate-scope">
+        <div class="jv-add-attachment jv-add-attachment-paste jv-paste-visible jv-tooltip-top ng-hide" ng-show="visible" aria-hidden="true">
+        <label for="jv-edit-resume-textarea0" class="jv-visually-hidden">Type or paste your Resume here</label>
+            <textarea id="jv-edit-resume-textarea0" ng-model="resumeContent" class="needsclick ng-pristine ng-untouched ng-valid ng-empty"></textarea>
+            <div class="jv-add-attachment-paste-buttons">
+                <button class="jv-button" type="button" ng-click="hide()">Cancel</button>
+                <button class="jv-button jv-button-primary" type="button" ng-click="saveContent()" ng-disabled="!resumeContent" disabled="disabled">Save</button>
+            </div>
+        </div>
+    </div>
+            <ul class="jv-file-list">
+            </ul>
+        </div>
+    </div>
+    <div ng-show="showInvalidField(!step1.validOnSubmit)" class="jv-apply-section">
+    <h3 class="jv-step-header" id="">
+        Personal Information
+    </h3>
+        <div ng-repeat="field in applyFields" jv-apply-field="field" jv-apply-fields="(field.fieldId &amp;&amp; field.fieldId === -7) ? applyFields : null" jv-apply-field-show="showInvalidField(error)" jv-step="1" ng-model="applyData.fieldMap" class="jv-form-field ng-pristine ng-untouched ng-valid ng-scope ng-isolate-scope ng-not-empty">
+        <div ng-form="inputForm" ng-show="show({ error: !validOnSubmit }) &amp;&amp; !hide" class="jv-form-field-input JVA_NAME ng-invalid ng-invalid-required ng-valid-pattern ng-valid-maxlength" ng-class="{ 'jv-invalid-field': !validOnSubmit &amp;&amp; field.showErrorMessage }" ng-init="browser = 'desktop'">
+                        <label ng-if="field.desktopLabel &amp;&amp; field.type !== 'checkbox' &amp;&amp; field.type !== 'radio'" for="jv-field-yBC7Xfw1" class="jv-form-field-label ng-binding ng-scope">
+                    First Name<span ng-if="field.required" class="jv-required-label ng-scope">*</span>
+                </label>
+            <div ng-switch="" on="field.type" class="jv-form-field-control" ng-class="{ 'jv-form-field-appearance': field.type === 'select' &amp;&amp; supportsAppearance }">
+                <input ng-switch-when="input" id="jv-field-yBC7Xfw1" name="input-yBC7Xfw1" autocomplete="given-name" ng-class="{ 'jv-form-bg-icon': field.icon }" ng-model="ngModel[field.viewFieldEId]" ng-required="field.required" ng-pattern="[object Object]" aria-required="true" type="text" maxlength="100" jv-clear="" class="ng-pristine ng-untouched ng-scope ng-empty ng-invalid ng-invalid-required ng-valid-pattern ng-valid-maxlength" required="required">
+            </div>
+        </div>
+    </div><div ng-repeat="field in applyFields" jv-apply-field="field" jv-apply-fields="(field.fieldId &amp;&amp; field.fieldId === -7) ? applyFields : null" jv-apply-field-show="showInvalidField(error)" jv-step="1" ng-model="applyData.fieldMap" class="jv-form-field ng-pristine ng-untouched ng-valid ng-scope ng-isolate-scope ng-not-empty">
+        <div ng-form="inputForm" ng-show="show({ error: !validOnSubmit }) &amp;&amp; !hide" class="jv-form-field-input JVA_NAME ng-invalid ng-invalid-required ng-valid-pattern ng-valid-maxlength" ng-class="{ 'jv-invalid-field': !validOnSubmit &amp;&amp; field.showErrorMessage }" ng-init="browser = 'desktop'">
+                        <label ng-if="field.desktopLabel &amp;&amp; field.type !== 'checkbox' &amp;&amp; field.type !== 'radio'" for="jv-field-yCC7Xfw2" class="jv-form-field-label ng-binding ng-scope">
+                    Last Name<span ng-if="field.required" class="jv-required-label ng-scope">*</span>
+                </label>
+            <div ng-switch="" on="field.type" class="jv-form-field-control" ng-class="{ 'jv-form-field-appearance': field.type === 'select' &amp;&amp; supportsAppearance }">
+                <input ng-switch-when="input" id="jv-field-yCC7Xfw2" name="input-yCC7Xfw2" autocomplete="family-name" ng-class="{ 'jv-form-bg-icon': field.icon }" ng-model="ngModel[field.viewFieldEId]" ng-required="field.required" ng-pattern="[object Object]" aria-required="true" type="text" maxlength="100" jv-clear="" class="ng-pristine ng-untouched ng-scope ng-empty ng-invalid ng-invalid-required ng-valid-pattern ng-valid-maxlength" required="required">
+            </div>
+        </div>
+    </div><div ng-repeat="field in applyFields" jv-apply-field="field" jv-apply-fields="(field.fieldId &amp;&amp; field.fieldId === -7) ? applyFields : null" jv-apply-field-show="showInvalidField(error)" jv-step="1" ng-model="applyData.fieldMap" class="jv-form-field ng-pristine ng-untouched ng-valid ng-scope ng-isolate-scope ng-not-empty">
+        <div ng-form="inputForm" ng-show="show({ error: !validOnSubmit }) &amp;&amp; !hide" class="jv-form-field-input JVA_EMAIL ng-invalid ng-invalid-required ng-valid-pattern ng-valid-maxlength" ng-class="{ 'jv-invalid-field': !validOnSubmit &amp;&amp; field.showErrorMessage }" ng-init="browser = 'desktop'">
+                        <label ng-if="field.desktopLabel &amp;&amp; field.type !== 'checkbox' &amp;&amp; field.type !== 'radio'" for="jv-field-yDC7Xfw3" class="jv-form-field-label ng-binding ng-scope">
+                    Email<span ng-if="field.required" class="jv-required-label ng-scope">*</span>
+                </label>
+            <div ng-switch="" on="field.type" class="jv-form-field-control" ng-class="{ 'jv-form-field-appearance': field.type === 'select' &amp;&amp; supportsAppearance }">
+                <input ng-switch-when="input" id="jv-field-yDC7Xfw3" name="input-yDC7Xfw3" autocomplete="email" ng-class="{ 'jv-form-bg-icon': field.icon }" ng-model="ngModel[field.viewFieldEId]" ng-required="field.required" ng-pattern="[object Object]" aria-required="true" type="text" maxlength="100" jv-clear="" class="ng-pristine ng-untouched ng-scope ng-empty ng-invalid ng-invalid-required ng-valid-pattern ng-valid-maxlength" required="required">
+            </div>
+        </div>
+    </div><div ng-repeat="field in applyFields" jv-apply-field="field" jv-apply-fields="(field.fieldId &amp;&amp; field.fieldId === -7) ? applyFields : null" jv-apply-field-show="showInvalidField(error)" jv-step="1" ng-model="applyData.fieldMap" class="jv-form-field ng-pristine ng-untouched ng-valid ng-scope ng-isolate-scope ng-not-empty">
+        <div ng-form="inputForm" ng-show="show({ error: !validOnSubmit }) &amp;&amp; !hide" class="jv-form-field-input JVA_PHONE ng-valid-required ng-valid-pattern ng-valid-maxlength" ng-class="{ 'jv-invalid-field': !validOnSubmit &amp;&amp; field.showErrorMessage }" ng-init="browser = 'desktop'">
+                        <label ng-if="field.desktopLabel &amp;&amp; field.type !== 'checkbox' &amp;&amp; field.type !== 'radio'" for="jv-field-yEC7Xfw4" class="jv-form-field-label ng-binding ng-scope">
+                    Phone
+                </label>
+            <div ng-switch="" on="field.type" class="jv-form-field-control" ng-class="{ 'jv-form-field-appearance': field.type === 'select' &amp;&amp; supportsAppearance }">
+                <input ng-switch-when="input" id="jv-field-yEC7Xfw4" name="input-yEC7Xfw4" autocomplete="tel" ng-class="{ 'jv-form-bg-icon': field.icon }" ng-model="ngModel[field.viewFieldEId]" ng-required="field.required" ng-pattern="[object Object]" aria-required="false" type="tel" maxlength="100" jv-clear="" class="ng-pristine ng-untouched ng-valid ng-scope ng-empty ng-valid-required ng-valid-pattern ng-valid-maxlength">
+            </div>
+        </div>
+    </div>
+    </div>
+        <div ng-controller="JVAttachProfile" ng-show="showInvalidField()" class="jv-apply-section ng-scope" id="socialProfile">
+    <h3 class="jv-step-header" id="">
+        Social Profile (optional)
+    </h3>
+            <div class="jv-apply-section-content">
+    <span>
+        <button ng-show="enabledProfiles.linkedin" jv-focus-on="removed.linkedin" ng-click="attachProfile('linkedin')" class="jv-button" ng-disabled="loading.linkedin" type="button" aria-label="Attach LinkedIn profile">
+            <span class="jv-brand-linkedin jv-text-icon" ng-show="!loading.linkedin">
+                <i class="icon icon-linkedin-onecolor"></i>
+            </span>
+            <span class="jv-icon-container ng-hide" ng-show="loading.linkedin">
+                <span class="jv-spinner"></span>
+            </span>
+            LinkedIn
+        </button>
+        <span ng-show="!enabledProfiles.linkedin" class="jv-button-hollow jv-button-combo jv-button-inactive ng-hide">
+            <span tabindex="0" jv-focus-on="!enabledProfiles.linkedin">
+                <span class="jv-icon-container" aria-label="Added Profile">
+                    <i class="jv-icon-success icon icon-check"></i>
+                </span>
+                LinkedIn
+            </span>
+            <a href="" class="jv-button-combo-action jv-remove-profile" ng-click="removeProfile('linkedin')" title="Remove Profile" aria-label="Remove LinkedIn Profile">
+                <i class="icon icon-close-circle"><span>Remove LinkedIn Profile</span></i>
+            </a>
+        </span>
+    </span>
+            </div>
+        </div>
+        <div class="jv-additional-files jv-apply-section" ng-show="showInvalidField()">
+    <h3 class="jv-step-header" id="">
+        Additional Files (optional)
+    </h3>
+            <span ng-show="visible.addCoverLetter">
+                <button jv-add-attachment="" on-success="addCoverLetter(type, res)" attachment-label="Cover Letter" pasted-label="Pasted Cover Letter" class="jv-button ng-isolate-scope" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Add Cover Letter">
+Add Cover Letter                </button>
+            </span>
+            <ul class="jv-file-list">
+            </ul>
+        </div>
+    </div>
+    <div class="jv-apply-form-actions">
+        <div ng-show="message.text" class="jv-message jv-message- ng-hide">
+        </div>
+        <div ng-show="showRequiredError()" class="jv-apply-error ng-hide">
+            <p role="alert">
+                <strong>The above information is required.</strong>
+To complete this application, you must provide the minimum required information.            </p>
+            <p><a href="" ng-click="showAllFields = true"><strong>View Full Application Form</strong></a></p>
+        </div>
+        <div ng-show="showRequiredErrorForAllFields()" class="jv-apply-error ng-hide">
+            <p role="alert">
+                <strong>Please fill the required fields</strong>
+            </p>
+        </div>
+        <button ng-show="showNextButton()" class="jv-button jv-button-primary jv-button-large" type="button" ng-click="nextStep()" aria-controls="applyForm" aria-label="Next">
+Next →
+        </button>
+        <button ng-show="!showNextButton()" class="jv-button jv-button-primary jv-button-large ng-hide" type="submit" ng-disabled="submitting" tabindex="0" aria-label="Send Application">
+            <span ng-show="!submitting">Send Application</span>
+            <span ng-show="submitting" class="ng-hide">Sending Application <span class="jv-submit-spinner"></span></span>
+        </button>
+    <div class="jv-current-openings">
+        <a href="/planetfitness/jobs">
+            ← Back to Current Openings
+        </a>
+    </div>
+    </div>
+            <div id="captcha"><div class="grecaptcha-badge" data-style="bottomright"><div class="grecaptcha-logo"></div><div class="grecaptcha-error"></div><textarea id="g-recaptcha-response" name="g-recaptcha-response" class="g-recaptcha-response"></textarea></div></div>
+            <div class="jv-wrapper jv-job-apply-pane"></div>
+        </form>
+    </div>
+            </div>
+    </article>
+    <footer class="jv-footer">
+        <div class="jv-wrapper">
+            <p class="jv-text-center">
+                                </p><hr>
+                    <a class="jv-powered-by" target="_parent" href="https://www.jobvite.com/support/job-seeker-support/"><i class="icon icon-powered-by"><span>Powered by Jobvite</span></i></a>
+            <p></p>
+        </div>
+    </footer>
+    </div>
+        </div>
+    </div>
+<div class="jv-add-attachment ng-scope ng-hide" ng-show="visible.tooltip" id="attachmentDropdown" ng-class="{ 'jv-paste-visible': visible.pasteField }" aria-hidden="true" tabindex="-1" role="dialog" aria-label="Attachment Options" ng-keyup="esc($event, hide)">
+            <div class="jv-add-attachment-item">
+                <span class="jv-text-block jv-text-link" ng-click="addAttachment.dropbox()" ng-keydown="enter($event, addAttachment.dropbox)" tabindex="0" role="button">
+                    <span class="jv-spinner ng-scope" ng-if="loading.dropbox"></span>
+                    <i class="jv-attachment-icon icon icon-dropbox-onecolor ng-hide" ng-show="!loading.dropbox"></i>
+Dropbox                </span>
+            </div>
+            <hr>
+            <div ng-show="visible.fileUpload" class="jv-add-attachment-item">
+                <label ng-transclude="" class="jv-text-block jv-text-link ng-empty ng-valid" jv-file-input="" ng-model="file" for="file-input-0">
+                    <i class="jv-attachment-icon icon needsclick ng-scope icon-upload-bottom" ng-class="browser.ios ? 'icon-camera' : 'icon-upload-bottom'"></i>
+                    <span class="needsclick ng-binding ng-scope" ng-keydown="enter($event, focusFileElement)" tabindex="0" role="button">File</span>
+                </label><input id="file-input-0" type="file">
+            </div>
+            <div ng-show="visible.pasteUpload"> <hr> </div>
+            <div ng-show="visible.pasteUpload" class="jv-add-attachment-item">
+                <span class="jv-text-block jv-text-link needsclick ng-binding" ng-click="showPasteField()" ng-keydown="enter($event, showPasteField)" tabindex="0" role="button">
+                    <i class="jv-attachment-icon icon icon-paste needsclick"></i>
+Type or Paste Resume                </span>
+            </div>
+            <a class="jv-close" href="" ng-click="hide()" tabindex="0">
+                <i class="icon icon-close"><span>Close</span></i>
+            </a>
+            <div class="jv-add-attachment-paste ng-hide" ng-show="visible.pasteField" aria-hidden="true">
+                <form class="jv-form ng-pristine ng-valid" ng-submit="savePasteField()">
+                    <label for="jv-paste-resume-textarea0" class="jv-visually-hidden ng-binding">Type or paste your Resume here</label>
+                    <textarea id="jv-paste-resume-textarea0" ng-model="pastedText" class="needsclick ng-pristine ng-untouched ng-valid ng-isolate-scope ng-empty" jv-textarea-placeholder="Type or paste your Resume here" placeholder="Type or paste your Resume here"></textarea>
+                    <div class="jv-add-attachment-paste-buttons">
+                        <button class="jv-button" type="button" ng-click="hidePasteField()">Cancel</button>
+                        <button class="jv-button jv-button-primary" type="submit" ng-disabled="!pastedText" disabled="disabled">Save</button>
+                    </div>
+                </form>
+            </div>
+                <div ng-show="visible.linkedinUpload"> <hr></div>
+                    <div ng-show="visible.linkedinUpload" class="jv-add-attachment-item">
+                        <span class="jv-text-block jv-text-link" ng-click="addAttachment.linkedin()" ng-keydown="enter($event, addAttachment.linkedin)" tabindex="0" role="button">
+                            <span class="jv-spinner ng-scope" ng-if="loading.linkedin"></span>
+                            <span class="jv-brand-linkedin jv-text-icon ng-hide" ng-show="!loading.linkedin">
+                                <i class="icon icon-linkedin-onecolor"></i>
+                            </span>
+LinkedIn                        </span>
+                    </div>
+        </div><div class="jv-add-attachment ng-scope ng-hide" ng-show="visible.tooltip" id="attachmentDropdown" ng-class="{ 'jv-paste-visible': visible.pasteField }" aria-hidden="true" tabindex="-1" role="dialog" aria-label="Attachment Options" ng-keyup="esc($event, hide)">
+            <div class="jv-add-attachment-item">
+                <span class="jv-text-block jv-text-link" ng-click="addAttachment.dropbox()" ng-keydown="enter($event, addAttachment.dropbox)" tabindex="0" role="button">
+                    <span class="jv-spinner ng-scope" ng-if="loading.dropbox"></span>
+                    <i class="jv-attachment-icon icon icon-dropbox-onecolor ng-hide" ng-show="!loading.dropbox"></i>
+Dropbox                </span>
+            </div>
+            <hr>
+            <div ng-show="visible.fileUpload" class="jv-add-attachment-item">
+                <label ng-transclude="" class="jv-text-block jv-text-link ng-empty ng-valid" jv-file-input="" ng-model="file" for="file-input-1">
+                    <i class="jv-attachment-icon icon needsclick ng-scope icon-upload-bottom" ng-class="browser.ios ? 'icon-camera' : 'icon-upload-bottom'"></i>
+                    <span class="needsclick ng-binding ng-scope" ng-keydown="enter($event, focusFileElement)" tabindex="0" role="button">File</span>
+                </label><input id="file-input-1" type="file">
+            </div>
+            <div ng-show="visible.pasteUpload"> <hr> </div>
+            <div ng-show="visible.pasteUpload" class="jv-add-attachment-item">
+                <span class="jv-text-block jv-text-link needsclick ng-binding" ng-click="showPasteField()" ng-keydown="enter($event, showPasteField)" tabindex="0" role="button">
+                    <i class="jv-attachment-icon icon icon-paste needsclick"></i>
+Type or Paste Cover Letter                </span>
+            </div>
+            <a class="jv-close" href="" ng-click="hide()" tabindex="0">
+                <i class="icon icon-close"><span>Close</span></i>
+            </a>
+            <div class="jv-add-attachment-paste ng-hide" ng-show="visible.pasteField" aria-hidden="true">
+                <form class="jv-form ng-pristine ng-valid" ng-submit="savePasteField()">
+                    <label for="jv-paste-resume-textarea1" class="jv-visually-hidden ng-binding">Type or paste your Cover Letter here</label>
+                    <textarea id="jv-paste-resume-textarea1" ng-model="pastedText" class="needsclick ng-pristine ng-untouched ng-valid ng-isolate-scope ng-empty" jv-textarea-placeholder="Type or paste your Cover Letter here" placeholder="Type or paste your Cover Letter here"></textarea>
+                    <div class="jv-add-attachment-paste-buttons">
+                        <button class="jv-button" type="button" ng-click="hidePasteField()">Cancel</button>
+                        <button class="jv-button jv-button-primary" type="submit" ng-disabled="!pastedText" disabled="disabled">Save</button>
+                    </div>
+                </form>
+            </div>
+                <div ng-show="visible.linkedinUpload" class="ng-hide"> <hr></div>
+                    <div ng-show="visible.linkedinUpload" class="jv-add-attachment-item ng-hide">
+                        <span class="jv-text-block jv-text-link" ng-click="addAttachment.linkedin()" ng-keydown="enter($event, addAttachment.linkedin)" tabindex="0" role="button">
+                            <span class="jv-spinner ng-scope" ng-if="loading.linkedin"></span>
+                            <span class="jv-brand-linkedin jv-text-icon ng-hide" ng-show="!loading.linkedin">
+                                <i class="icon icon-linkedin-onecolor"></i>
+                            </span>
+LinkedIn                        </span>
+                    </div>
+        </div><div><div></div><div></div></div></body>
+</body></html>

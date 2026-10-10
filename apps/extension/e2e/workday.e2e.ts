@@ -34,6 +34,7 @@ async function run(strict: boolean) {
     eq("address", [s.info.address1, s.info.city, s.info.postalCode], ["500 Example Street", "San Francisco", "94107"]);
     eq("state dropdown", s.info.state, "California");
     eq("phone type dropdown", s.info.phoneType, "Mobile");
+    eq("country phone code prompt, from the profile's country", s.info.phoneCode, "United States of America (+1)");
     eq("phone number", s.info.phone, "4155550134");
     eq("source prompt (search + pick)", s.info.source, "Company Website");
     eq("previous-worker radio from the standing answer", s.info.previousWorker, "No");

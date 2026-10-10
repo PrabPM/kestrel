@@ -1,7 +1,6 @@
-import { applyAnswer, collectAnswers, detectAts, extractJobMeta, runAutofill, type Bridge, type ReportItem } from "../engine";
+import { applyAnswer, collectAnswers, currentStep, detectAts, detectGate, extractJobMeta, runAutofill, type Bridge, type ReportItem } from "../engine";
 import { ID_ATTR, UI_ATTR, click, deepQueryAll, settle, sleep, waitFor } from "../engine/dom";
 import { findAdvanceButton } from "../engine/advance";
-import { workdayStep } from "../engine/workday";
 import { send, type AutopilotJob, type AutopilotResult } from "../messages";
 import { Panel, type PanelState } from "./panel";
 
@@ -64,8 +63,10 @@ function main() {
   window.__kestrelContent = true;
 
   const ats = detectAts(location, document);
+  // Which wizard step is on screen (Workday, Dayforce, Jobvite…); null on single-page forms.
+  const stepNow = () => currentStep(document, ats.id);
   const state: PanelState = {
-    open: false, phase: "loading", ats, job: extractJobMeta(document, ats), step: workdayStep(document),
+    open: false, phase: "loading", ats, job: extractJobMeta(document, ats), step: stepNow(),
     drafting: false, continuous: sessionStorage.getItem("kestrel:continuous") !== "0", logged: "",
   };
   let panel: Panel | null = null;
@@ -109,7 +110,9 @@ function main() {
         doc: document, profile: state.boot!.profile, answers: state.boot!.answers, company: state.job.company, jobLocation: state.job.location,
         resume: await getResume(), bridge: br, onItem: mark,
       });
-      set({ phase: "done", report, step: report.step });
+      // An inline account password or a privacy notice is the candidate's to deal with: say so next to the report.
+      const gate = detectGate(document, ats.id);
+      set({ phase: "done", report, step: report.step, gate: gate && gate.kind !== "sign_in" ? gate.message : undefined });
       if (ats.id === "workday" || report.step) { sessionStorage.setItem("kestrel:continuous", state.continuous ? "1" : "0"); }
     } catch (e) {
       set({ phase: "error", error: e instanceof Error ? e.message : String(e) });
@@ -207,7 +210,7 @@ function main() {
   const confirmed = () => !!document.querySelector("[data-automation-id='confirmationPage'], #application_confirmation, .application-confirmation") || CONFIRMATION.test(pageText());
   const formErrors = () => Array.from(document.querySelectorAll<HTMLElement>("[data-automation-id='errorMessage'], [role='alert'], .error-message, .errors")).filter(shown).map((e) => e.innerText.trim()).filter(Boolean).join(" ").slice(0, 240);
   /** A challenge the candidate has to solve. Kestrel never attempts these. */
-  const captcha = () => Array.from(document.querySelectorAll<HTMLIFrameElement>("iframe[src*='recaptcha/api2/bframe'], iframe[src*='hcaptcha.com/captcha'], iframe[src*='challenges.cloudflare.com']")).some((f) => {
+  const captcha = () => Array.from(document.querySelectorAll<HTMLIFrameElement>("iframe[src*='recaptcha/api2/bframe'], iframe[src*='hcaptcha.com/captcha'], iframe[src*='challenges.cloudflare.com'], iframe[src*='captcha-delivery.com']")).some((f) => {
     const r = f.getBoundingClientRect();
     return r.width > 120 && r.height > 120 && getComputedStyle(f).visibility !== "hidden";
   });
@@ -251,7 +254,8 @@ function main() {
       if (window.top !== window) { apActive = false; return; } // another frame may hold the form
       if (document.querySelector("iframe[src*='greenhouse'], iframe[id*='grnhse'], iframe[src*='lever.co'], iframe[src*='ashbyhq'], iframe[src*='icims'], iframe[src*='workable']")) { apActive = false; return; }
       mount();
-      if (document.querySelector("[data-automation-id='signInContent'], [data-automation-id='SignInWithEmailButton'], input[type='password']")) return finish("needs_you", "Sign in to this employer's site, then press Try again");
+      const wall = detectGate(document, ats.id);
+      if (wall) return finish("needs_you", wall.message);
       if (confirmed()) return finish("submitted", "");
       return finish("failed", "No application form was found on this page");
     }
@@ -285,10 +289,14 @@ function main() {
 
       const blockers = report.items.filter((i) => i.required && i.status !== "filled" && i.status !== "kept");
       if (blockers.length) return finish("needs_you", `${blockers.length} required ${blockers.length === 1 ? "question needs" : "questions need"} you: ${blockers.slice(0, 3).map((b) => b.label.slice(0, 70)).join("; ")}`);
+      // The form is on screen but something only the candidate may do sits in it: a password to choose, a notice to accept.
+      const gate = detectGate(document, ats.id);
+      if (gate) return finish("needs_you", gate.message);
       if (captcha()) return finish("needs_you", "Complete the CAPTCHA, then submit");
 
       const btn = advanceButton();
       if (!btn) return finish("ready", "Filled. Review it and submit");
+      if (btn.disabled) return finish("needs_you", "The form will not let Submit be pressed yet — a required answer is still missing");
       if (btn.kind === "submit") {
         if (job.settings.mode !== "auto") return finish("ready", "Filled and ready. Review it and press Submit");
         // Let uploads and dependent questions settle, then make sure every answer is still in place.
@@ -309,13 +317,13 @@ function main() {
 
       // Multi-step form: move on and fill the next page.
       all.push(...report.items);
-      const before = workdayStep(document) ?? pageText().slice(0, 400);
+      const before = stepNow() ?? pageText().slice(0, 400);
       click(btn.el);
-      const moved = await waitFor(() => (workdayStep(document) ?? pageText().slice(0, 400)) !== before || confirmed() || !!formErrors(), 15_000, 300);
+      const moved = await waitFor(() => (stepNow() ?? pageText().slice(0, 400)) !== before || confirmed() || !!formErrors(), 15_000, 300);
       if (!moved || formErrors()) return finish("needs_you", formErrors() ? `The form reported: ${formErrors()}` : "Could not move to the next step");
       if (confirmed()) return finish("submitted", "");
       state.report = undefined;
-      state.step = workdayStep(document);
+      state.step = stepNow();
       await sleep(700); // let the new step render
     }
     return finish("needs_you", "This form has more steps than Autopilot will walk through unattended");
@@ -366,8 +374,8 @@ function main() {
     scanTimer = setTimeout(() => {
       panel?.ensureAttached();
       scan();
-      // Workday: the wizard swaps pages without navigating.
-      const step = workdayStep(document);
+      // Wizards (Workday, Dayforce, Jobvite) swap steps without navigating.
+      const step = stepNow();
       if (panel && step !== state.step && !apActive) {
         set({ step, report: undefined, phase: state.boot ? "ready" : state.phase, notice: undefined, error: undefined });
         if (state.continuous && state.boot && step) setTimeout(() => void fill(), 500);

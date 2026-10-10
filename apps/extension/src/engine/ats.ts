@@ -14,10 +14,11 @@ export interface AtsInfo {
   id: AtsId;
   name: string;
   /**
-   * verified  — fill drivers exercised against the vendor's real markup
+   * verified  — fill drivers exercised against the vendor's real markup, in fixtures and on live forms
    * modeled   — built from documented selectors and a behavioural simulator
-   * heuristic — generic label-driven engine only
+   * heuristic — general engine; the real form sits behind a sign-in or bot check we do not pass
    * blocked   — we deliberately do not automate this site
+   * (docs/ATS-SUPPORT.md says what each system's evidence is)
    */
   tier: "verified" | "modeled" | "heuristic" | "blocked";
   hosts: RegExp[];
@@ -62,23 +63,27 @@ export const ATS: AtsInfo[] = [
     id: "smartrecruiters", name: "SmartRecruiters", tier: "heuristic",
     hosts: [/(^|\.)smartrecruiters\.com$/],
     matches: ["https://jobs.smartrecruiters.com/*", "https://careers.smartrecruiters.com/*"],
-    dom: "oc-apply-form, spl-form-field, [data-test='apply-form']",
+    dom: "oc-app-root, oc-oneclick-form, oc-apply-form, spl-form-field, [data-test='apply-form']",
   },
   {
     id: "oracle", name: "Oracle Recruiting", tier: "heuristic",
     hosts: [/(^|\.)oraclecloud\.com$/],
     matches: ["https://*.oraclecloud.com/hcmUI/CandidateExperience/*"],
     path: /hcmUI\/CandidateExperience/,
+    // Employers also serve it from their own domain (careers.oracle.com/en/sites/…): these elements give it away.
+    dom: "quick-email-verification-form, apply-flow-header, apply-flow, body[data-route^='job-details']",
   },
   {
     id: "taleo", name: "Taleo", tier: "heuristic",
     hosts: [/(^|\.)taleo\.net$/],
     matches: ["https://*.taleo.net/*"],
+    dom: "form#ftlform, form#TBE_theForm, form#dialogTemplate-dialogForm, [class*='oracletaleocwsv2']",
   },
   {
-    id: "successfactors", name: "SAP SuccessFactors", tier: "heuristic",
+    id: "successfactors", name: "SAP SuccessFactors", tier: "verified",
     hosts: [/(^|\.)successfactors\.(com|eu)$/, /(^|\.)sapsf\.(com|eu|cn)$/],
     matches: ["https://*.successfactors.com/*", "https://*.successfactors.eu/*", "https://*.sapsf.com/*", "https://*.sapsf.eu/*"],
+    dom: "form#careerform[name='careerform']",
   },
   {
     id: "workable", name: "Workable", tier: "heuristic",
@@ -86,29 +91,35 @@ export const ATS: AtsInfo[] = [
     matches: ["https://apply.workable.com/*"],
   },
   {
-    id: "bamboohr", name: "BambooHR", tier: "heuristic",
+    id: "bamboohr", name: "BambooHR", tier: "verified",
     hosts: [/(^|\.)bamboohr\.com$/],
     matches: ["https://*.bamboohr.com/careers/*", "https://*.bamboohr.com/jobs/*"],
+    dom: "form#job-application-form [data-fabric-component], form#job-application-form .fab-Select",
   },
   {
-    id: "jobvite", name: "Jobvite", tier: "heuristic",
+    id: "jobvite", name: "Jobvite", tier: "verified",
     hosts: [/^jobs\.jobvite\.com$/, /(^|\.)jobvite\.com$/],
     matches: ["https://jobs.jobvite.com/*"],
+    dom: "body.jv-page-apply, form[name='scopeData.applyForm'], [ng-controller='JVApply']",
   },
   {
     id: "adp", name: "ADP", tier: "heuristic",
     hosts: [/^workforcenow\.adp\.com$/, /^myjobs\.adp\.com$/, /^recruiting\d*\.adp\.com$/],
     matches: ["https://workforcenow.adp.com/*", "https://myjobs.adp.com/*"],
+    dom: "#recruitment_content, cx-login-page",
   },
   {
     id: "ukg", name: "UKG", tier: "heuristic",
-    hosts: [/(^|\.)ultipro\.com$/, /(^|\.)ukg\.(com|net)$/],
-    matches: ["https://*.ultipro.com/*"],
+    // UKG Pro Recruiting lives on ultipro.com; UKG Ready (the smaller-company product) on saashr.com.
+    hosts: [/(^|\.)ultipro\.com$/, /(^|\.)ukg\.(com|net)$/, /(^|\.)saashr\.com$/],
+    matches: ["https://*.ultipro.com/*", "https://*.saashr.com/ta/*"],
+    dom: "body.opportunitydetail-controller",
   },
   {
-    id: "rippling", name: "Rippling", tier: "heuristic",
+    id: "rippling", name: "Rippling", tier: "verified",
     hosts: [/^ats\.rippling\.com$/],
     matches: ["https://ats.rippling.com/*"],
+    dom: "meta[property='og:site_name'][content='Rippling Recruiting']",
   },
   {
     id: "paylocity", name: "Paylocity", tier: "heuristic",
@@ -116,9 +127,10 @@ export const ATS: AtsInfo[] = [
     matches: ["https://recruiting.paylocity.com/*"],
   },
   {
-    id: "dayforce", name: "Dayforce", tier: "heuristic",
+    id: "dayforce", name: "Dayforce", tier: "verified",
     hosts: [/(^|\.)dayforcehcm\.com$/],
     matches: ["https://*.dayforcehcm.com/*"],
+    dom: "[test-id='manual-application-dayforce-jobs'], [test-id^='application-progress-step-']",
   },
   {
     id: "jazzhr", name: "JazzHR", tier: "heuristic",

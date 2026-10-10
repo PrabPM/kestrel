@@ -20,6 +20,8 @@ export interface PanelState {
   continuous: boolean;
   logged: "" | "saved" | "applied";
   notice?: string;
+  /** Something on this page only the candidate may do (choose a password, accept a notice). */
+  gate?: string;
 }
 
 export interface PanelActions {
@@ -181,6 +183,7 @@ export class Panel {
       out.push(h("label", { class: "toggle" }, (() => { const c = h("input", { type: "checkbox", onchange: (e: Event) => a.setContinuous((e.target as HTMLInputElement).checked) }); c.checked = s.continuous; return c; })(), "Fill each new step automatically"));
     }
     if (s.notice) out.push(h("div", { class: "note ok" }, s.notice));
+    if (s.gate) out.push(h("div", { class: "note", "data-testid": "kestrel-gate" }, s.gate));
     if (s.error) out.push(h("div", { class: "note err" }, s.error));
     if (!s.report) {
       out.push(h("div", { class: "note" }, "Eligibility, demographic and consent questions are filled only from answers you set yourself. Anything Kestrel is unsure about is listed here instead of guessed."));

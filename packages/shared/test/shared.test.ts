@@ -179,3 +179,73 @@ describe("based here, or relocating?", () => {
     expect(classifyField({ label: "Preferred Last Name" }).key).toBe("last_name");
   });
 });
+
+describe("phone country code", () => {
+  it("is its own field, not a phone number or a country", () => {
+    expect(classifyField({ label: "Country Phone Code", choice: true }).key).toBe("phone_country");
+    expect(classifyField({ label: "Country dialing code", choice: true }).key).toBe("phone_country");
+    expect(classifyField({ label: "Mobile Phone Number" }).key).toBe("phone");
+    expect(classifyField({ label: "Country", choice: true }).key).toBe("country");
+  });
+
+  it("picks the candidate's country however the list is written", () => {
+    expect(matchOption("phone_country", "United States", ["Canada (+1)", "India (+91)", "United Kingdom (+44)", "United States of America (+1)"])).toBe(3);
+    expect(matchOption("phone_country", "United States", ["+1 CA", "+1 US", "+44 GB"])).toBe(1);
+    expect(matchOption("phone_country", "Canada", ["US +1", "CA +1"])).toBe(1);
+    expect(matchOption("phone_country", "India", ["+1", "+44", "+91"])).toBe(2);
+  });
+
+  it("refuses when a shared prefix does not say which country", () => {
+    expect(matchOption("phone_country", "United States", ["+1 (NANP)", "+1 Caribbean"])).toBe(-1);
+    expect(matchOption("phone_country", "Atlantis", ["+1 US", "+44 GB"])).toBe(-1);
+  });
+});
+
+describe("labels that look like something else", () => {
+  it("reads 'Confirm Email Address' as an email field", () => {
+    expect(classifyField({ label: "Confirm Email Address" }).key).toBe("email");
+    expect(classifyField({ label: "Confirm that the information above is accurate" }).key).toBe("acknowledgement");
+  });
+
+  it("knows the block-level spellings some forms use", () => {
+    expect(classifySectionField("education", "G.P.A.")).toBe("edu_gpa");
+    expect(classifySectionField("experience", "Current Job")).toBe("exp_current");
+    expect(classifySectionField("experience", "Position Title")).toBe("exp_title");
+    expect(classifySectionField("experience", "Employer Name")).toBe("exp_company");
+  });
+});
+
+describe("questions SuccessFactors asks its own way", () => {
+  it("reads them correctly", () => {
+    expect(classifyField({ label: "Are you 18 years or older?", choice: true }).key).toBe("over_18");
+    expect(classifyField({ label: "Country/Region of Residence:", choice: true }).key).toBe("country");
+    expect(classifyField({ label: "State/Province/Canton" }).key).toBe("state");
+  });
+});
+
+describe("choosing a country", () => {
+  it("prefers the country over a longer name that starts the same way", () => {
+    expect(matchOption("country", "United States", ["United Kingdom", "United States Minor Outlying Islands", "United States"])).toBe(2);
+    expect(matchOption("country", "United States", ["United States Minor Outlying Islands", "United States (US)"])).toBe(1);
+    expect(matchOption("country", "USA", ["Uganda", "United States of America"])).toBe(1);
+  });
+});
+
+describe("signatures", () => {
+  it("tells a signature from the date beside it", () => {
+    expect(classifyField({ label: "Candidate eSignature" }).key).toBe("acknowledgement");
+    expect(classifyField({ label: "Candidate eSignature Date" }).key).toBe("today");
+    expect(classifyField({ label: "Date" }).key).toBe("today");
+  });
+});
+
+describe("a list's empty row", () => {
+  it("is never taken for an answer", () => {
+    const veteran = ["No Selection", "I do not wish to answer", "I identify as one or more of the classifications of protected veteran listed", "No, I am not a protected Veteran"];
+    expect(matchOption("veteran", "no", veteran)).toBe(3);
+    expect(matchOption("veteran", "decline", veteran)).toBe(1);
+    expect(matchOption("hispanic", "no", ["No Selection", "Hispanic or Latino", "I do not wish to provide this information", "Not Hispanic or Latino"])).toBe(3);
+    expect(matchOption("custom", "no", ["-- Select --", "Yes", "No"])).toBe(2);
+    expect(matchOption("custom", "no", ["No Selection", "Yes"])).toBe(-1);
+  });
+});
