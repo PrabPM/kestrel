@@ -30,7 +30,7 @@ export interface AtsInfo {
 
 export const ATS: AtsInfo[] = [
   {
-    id: "workday", name: "Workday", tier: "modeled",
+    id: "workday", name: "Workday", tier: "verified",
     hosts: [/(^|\.)myworkdayjobs\.com$/, /(^|\.)myworkdaysite\.com$/, /(^|\.)workday\.com$/],
     matches: ["https://*.myworkdayjobs.com/*", "https://*.myworkdaysite.com/*"],
     dom: "[data-automation-id='progressBar'], [data-automation-id^='formField-'], [data-automation-id='applyFlowPage']",
@@ -122,9 +122,11 @@ export const ATS: AtsInfo[] = [
     dom: "meta[property='og:site_name'][content='Rippling Recruiting']",
   },
   {
-    id: "paylocity", name: "Paylocity", tier: "heuristic",
-    hosts: [/^recruiting\.paylocity\.com$/],
-    matches: ["https://recruiting.paylocity.com/*"],
+    id: "paylocity", name: "Paylocity", tier: "verified",
+    // Some employers sit on a numbered host ("2000recruiting.paylocity.com").
+    hosts: [/^\w*recruiting\.paylocity\.com$/],
+    matches: ["https://recruiting.paylocity.com/*", "https://*.paylocity.com/Recruiting/Jobs/*"],
+    dom: "#applicant-tracking [data-automation-id^='public-site-'], #applicant-tracking #pcty-wr-apply-info",
   },
   {
     id: "dayforce", name: "Dayforce", tier: "verified",
@@ -133,29 +135,36 @@ export const ATS: AtsInfo[] = [
     dom: "[test-id='manual-application-dayforce-jobs'], [test-id^='application-progress-step-']",
   },
   {
-    id: "jazzhr", name: "JazzHR", tier: "heuristic",
+    id: "jazzhr", name: "JazzHR", tier: "verified",
     hosts: [/(^|\.)applytojob\.com$/],
     matches: ["https://*.applytojob.com/*"],
+    // The product was called The Resumator, and its markup still is.
+    dom: "form#form_submit_new_resume, input[name='resumator-firstname-value']",
   },
   {
-    id: "teamtailor", name: "Teamtailor", tier: "heuristic",
+    id: "teamtailor", name: "Teamtailor", tier: "verified",
     hosts: [/(^|\.)teamtailor\.com$/],
     matches: ["https://*.teamtailor.com/*"],
+    // Most employers serve it from their own careers domain.
+    dom: "form#job-application-form[data-controller*='careersite--'], [data-controller*='careersite--jobs--form-overlay']",
   },
   {
-    id: "recruitee", name: "Recruitee", tier: "heuristic",
+    id: "recruitee", name: "Recruitee", tier: "verified",
     hosts: [/(^|\.)recruitee\.com$/],
     matches: ["https://*.recruitee.com/*"],
+    dom: "form#offer-application-form [name^='candidate.']",
   },
   {
-    id: "breezy", name: "Breezy HR", tier: "heuristic",
+    id: "breezy", name: "Breezy HR", tier: "verified",
     hosts: [/(^|\.)breezy\.hr$/],
     matches: ["https://*.breezy.hr/*"],
+    dom: "body[class*='breezy-portal'], [ng-controller='PositionApplyViewCtrl'], form[ng-submit='apply()'] [ng-model='candidate.name']",
   },
   {
-    id: "personio", name: "Personio", tier: "heuristic",
+    id: "personio", name: "Personio", tier: "verified",
     hosts: [/\.jobs\.personio\.(com|de)$/],
     matches: ["https://*.jobs.personio.com/*", "https://*.jobs.personio.de/*"],
+    dom: "form[class*='DynamicForm_formContainer'] [name='first_name']",
   },
   {
     // LinkedIn's terms prohibit extensions that automate activity on the site,

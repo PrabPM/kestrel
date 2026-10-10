@@ -15,12 +15,36 @@ export interface Bridge {
   reactFiles(uid: string): Promise<boolean>;
 }
 
-export type WriteResult = { ok: true; shown: string } | { ok: false; reason: string; noMatch?: boolean };
+export type WriteResult = { ok: true; shown: string } | { ok: false; reason: string; noMatch?: boolean; /** What the list offered, when none of it matched. */ options?: string[] };
 
 const PLACEHOLDER = /^(select|choose|please select|pick|search|type|start typing|none|n\/a|-+|—+|\.\.\.)\b|^$/i;
-const fail = (reason: string, noMatch = false): WriteResult => ({ ok: false, reason, noMatch });
+const fail = (reason: string, noMatch = false, options?: string[]): WriteResult => ({ ok: false, reason, noMatch, ...(options?.length ? { options: options.slice(0, 60) } : {}) });
+
+/** A dropdown that could not be answered: what it showed and what was on screen. For supervised runs on live forms. */
+export interface DriverNote { control: string; reason: string; options: string[]; popups: string[] }
+let tracer: ((note: DriverNote) => void) | null = null;
+export function setTracer(fn: ((note: DriverNote) => void) | null): void { tracer = fn; }
+function note(anchor: HTMLElement, reason: string, opts: HTMLElement[]): void {
+  if (!tracer) return;
+  const popups = deepQueryAll(anchor.ownerDocument, "[role='listbox'], [role='dialog'], [data-automation-widget='wd-popup'], [data-automation-id*='popup' i], [data-automation-id*='prompt' i]")
+    .filter((p) => !inOwnUi(p) && !isHidden(p)).slice(-5).map((p) => p.outerHTML.slice(0, 2500));
+  tracer({ control: anchor.outerHTML.slice(0, 500), reason, options: opts.map((o) => text(o)).slice(0, 60), popups });
+}
 /** "Select…", "–Select–", "Choose": what an empty dropdown shows. */
 const isPlaceholder = (t: string) => PLACEHOLDER.test(t.replace(/^[\s–—-]+|[\s–—-]+$/g, ""));
+
+/** Text of `el` leaving out any part of it that matches `skip`. */
+function textOutside(el: Element, skip: string): string {
+  let out = "";
+  const walk = (node: Node) => {
+    for (const c of Array.from(node.childNodes)) {
+      if (c.nodeType === 3) out += c.textContent || "";
+      else if (c.nodeType === 1 && !(c as Element).matches(skip)) { walk(c); out += " "; }
+    }
+  };
+  walk(el);
+  return out.replace(/\s+/g, " ").trim();
+}
 
 function comboShell(input: HTMLElement): HTMLElement {
   return (
@@ -60,7 +84,8 @@ export function readValue(f: Field): string {
       return isPlaceholder(t) && !el.value ? "" : t;
     }
     case "listbox_button": {
-      const t = text(el);
+      // Some kits keep the list inside the control (react-widgets): read what is chosen, never the rows.
+      const t = el.querySelector("[role='listbox']") ? textOutside(el, "[role='listbox'], [class*='popup' i]") : text(el);
       return isPlaceholder(t) ? "" : t;
     }
     case "multiselect": {
@@ -72,14 +97,28 @@ export function readValue(f: Field): string {
       return "";
     }
     case "date_parts":
-      return (f.members as HTMLInputElement[]).map((m) => m.value || m.getAttribute("aria-valuetext") || "").filter(Boolean).join("/");
+      // An empty part announces its placeholder ("MM", "YYYY"): only digits are a value.
+      return (f.members as HTMLInputElement[]).map((m) => m.value || m.getAttribute("aria-valuetext") || "").filter((v) => /\d/.test(v)).join("/");
     case "file":
-      return el.files && el.files.length ? el.files[0].name : "";
+      return el.files && el.files.length ? el.files[0].name : uploaded(el);
     case "button_group": {
       const on = f.members.find((b) => b.getAttribute("aria-pressed") === "true" || b.getAttribute("aria-checked") === "true" || /\b(active|selected|checked)\b/i.test(b.className));
       return on ? text(on) : "";
     }
   }
+}
+
+/**
+ * Some uploaders send the file off and empty the input again (Workday), so the input never "has" a
+ * file. The name they then show beside it is the receipt.
+ */
+function uploaded(input: HTMLInputElement, name?: string): string {
+  const box = input.closest("[data-automation-id$='FileUpload'], [data-automation-id^='formField-'], [class*='upload' i], [class*='attachment' i]") ?? input.parentElement?.parentElement;
+  if (!box) return "";
+  const item = box.querySelector("[data-automation-id='file-upload-item-name'], [class*='file-name' i], [class*='filename' i]");
+  const shown = item ? text(item) : "";
+  if (name) return shown.toLowerCase().includes(name.toLowerCase()) || text(box).toLowerCase().includes(name.toLowerCase()) ? name : "";
+  return shown;
 }
 
 // ---- text -----------------------------------------------------------------
@@ -152,10 +191,26 @@ export async function writeText(f: Field, raw: string, bridge?: Bridge, opts: { 
 // ---- choices --------------------------------------------------------------
 
 const OPTION = "[role='option'], [data-automation-id='promptOption'], [data-automation-id='promptLeafNode']";
+/** What a Workday prompt has already chosen is drawn as a pill with role="option": a value, not a choice on offer. */
+const CHOSEN = "[data-automation-id='selectedItem'], [data-automation-id='selectedItemList'], [data-uxi-widget-type='selectinputlistitem']";
 
 /** Every option row on screen right now: taken before a dropdown is opened, these are some other control's. */
 function optionsOnScreen(doc: Document): Set<HTMLElement> {
   return new Set(deepQueryAll<HTMLElement>(doc, OPTION).filter((o) => !inOwnUi(o) && !isHidden(o)));
+}
+
+/**
+ * The rows of a Workday prompt's own list. Each row carries the id of the prompt it belongs to, so
+ * the list of another prompt on the page is never mistaken for this one's. Null on a kit that does not
+ * tag its rows (the caller then looks for the list the usual way).
+ */
+function promptRows(box: HTMLElement): HTMLElement[] | null {
+  const doc = box.ownerDocument;
+  const id = box.id || box.querySelector("input")?.getAttribute("data-uxi-multiselect-id") || "";
+  if (!id || !doc.querySelector("[data-uxi-multiselect-id]")) return null;
+  return Array.from(doc.querySelectorAll<HTMLElement>("[data-automation-id='promptLeafNode']"))
+    .filter((l) => l.getAttribute("data-uxi-multiselect-id") === id && !isHidden(l))
+    .map((l) => l.querySelector<HTMLElement>("[data-automation-id='promptOption']") ?? l);
 }
 
 /**
@@ -166,8 +221,19 @@ function optionsOnScreen(doc: Document): Set<HTMLElement> {
 function visibleOptions(anchor: HTMLElement, stale?: Set<HTMLElement>): HTMLElement[] {
   const doc = anchor.ownerDocument;
   const all = (root: ParentNode | null) =>
-    root ? Array.from(root.querySelectorAll<HTMLElement>(OPTION)).filter((o) => !inOwnUi(o) && !isHidden(o) && o.getAttribute("aria-disabled") !== "true") : [];
-  const pick = (root: ParentNode | null) => all(root).filter((o) => !stale?.has(o));
+    root ? Array.from(root.querySelectorAll<HTMLElement>(OPTION)).filter((o) => !inOwnUi(o) && !isHidden(o) && o.getAttribute("aria-disabled") !== "true" && !o.closest(CHOSEN)) : [];
+  // Lists that some other control names as its own. Their rows are never ours, even when they were not
+  // on screen a moment ago: a list that is closing can flicker back while the next one opens (SuccessFactors).
+  const foreign = new Set<string>();
+  for (const c of Array.from(doc.querySelectorAll("[aria-owns], [aria-controls]"))) {
+    if (c !== anchor && !anchor.contains(c) && !c.contains(anchor)) for (const id of `${c.getAttribute("aria-owns") || ""} ${c.getAttribute("aria-controls") || ""}`.split(/\s+/)) if (id) foreign.add(id);
+  }
+  const someoneElses = (o: HTMLElement) => {
+    if (!foreign.size) return false;
+    for (let n: HTMLElement | null = o; n; n = n.parentElement) if (n.id && foreign.has(n.id)) return true;
+    return false;
+  };
+  const pick = (root: ParentNode | null) => all(root).filter((o) => !stale?.has(o) && !someoneElses(o));
 
   // A list the control names itself is the surest. Its rows may be menu items rather than options (BambooHR).
   const named = (root: HTMLElement | null) => {
@@ -175,8 +241,10 @@ function visibleOptions(anchor: HTMLElement, stale?: Set<HTMLElement>): HTMLElem
     return opts.length || !root ? opts : Array.from(root.querySelectorAll<HTMLElement>("[role='menuitem'], [role='menuitemradio']")).filter((o) => !isHidden(o) && o.getAttribute("aria-disabled") !== "true");
   };
   let ownList = false;
+  let namesList = false;
   for (const attr of ["aria-controls", "aria-owns", "data-menu-id"]) {
     const ids = (anchor.getAttribute(attr) || "").split(/\s+/).filter(Boolean);
+    namesList ||= ids.length > 0;
     for (const id of ids) {
       const list = byId(anchor, id);
       const opts = named(list);
@@ -187,6 +255,12 @@ function visibleOptions(anchor: HTMLElement, stale?: Set<HTMLElement>): HTMLElem
   // The control names its list and that list is open but still loading: wait for it. Looking further
   // afield would pick up the rows of whichever dropdown was open a moment ago.
   if (ownList) return [];
+  // A list tied to the control by its id alone, with no roles and no ARIA link ("<id>-select-row-3":
+  // Paylocity). Only for a control that names no list: one that does is answered above, or not yet open.
+  if (!namesList && anchor.id) {
+    const rows = Array.from(doc.querySelectorAll<HTMLElement>("[id*='-row-'], [id*='-option-']")).filter((o) => o.id.startsWith(`${anchor.id}-`) && !o.contains(anchor) && !isHidden(o) && !!text(o) && !stale?.has(o));
+    if (rows.length) return rows;
+  }
   // Menu rendered next to the control (react-select default)…
   for (let n: HTMLElement | null = anchor.parentElement, d = 0; n && d < 5; n = n.parentElement, d++) {
     const opts = pick(n);
@@ -228,8 +302,12 @@ function chooseIndex(key: FieldKey, value: string, opts: HTMLElement[], typed: s
   return chooseLabel(key, value, opts.map((o) => text(o)), typed);
 }
 
+/** Who this application is to. Some lists offer the employer itself as an answer ("How did you hear?" › "ACME.COM"). */
+let employer = "";
+export function setEmployer(name: string): void { employer = name; }
+
 function chooseLabel(key: FieldKey, value: string, labels: string[], typed: string): number {
-  let idx = matchOption(key, value, labels);
+  let idx = matchOption(key, value, labels, { employer });
   // Location / school typeaheads return "San Francisco, California, United States": accept the first hit that starts with what we typed.
   if (idx < 0 && typed && (key === "location" || key === "city" || key === "school" || key === "edu_school" || key === "edu_field" || key === "field_of_study")) {
     const q = typed.toLowerCase();
@@ -331,17 +409,24 @@ async function writeCombobox(f: Field, key: FieldKey, value: string): Promise<Wr
 
   if (idx < 0) {
     typed = query(key, value);
-    if (!typed) { closePopup(input); return fail("No option matches your saved answer", true); }
-    typeKeys(input, typed);
-    opts = await settledOptions(input, 3000, stale);
-    // A list that is always on screen (no popup at all) was there before we started: use it after all.
-    if (!opts.length && stale.size) opts = await settledOptions(input, 300);
-    idx = chooseIndex(key, value, opts, typed);
+    if (typed) {
+      typeKeys(input, typed);
+      opts = await settledOptions(input, 3000, stale);
+      // A list that is always on screen (no popup at all) was there before we started: use it after all.
+      if (!opts.length && stale.size) opts = await settledOptions(input, 300);
+      idx = chooseIndex(key, value, opts, typed);
+    } else if (opts.length) {
+      // Nothing to type for a yes / no answer. A list that fetches its rows (SuccessFactors) may have
+      // shown only the first of them: let it finish, then look once more.
+      opts = await settledOptions(input, 2000, stale);
+      idx = opts.length <= 80 ? chooseIndex(key, value, opts, "") : -1;
+    }
   }
   if (idx < 0) {
+    note(input, opts.length ? "no match" : "no options", opts);
     if (typed) { setNativeValue(input, ""); fire(input, "input"); }
     closePopup(input);
-    return fail(opts.length ? "No option matches your saved answer" : "The list did not load any options", true);
+    return fail(opts.length ? "No option matches your saved answer" : "The list did not load any options", true, opts.map((o) => text(o)));
   }
   const chosen = text(opts[idx]);
   click(opts[idx]);
@@ -372,9 +457,9 @@ async function writeListboxButton(f: Field, key: FieldKey, value: string): Promi
       break;
     }
   }
-  if (!opts) { closePopup(btn); return fail("The dropdown did not open"); }
+  if (!opts) { note(btn, "did not open", []); closePopup(btn); return fail("The dropdown did not open"); }
   const idx = chooseIndex(key, value, opts, "");
-  if (idx < 0) { closePopup(btn); return fail("No option matches your saved answer", true); }
+  if (idx < 0) { note(btn, "no match", opts); closePopup(btn); return fail("No option matches your saved answer", true, opts.map((o) => text(o))); }
   const chosen = text(opts[idx]);
   click(opts[idx]);
   const shown = await waitFor(() => readValue(f), 800);
@@ -401,8 +486,35 @@ const sharesWord = (a: string, b: string) => {
 async function writeMultiselect(f: Field, key: FieldKey, value: string, bridge?: Bridge): Promise<WriteResult> {
   const input = f.members[0] as HTMLInputElement;
   const selected = () => readValue(f);
-  const settled = () => selected() || (visibleOptions(f.el).length ? "options" : null);
+  const rows = () => promptRows(f.el) ?? visibleOptions(f.el);
+  const labelsOf = (list: HTMLElement[]) => list.map((o) => text(o));
+  const settled = () => selected() || (rows().length ? "options" : null);
+  const settledRows = async (timeout: number) => (promptRows(f.el) ? (await waitFor(() => { const r = rows(); return r.length ? r : null; }, timeout)) ?? [] : settledOptions(f.el, timeout));
   let sawOptions = false;
+  let offered: string[] = [];
+
+  /**
+   * Click a row. On some prompts that chooses it; on others the row is a branch ("Website") and a
+   * second list opens inside it: follow the answer down. Null when the click changed nothing.
+   */
+  const take = async (level: HTMLElement[], idx: number): Promise<WriteResult | null> => {
+    for (let depth = 1; depth <= 3; depth++) {
+      const here = labelsOf(level).join("|");
+      click(level[idx]);
+      await waitFor(() => selected() || (rows().length > 0 && labelsOf(rows()).join("|") !== here), 2500);
+      if (selected()) { const shown = selected(); closePopup(input); return { ok: true, shown }; }
+      level = rows();
+      const labels = labelsOf(level);
+      if (!level.length || labels.join("|") === here) return null;
+      offered = labels;
+      idx = chooseLabel(key, value, labels, "");
+      // Inside the right branch, a lone leaf is the answer whatever it is called.
+      if (idx < 0 && labels.length === 1) idx = 0;
+      note(input, `inside the branch, level ${depth + 1}${idx >= 0 ? `: taking "${labels[idx]}"` : ""}`, level);
+      if (idx < 0) { closePopup(input); return fail("No option matches your saved answer", true, labels); }
+    }
+    return null;
+  };
 
   for (const q of promptQueries(value)) {
     focus(input);
@@ -417,20 +529,41 @@ async function writeMultiselect(f: Field, key: FieldKey, value: string, bridge?:
       if (sharesWord(selected(), value)) return { ok: true, shown: selected() };
       return fail(`The form picked "${selected()}" — check it`);
     }
-    const opts = state ? await settledOptions(f.el, 800) : [];
+    const opts = state ? await settledRows(800) : [];
     sawOptions ||= opts.length > 0;
+    if (opts.length) offered = labelsOf(opts);
+    note(input, `searched "${q}"`, opts);
     const idx = chooseIndex(key, value, opts, q);
     if (idx >= 0) {
-      click(opts[idx]);
-      const shown = await waitFor(selected, 1200);
-      closePopup(input);
-      return shown ? { ok: true, shown } : fail("Could not select the option");
+      const r = await take(opts, idx);
+      if (!r) closePopup(input);
+      return r ?? fail("Could not select the option");
     }
     closePopup(input);
   }
   setNativeValue(input, "");
   fire(input, "input");
-  return fail(sawOptions ? "No option matches your saved answer" : "No results for this value", true);
+
+  // Searching found nothing. Some prompts are a short menu to walk instead: open it without a query.
+  focus(input);
+  click(input);
+  let top = await waitFor(() => { const r = rows(); return r.length ? r : null; }, 1200);
+  if (!top) {
+    const icon = f.el.querySelector<HTMLElement>("[data-automation-id='promptIcon'], [data-automation-id='promptSearchButton']");
+    if (icon) { click(icon); top = await waitFor(() => { const r = rows(); return r.length ? r : null; }, 1500); }
+  }
+  if (top) {
+    sawOptions = true;
+    offered = labelsOf(top);
+    const idx = chooseLabel(key, value, offered, "");
+    note(input, `browsing${idx >= 0 ? `: taking "${offered[idx]}"` : ""}`, top);
+    if (idx >= 0) {
+      const r = await take(top, idx);
+      if (r) return r;
+    }
+  }
+  closePopup(input);
+  return fail(sawOptions ? "No option matches your saved answer" : "No results for this value", true, offered);
 }
 
 export async function writeChoice(f: Field, key: FieldKey, value: string, bridge?: Bridge): Promise<WriteResult> {
@@ -558,6 +691,10 @@ export async function writeFile(f: Field, file: File, bridge?: Bridge): Promise<
   fire(input, "input");
   fire(input, "change");
   await sleep(50);
-  if (!input.files?.length && bridge) await bridge.reactFiles(f.uid);
-  return input.files?.length ? { ok: true, shown: file.name } : fail("The page did not accept the file");
+  if (input.files?.length) return { ok: true, shown: file.name };
+  // Taken and cleared? Give the upload a moment to show the file's name before trying any other way,
+  // or the same file goes up twice.
+  if (await waitFor(() => uploaded(input, file.name), 4000, 150)) return { ok: true, shown: file.name };
+  if (bridge) await bridge.reactFiles(f.uid);
+  return input.files?.length || (await waitFor(() => uploaded(input, file.name), 3000, 150)) ? { ok: true, shown: file.name } : fail("The page did not accept the file");
 }

@@ -1,4 +1,5 @@
-import { applyAnswer, collectAnswers, currentStep, detectAts, detectGate, extractJobMeta, runAutofill, type Bridge, type ReportItem } from "../engine";
+import { applyAnswer, collectAnswers, currentStep, detectAts, detectGate, extractJobMeta, runAutofill, type Bridge, type FillReport, type ReportItem } from "../engine";
+import { setTracer, type DriverNote } from "../engine/drivers";
 import { ID_ATTR, UI_ATTR, click, deepQueryAll, settle, sleep, waitFor } from "../engine/dom";
 import { findAdvanceButton } from "../engine/advance";
 import { send, type AutopilotJob, type AutopilotResult } from "../messages";
@@ -67,7 +68,7 @@ function main() {
   const stepNow = () => currentStep(document, ats.id);
   const state: PanelState = {
     open: false, phase: "loading", ats, job: extractJobMeta(document, ats), step: stepNow(),
-    drafting: false, continuous: sessionStorage.getItem("kestrel:continuous") !== "0", logged: "",
+    drafting: false, continuous: sessionStorage.getItem("kestrel:continuous") !== "0", advance: sessionStorage.getItem("kestrel:advance") !== "0", logged: "",
   };
   let panel: Panel | null = null;
   let resume: File | null | undefined; // undefined = not fetched yet
@@ -76,6 +77,24 @@ function main() {
 
   const paint = () => panel?.render(state);
   const set = (patch: Partial<PanelState>) => { Object.assign(state, patch); paint(); };
+
+  // Supervised test runs (e2e/supervised.ts) switch this on: every report, and what each unanswered
+  // dropdown offered, is kept in this tab's session storage for the test to read. Off in normal use.
+  const TRACE = sessionStorage.getItem("kestrel:debug") === "1";
+  const notes: DriverNote[] = [];
+  if (TRACE) setTracer((n) => { notes.push(n); });
+  function record(entry: Record<string, unknown>) {
+    if (!TRACE) return;
+    try {
+      const log = JSON.parse(sessionStorage.getItem("kestrel:log") || "[]") as unknown[];
+      log.push({ at: Date.now(), url: location.href.split("?")[0], ...entry, notes: notes.splice(0) });
+      sessionStorage.setItem("kestrel:log", JSON.stringify(log.slice(-40)));
+    } catch { /* storage full or blocked: the run goes on without the trace */ }
+  }
+  const brief = (report: FillReport) => ({
+    step: report.step, stats: report.stats,
+    items: report.items.map((i) => ({ label: i.label, status: i.status, key: i.key, kind: i.kind, required: i.required, value: i.value, suggestion: i.suggestion, reason: i.reason, options: i.options?.slice(0, 40) })),
+  });
 
   function mark(item: ReportItem) {
     const el = deepQueryAll(document, `[${ID_ATTR}="${item.uid}"]`)[0];
@@ -110,13 +129,41 @@ function main() {
         doc: document, profile: state.boot!.profile, answers: state.boot!.answers, company: state.job.company, jobLocation: state.job.location,
         resume: await getResume(), bridge: br, onItem: mark,
       });
-      // An inline account password or a privacy notice is the candidate's to deal with: say so next to the report.
+      // A sign-in page, a notice to accept, an inline account password: the candidate's to deal with. Say so
+      // next to the report (which is empty when the whole page is such a step).
       const gate = detectGate(document, ats.id);
-      set({ phase: "done", report, step: report.step, gate: gate && gate.kind !== "sign_in" ? gate.message : undefined });
+      set({ phase: "done", report, step: report.step, gate: gate?.message });
       if (ats.id === "workday" || report.step) { sessionStorage.setItem("kestrel:continuous", state.continuous ? "1" : "0"); }
+      record({ event: "fill", gate: gate?.kind, ...brief(report) });
+      void moveOn();
     } catch (e) {
       set({ phase: "error", error: e instanceof Error ? e.message : String(e) });
     }
+  }
+
+  /**
+   * On a form with several steps, press its Next / Save and Continue once a step has nothing left for
+   * the candidate, so they are not clicking through pages Kestrel has already completed. It stops at
+   * the first step that needs them, and it never presses Submit: the last page is theirs to read.
+   */
+  let advancedFrom: string | null = null;
+  async function moveOn() {
+    if (!state.advance || apActive || !state.report || !state.step) return;
+    const from = state.step;
+    if (advancedFrom === from) return; // once per step: if it did not move, the candidate takes it from here
+    const waiting = state.report.items.filter((i) => i.status === "failed" || (i.required && i.status !== "filled" && i.status !== "kept"));
+    if (waiting.length) { set({ notice: `Stopped on this step: ${waiting.length} required ${waiting.length === 1 ? "answer is" : "answers are"} yours to give. Kestrel carries on when you press Next.` }); record({ event: "waiting", step: from, labels: waiting.map((w) => w.label) }); return; }
+    if (detectGate(document, ats.id) || captcha()) return;
+    const btn = advanceButton();
+    if (!btn || btn.kind !== "next" || btn.disabled) { record({ event: "last-step", step: from, button: btn?.kind ?? null }); return; }
+    advancedFrom = from;
+    click(btn.el);
+    // The step changing is the answer; an error message only matters if it has not.
+    await waitFor(() => stepNow() !== from || !!formErrors(), 15_000, 300);
+    if (stepNow() === from) await waitFor(() => stepNow() !== from, 4000, 300);
+    const errors = stepNow() === from ? formErrors() : "";
+    record({ event: "advance", step: from, to: stepNow(), moved: stepNow() !== from, errors });
+    if (stepNow() === from) set({ notice: errors ? `This step would not save: ${errors}` : "Next was pressed but the form stayed on this step. Check it and press Next yourself." });
   }
 
   async function draft() {
@@ -208,13 +255,21 @@ function main() {
   const shown = (el: Element | null | undefined): el is HTMLElement => !!el && !el.closest(`[${UI_ATTR}]`) && (el as HTMLElement).getClientRects().length > 0;
   const pageText = () => (document.body?.innerText || "").slice(0, 30000);
   const confirmed = () => !!document.querySelector("[data-automation-id='confirmationPage'], #application_confirmation, .application-confirmation") || CONFIRMATION.test(pageText());
-  const formErrors = () => Array.from(document.querySelectorAll<HTMLElement>("[data-automation-id='errorMessage'], [role='alert'], .error-message, .errors")).filter(shown).map((e) => e.innerText.trim()).filter(Boolean).join(" ").slice(0, 240);
+  // Alerts also announce good news ("resume.pdf successfully uploaded"): only what reads as a problem counts.
+  const formErrors = () => Array.from(document.querySelectorAll<HTMLElement>("[data-automation-id='errorMessage'], [data-automation-id='errorBanner'], [role='alert'], .error-message, .errors")).filter(shown).map((e) => e.innerText.trim()).filter((t) => t && !/success|uploaded|saved\b|added\b/i.test(t)).join(" ").slice(0, 240);
   /** A challenge the candidate has to solve. Kestrel never attempts these. */
-  const captcha = () => Array.from(document.querySelectorAll<HTMLIFrameElement>("iframe[src*='recaptcha/api2/bframe'], iframe[src*='hcaptcha.com/captcha'], iframe[src*='challenges.cloudflare.com'], iframe[src*='captcha-delivery.com']")).some((f) => {
+  /** reCAPTCHA's "I'm not a robot" box, still unticked (JazzHR): its answer field stays empty until the candidate ticks it. */
+  const captchaBox = () => Array.from(document.querySelectorAll<HTMLIFrameElement>("iframe[src*='recaptcha/api2/anchor'], iframe[src*='recaptcha/enterprise/anchor']")).some((f) => {
+    if (/[?&]size=invisible/.test(f.src)) return false;
     const r = f.getBoundingClientRect();
-    return r.width > 120 && r.height > 120 && getComputedStyle(f).visibility !== "hidden";
+    if (r.width < 200 || r.height < 60 || getComputedStyle(f).visibility === "hidden") return false;
+    return !(f.closest("form") ?? document).querySelector<HTMLTextAreaElement>("textarea[name='g-recaptcha-response']")?.value;
   });
 
+  const captcha = () => Array.from(document.querySelectorAll<HTMLIFrameElement>("iframe[src*='recaptcha/api2/bframe'], iframe[src*='hcaptcha.com/captcha'], iframe[src*='recruiteecdn.com/captcha'], iframe[src*='challenges.cloudflare.com'], iframe[src*='captcha-delivery.com']")).some((f) => {
+    const r = f.getBoundingClientRect();
+    return r.width > 120 && r.height > 120 && getComputedStyle(f).visibility !== "hidden";
+  }) || captchaBox();
   /** Some sites email a one-time code before accepting a submission. Only the candidate can supply it. */
   const codeStep = () => /(security|verification) code/i.test(pageText()) && !!document.querySelector("input[id*='security' i], input[name*='security' i], input[id*='verification' i], input[autocomplete='one-time-code']");
 
@@ -352,6 +407,7 @@ function main() {
       reveal,
       log: (status) => void log(status),
       setContinuous: (on) => { sessionStorage.setItem("kestrel:continuous", on ? "1" : "0"); set({ continuous: on }); },
+      setAdvance: (on) => { sessionStorage.setItem("kestrel:advance", on ? "1" : "0"); set({ advance: on }); if (on && state.phase === "done") { advancedFrom = null; void moveOn(); } },
       openApp: (path) => void send({ type: "openApp", path }),
     });
     if (ats.tier === "blocked") state.phase = "blocked";

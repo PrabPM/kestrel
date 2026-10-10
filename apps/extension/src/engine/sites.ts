@@ -46,6 +46,13 @@ const SITES: Partial<Record<AtsId, Site>> = {
     },
   },
 
+  paylocity: {
+    // "Step 1 of 4" above a progress bar; the steps have no names.
+    step(doc) {
+      return /step \d+ of \d+/i.exec(text(doc.querySelector(".progress-header")))?.[0] ?? null;
+    },
+  },
+
   taleo: {
     // Taleo Business Edition keeps every step in the page and shows one.
     step(doc) {

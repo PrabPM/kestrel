@@ -61,12 +61,14 @@ const RULES: Rule[] = [
   { key: "restricted", re: /sexual orientation|lgbtq|transgender/, why: "Voluntary self-identification" },
   { key: "restricted", re: /follow this link|db-?fiddle|hackerrank|codility|coderpad|take[- ]home|complete (the|this) (exercise|assessment|challenge|assignment)|answer the following \d+ questions|case study (below|attached)/, why: "Skills exercise — yours to do" },
   // Marketing / talent-community opt-ins are a preference, not a legal consent: answered from the profile.
-  { key: "marketing_consent", re: /(receive|send (me|you)|opt(ing)?[- ]?in|contact(ed)? (me|you)|consent to).{0,80}(text messages?|sms|whatsapp|marketing|promotional|job alerts?|newsletter|recruiting (emails|messages|texts)|communications? about (other|future))|talent (community|network|pool)|(other|future) (job )?(opportunities|openings|roles)/ },
+  { key: "marketing_consent", re: /(receive|send (me|you)|opt(ing)?[- ]?in|contact(ed)? (me|you)|consent to).{0,80}(text messages?|sms|whatsapp|marketing|promotional|job alerts?|newsletter|recruiting (emails|messages|texts)|communications? about (other|future))|talent (community|network|pool)|(other|future) (job )?(opportunities|openings|roles)|permission to (text|sms|message) (you|me)|(use|using) my (phone|mobile|cell)( number)? .{0,60}(sms|text)/ },
   // Acknowledgements: ticked only when the candidate has said, in their profile, that Kestrel may.
   { key: "acknowledgement", re: /\b(i|you) (agree|acknowledge|consent|certify|confirm|understand|attest|affirm|accept)\b|\bi have read\b|privacy (policy|notice)|terms (of|and) (use|service|conditions)|by (checking|clicking|submitting)|electronic signature|\be?-?signature\b|^(acknowledge|confirm|agree|consent)\b/, not: /^(confirm|re-?enter|repeat|verify) (your )?(e-?mail|password|phone|mobile)|signature date|\bdate (of )?(e-?)?sign/, why: "Acknowledgement" },
 
   // ---- sensitive, profile-backed ------------------------------------------
-  { key: "sponsorship", re: /sponsor/ },
+  // Also asked without the word: "Will you require employer support to obtain or maintain authorization to work…?"
+  // It must be caught here, before the authorization rule below reads it as "are you authorized?" and answers the opposite.
+  { key: "sponsorship", re: /sponsor|(require|need).{0,60}(support|assistance|help).{0,80}(authori[sz]ation to work|work authori[sz]ation|employment authori[sz]ation|visa|work permit|immigration)|(obtain|maintain|extend|renew).{0,30}(authori[sz]ation to work|work authori[sz]ation|employment authori[sz]ation|visa status|work visa|work permit)/ },
   // U.S. citizenship only. Any other country's citizenship question falls through to "restricted" below.
   { key: "us_citizen", re: /(u\.?s\.?a?\.?|united states|american) (citizen|national)|citizen(ship)? of the (u\.?s\.?a?\.?|united states)|(u\.?s\.?|united states) citizenship/ },
   { key: "work_authorization", re: /(authori[sz]ed|eligible|legally able|legally permitted|legal right|right|permitted) to work|work authori[sz]ation|employment eligibility|eligib\w+ to work|authori[sz]ation to work/ },
@@ -115,13 +117,14 @@ const RULES: Rule[] = [
 
   // ---- work ---------------------------------------------------------------
   { key: "current_company", re: /(current|present|most recent|latest) (company|employer|organi[sz]ation)|^(company|employer|org|organi[sz]ation)( name)?$|current or (most recent|previous) (company|employer)/ },
-  { key: "current_title", re: /(current|present|most recent|latest) (job )?(title|role|position)|^(job )?title$/ },
+  // "How are you using AI in your current role?" asks about the job, not for its title.
+  { key: "current_title", re: /(current|present|most recent|latest) (job )?(title|role|position)|^(job )?title$/, not: /\b(in|within|at|during|for|about|from) (your|my|the) (current|present|most recent|latest)\b/ },
   { key: "years_experience", re: /^(total )?years of (relevant |professional |work |overall |total )?experience\??$|total years of experience|how many years of (professional |work |total |overall )experience do you have\??$/ },
 
   // ---- extras -------------------------------------------------------------
   { key: "salary", re: /salary|compensation|desired pay|pay (expectation|requirement|range)|expected (pay|ctc|base)|\bctc\b/ },
   { key: "notice_period", re: /notice period/ },
-  { key: "start_date", re: /start date|when (can|could|would) you (be able to )?start|available to start|earliest (you can|start|date)|date available/ },
+  { key: "start_date", re: /start date|when (can|could|would) you (be able to )?start|available to start|earliest (you can|start|date)|date available|^available from$|available from \(?(date|when)|availability date|earliest availability/ },
   { key: "how_heard", re: /how (did )?you (first )?(hear|heard|find|found|learn|learned|come across)|where did you (hear|find|learn|see)|how (were|was) you referred|source of (application|referral)/ },
   { key: "relocate", re: /relocat/ },
   { key: "onsite", re: /(willing|able|comfortable|open|prepared) to (work|commute|come|be|travel) .{0,60}(on-?site|in[- ]office|in[- ]person|hybrid|the office|our office)|(work|working) (on-?site|in[- ]office|in[- ]person|hybrid|from (the|our) .{0,20}office)|days? (a|per|each) week (in|at|from) (the|our|an?) .{0,20}office|commut/ },

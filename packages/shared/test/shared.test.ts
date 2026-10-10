@@ -249,3 +249,71 @@ describe("a list's empty row", () => {
     expect(matchOption("custom", "no", ["No Selection", "Yes"])).toBe(-1);
   });
 });
+
+describe("where the candidate heard of the job", () => {
+  it("matches the same source under another name", () => {
+    expect(matchOption("how_heard", "Company careers page", ["Online Job Board", "Company Website", "Friend or Family Member", "Current Employee", "Other"])).toBe(1);
+    expect(matchOption("how_heard", "Company careers page", ["Agency", "Career Site", "Job Board"])).toBe(1);
+    expect(matchOption("how_heard", "LinkedIn", ["Indeed", "LinkedIn Job Posting", "Other"])).toBe(1);
+  });
+
+  it("takes the row that names the employer for 'the company's careers page'", () => {
+    const rows = ["AI Residency Program", "NVIDIA.COM", "Udacity"];
+    expect(matchOption("how_heard", "Company careers page", rows, { employer: "2100 NVIDIA USA nvidia" })).toBe(1);
+    expect(matchOption("how_heard", "Company careers page", rows)).toBe(-1);
+    expect(matchOption("how_heard", "LinkedIn", rows, { employer: "NVIDIA" })).toBe(-1);
+  });
+
+  it("asks when the list is finer than the saved answer, or has nothing like it", () => {
+    expect(matchOption("how_heard", "Referral", ["Employee Referral", "Friend or Family Member", "Job Board"])).toBe(-1);
+    expect(matchOption("how_heard", "Company careers page", ["Radio", "Newspaper", "Billboard"])).toBe(-1);
+  });
+});
+
+describe("questions the smaller systems ask their own way", () => {
+  it("reads a text-message permission as a contact preference", () => {
+    expect(classifyField({ label: "We may use SMS during the hiring process. Do you give us permission to text you?", choice: true }).key).toBe("marketing_consent");
+    expect(classifyField({ label: "Teamtailor can use my phone number for recruiting-related communication via SMS.", choice: true }).key).toBe("marketing_consent");
+  });
+
+  it("reads 'Available from' as the start date", () => {
+    expect(key("Available from")).toBe("start_date");
+    expect(key("Available from home?")).not.toBe("start_date");
+  });
+
+  it("does not take a question about the current role for its title", () => {
+    expect(classifyField({ label: "How are you using AI in your current role?", choice: true }).key).toBe("custom");
+    expect(key("Current role")).toBe("current_title");
+    expect(key("Most recent job title")).toBe("current_title");
+  });
+});
+
+describe("phone type", () => {
+  it("finds the mobile row whatever the form calls it", () => {
+    expect(matchOption("phone_type", "Mobile", ["Select One", "Home", "Home Cellular"])).toBe(2);
+    expect(matchOption("phone_type", "Mobile", ["Landline", "Mobile", "Fax"])).toBe(1);
+    expect(matchOption("phone_type", "Mobile", ["Home", "Home Cellular", "Work", "Work Cellular"])).toBe(1);
+    expect(matchOption("phone_type", "Mobile", ["Home", "Work"])).toBe(-1);
+  });
+});
+
+describe("degrees", () => {
+  const rows = ["Select One", "BTECH", "MTECH", "Associates", "PhD", "MBA", "Masters", "Juris Doctor", "High School", "Doctorate", "Bachelors"];
+  it("keeps a master's degree apart from an MBA", () => {
+    expect(matchOption("edu_degree", "Master of Science", rows)).toBe(6);
+    expect(matchOption("edu_degree", "Master of Business Administration", rows)).toBe(5);
+    expect(matchOption("edu_degree", "Bachelor of Science", rows)).toBe(10);
+    expect(matchOption("edu_degree", "Master of Science", ["Select One", "MBA", "PhD"])).toBe(-1);
+  });
+});
+
+describe("sponsorship asked without the word", () => {
+  it("is never read as 'are you authorized to work?'", () => {
+    const k = (label: string) => classifyField({ label, choice: true }).key;
+    expect(k("Will you require employer support to obtain or maintain authorization to work in the country where this position is located?")).toBe("sponsorship");
+    expect(k("Will you now or in the future need assistance with a work visa?")).toBe("sponsorship");
+    expect(k("Do you need the company's help to maintain your work authorization?")).toBe("sponsorship");
+    expect(k("Are you legally authorized to work in the country where this position is located?")).toBe("work_authorization");
+    expect(k("Do you have the right to work in the UK?")).toBe("work_authorization");
+  });
+});

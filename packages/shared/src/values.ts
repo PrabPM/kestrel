@@ -229,11 +229,48 @@ const CHOICE_PATTERNS: Partial<Record<FieldKey, Record<string, RegExp>>> = {
 const DEGREE_PATTERNS: Array<[RegExp, RegExp]> = [
   [/business administration|\bmba\b/i, /\bmba\b|business administration/i],
   [/ph\.?d|doctor/i, /ph\.?d|doctor/i],
-  [/master|m\.?s\.?c?\b|m\.?a\b|mba|m\.?eng/i, /master|m\.?s\.?c?\b|mba|graduate degree/i],
-  [/bachelor|b\.?s\.?c?\b|b\.?a\b|b\.?tech|b\.?e\b|undergrad/i, /bachelor|b\.?s\.?\b|b\.?a\.?\b|undergraduate/i],
+  // Not "MBA": that row is for the degree above, and a Master of Science is not one.
+  [/master|m\.?s\.?c?\b|m\.?a\b|m\.?eng/i, /master|\bm\.?s\.?c?\b|graduate degree/i],
+  // Whole words on the form's side: "MBA" ends in "BA".
+  [/bachelor|b\.?s\.?c?\b|b\.?a\b|b\.?tech|b\.?e\b|undergrad/i, /bachelor|\bb\.?s\.?c?\b|\bb\.?a\.?\b|undergraduate/i],
   [/associate/i, /associate/i],
   [/high school|ged|secondary/i, /high school|ged|secondary/i],
 ];
+
+/**
+ * "How did you hear about us?" lists name the same few sources in different words
+ * ("Company Website", "Career Site", "Our careers page"). A saved answer and an option match
+ * when they fall in the same family.
+ */
+const SOURCE_FAMILIES: RegExp[] = [
+  /careers? ?(site|page|website|portal)|(company|corporate|employer|our|organi[sz]ation'?s?) (careers? )?(web ?)?(site|page)|^(web ?site|company web ?page)$/i,
+  /linked ?in/i,
+  /\bindeed\b/i,
+  /glassdoor/i,
+  /referr|current employee|friend|family|word of mouth|colleague/i,
+  /recruiter|staffing|agency|head ?hunter/i,
+  /job board|job site|online (job )?(board|posting|ad)/i,
+  /job fair|career fair|campus|university|school|college/i,
+  /google|search engine|web search/i,
+  /social media|facebook|instagram|twitter|tiktok/i,
+];
+
+const COMPANY_NOISE = /^(inc|corp|corporation|company|group|holdings|limited|careers?|jobs|international|global|technolog(y|ies)|solutions|services|united|states|america)$/;
+
+function sourceIndex(value: string, options: string[], employer = ""): number {
+  const family = SOURCE_FAMILIES.find((re) => re.test(value.trim()));
+  if (!family) return -1;
+  const hits = options.map((o, i) => (o && family.test(o.trim()) ? i : -1)).filter((i) => i >= 0);
+  // Two rows of the same family ("Employee Referral", "Friend or Family Member") is the form being finer than the answer: ask.
+  if (hits.length) return hits.length === 1 ? hits[0] : -1;
+  // "The company's careers page" is also the row that simply names the employer or its site ("ACME.COM").
+  if (family === SOURCE_FAMILIES[0] && employer) {
+    const words = employer.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !COMPANY_NOISE.test(w) && !/^\d+$/.test(w));
+    const own = options.map((o, i) => (o && words.some((w) => o.toLowerCase().includes(w)) ? i : -1)).filter((i) => i >= 0);
+    if (own.length === 1) return own[0];
+  }
+  return -1;
+}
 
 function tokenSet(s: string): Set<string> {
   return new Set(norm(s).split(" ").filter((t) => t.length > 1));
@@ -265,9 +302,10 @@ function fuzzyIndex(value: string, options: string[]): number {
 /**
  * Picks the option index that expresses the profile's answer for `key`.
  * Returns -1 when nothing matches confidently; callers must then leave the
- * control untouched and flag it.
+ * control untouched and flag it. `context.employer` names who the application
+ * is to, for lists that offer the employer itself as an answer.
  */
-export function matchOption(key: FieldKey, value: string, options: string[]): number {
+export function matchOption(key: FieldKey, value: string, options: string[], context: { employer?: string } = {}): number {
   if (!value || !options.length) return -1;
   // "No Selection" is the list's empty row, not a way of saying no.
   options = options.map((o) => (NO_CHOICE.test(o.trim()) ? "" : o));
@@ -337,6 +375,21 @@ export function matchOption(key: FieldKey, value: string, options: string[]): nu
         if (i >= 0) return i;
       }
     }
+  }
+
+  if (key === "phone_type") {
+    // "Mobile" is "Cell", "Cellular" or "Mobile" on a form; where a form splits it by use ("Home Cellular",
+    // "Work Cellular"), a candidate's own phone is the personal one.
+    const mobile = /mobile|cell/i.test(value);
+    const kind = (o: string) => (mobile ? /mobile|cell/i.test(o) : new RegExp(`\\b${value.trim().replace(/[^a-z ]/gi, "")}\\b`, "i").test(o) && !/mobile|cell/i.test(o));
+    let hits = options.map((o, i) => (o && kind(o) ? i : -1)).filter((i) => i >= 0);
+    if (hits.length > 1) { const own = hits.filter((i) => !/work|business|office|company/i.test(options[i])); if (own.length) hits = own; }
+    return hits.length === 1 ? hits[0] : hits.length ? -1 : fuzzyIndex(value, options);
+  }
+
+  if (key === "how_heard") {
+    const exact = fuzzyIndex(value, options);
+    return exact >= 0 ? exact : sourceIndex(value, options, context.employer);
   }
 
   return fuzzyIndex(value, options);

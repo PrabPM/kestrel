@@ -86,9 +86,9 @@ The mock answers the common question shapes ("why this role", "a project you are
 npm test               # unit: taxonomy, option matching, answer memory; engine against real form markup from 11 systems, and their sign-in / consent pages
 npm run test:e2e       # Workday: real Chromium + the built extension walk the practice wizard under a *.myworkdayjobs.com URL
 npm run test:journey   # everything: sign-up → resume → live roles → ranking → connect → Autopilot → submit → tracker (needs `npm run dev` running)
-npm run test:live      # smoke test on live forms (Greenhouse, Lever, Ashby, Workable, Rippling, BambooHR, Dayforce, Jobvite, SuccessFactors, UKG Ready); every write request is aborted
+npm run test:live      # smoke test on live forms (Greenhouse, Lever, Ashby, Workable, Rippling, BambooHR, Dayforce, Jobvite, SuccessFactors, UKG Ready, Paylocity, JazzHR, Teamtailor, Recruitee, Breezy, Personio); every write request is aborted
 npm run test:gates     # on systems that hide the form behind a sign-in or bot check, confirms Kestrel recognises that page; types nothing
-npm run supervise -- <name> <url>   # a person signs in, the script fills and records each step; never submits
+npm run supervise -- <name> <url> [<url> …]   # a person signs in; the extension fills each step and the script records it; never submits
 ```
 
 For runs with a real, seeded profile on real forms — which upload the resume and type real details, but never press Submit — see `apps/extension/e2e/real.ts` (`feed`, `scan`, `fill`).
@@ -104,7 +104,8 @@ Not done yet, deliberately called out:
 - **Storage.** Resumes are stored base64 in Postgres. Move to object storage.
 - **Database.** Development uses embedded PGlite; set `DATABASE_URL` for real Postgres. Migrations run at boot, which is fine for one instance only.
 - **The Claude back-ends have not been exercised here** — no API key was available, and the local CLI on the build machine returned 403. They type-check against the SDK; run them once with a key before relying on them.
-- **Workday is verified against a behavioural simulator, not a live tenant** (reaching a real form requires creating an employer account). Do a supervised run on a real Workday application first.
+- **Workday is verified on one live tenant** (all five steps, in a supervised run) and against a behavioural simulator. Tenants set their own questions and lists: do a supervised run on a second one before claiming Workday accuracy publicly.
+- **On a multi-step form the extension presses Next itself** once a step has nothing left for the candidate, which saves that step on the employer's site. It never presses Submit outside Autopilot's submit mode. Say so plainly to users.
 - **Chrome Web Store.** Not packaged or submitted. The extension requests host access for ~30 ATS domains plus `activeTab`.
 - **The practice employer endpoints** (`/practice/*`, `/api/practice/submit`) are unauthenticated demo surfaces; gate or remove them in production.
 - **Legal review** of the automation terms of each ATS, of privacy obligations for the sensitive data stored here, and of the Autopilot submit mode.

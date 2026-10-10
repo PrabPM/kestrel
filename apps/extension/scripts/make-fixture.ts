@@ -25,8 +25,26 @@ if (gate) {
 }
 // Long lists are cut to 25 rows, keeping the rows the fictional test profile answers with.
 form.querySelectorAll("select").forEach((s) => Array.from(s.options).slice(25).forEach((o) => { if (!/^(united states|usa|california)\b/i.test((o.textContent || "").trim())) o.remove(); }));
+// The same for lists that are not a <select>: a radio per country, an ARIA list of dialling codes.
+const KEEP = /^(united states|usa|california)\b/i;
+for (const name of new Set(Array.from(form.querySelectorAll("input[type=radio][name]")).map((r) => r.getAttribute("name")))) {
+  const rows = Array.from(form.querySelectorAll("input[type=radio]")).filter((r) => r.getAttribute("name") === name);
+  if (rows.length <= 12) continue;
+  for (const r of rows.slice(8)) {
+    // The option's own wrapper: as far up as it stays the only radio inside.
+    let wrap: Element = r;
+    while (wrap.parentElement && wrap.parentElement.querySelectorAll("input[type=radio]").length === 1) wrap = wrap.parentElement;
+    if (!KEEP.test((wrap.textContent || "").trim())) wrap.remove();
+  }
+}
+form.querySelectorAll("[role='listbox'], ul, ol").forEach((list) => {
+  const rows = Array.from(list.querySelectorAll(":scope > [role='option'], :scope > li"));
+  if (rows.length > 25) rows.slice(8).forEach((r) => { if (!KEEP.test((r.textContent || "").trim())) r.remove(); });
+});
 form.querySelectorAll("[data-live-value]").forEach((n) => n.removeAttribute("data-live-value"));
 form.querySelectorAll("*").forEach((n) => { n.removeAttribute("style"); n.removeAttribute("pattern"); });
+// Challenge tokens and widget keys ride on data attributes as well as hidden inputs.
+form.querySelectorAll("*").forEach((n) => Array.from(n.attributes).filter((a) => /token|nonce|csrf|secret|sitekey|session/i.test(a.name) && a.value.length > 16).forEach((a) => n.setAttribute(a.name, "")));
 // Query strings on a form's action carry session tokens; inline handlers are noise.
 [form, ...Array.from(form.querySelectorAll("[action]"))].forEach((n) => { if (n.hasAttribute("action")) n.setAttribute("action", (n.getAttribute("action") || "").split(/[?;]/)[0]); });
 form.querySelectorAll("*").forEach((n) => Array.from(n.attributes).filter((a) => /^on[a-z]+$/.test(a.name)).forEach((a) => n.removeAttribute(a.name)));

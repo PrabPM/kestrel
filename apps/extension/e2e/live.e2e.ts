@@ -25,6 +25,11 @@ interface Target {
    * getting to the form — nothing has been typed yet — and blocked from the moment it is on screen.
    */
   handoff?: boolean;
+  /**
+   * Requests the test answers itself instead of aborting, for pages that give up when a request
+   * fails (Paylocity reloads on any failed fetch). Nothing leaves the browser.
+   */
+  stub?: Array<{ url: RegExp; json: unknown }>;
 }
 
 const TARGETS: Record<string, Target> = {
@@ -44,6 +49,14 @@ const TARGETS: Record<string, Target> = {
     allow: /successfactors\.(eu|com)\/xi\/ajax\/remoting\/call\/plaincall\/picklistControllerProxy\.getPicklist\w*\.dwr$/ },
   // UKG Ready (the smaller-company UKG product): the application opens in a dialog over the job list.
   ukgready: { url: "https://secure5.saashr.com/ta/OESG20.careers?CareersSearch", clicks: [".c-jobs-list__item .c-job-header__buttons button"] },
+  // Step 1 of 4; the later steps need a save. Leaving the email box asks the server whether the address looks valid.
+  paylocity: { url: "https://recruiting.paylocity.com/Recruiting/Jobs/Apply/4287414", stub: [{ url: /\/Recruiting\/Jobs\/GetEnhancedEmailValidation$/, json: { isValid: true, suggestedEmailAddress: "" } }] },
+  jazzhr: { url: "https://activeminds.applytojob.com/apply/7Nxo8aMBNW/Marketing-Manager" },
+  // The form is an overlay on the posting, opened by its Apply button.
+  teamtailor: { url: "https://career.teamtailor.com/jobs/7538468-mid-market-account-executive-chicago", clicks: ["button[data-action*='cookie-preferences#disableAll'], button:has-text('Decline all')", "button.careersite-button:has-text('Apply for this job')"] },
+  recruitee: { url: "https://timedoctor.recruitee.com/o/lifecycle-marketing-manager/c/new" },
+  breezy: { url: "https://sourcefit.breezy.hr/p/f657a2173710-aba-authorization-specialist/apply" },
+  personio: { url: "https://clark.jobs.personio.de/job/2415353/apply?language=en" },
 };
 
 const args = process.argv.slice(2);
@@ -55,12 +68,15 @@ for (const [name, t] of Object.entries(targets)) if (!t) { console.error(`unknow
 const { server } = startApi();
 const context = await launch();
 let allow: RegExp | undefined;
+let stub: Target["stub"];
 let locked = true;
 let blocked = 0;
 await context.route("**/*", (route) => {
   const req = route.request();
   const local = req.url().startsWith("http://localhost:") || req.url().startsWith("chrome-extension:");
   if (req.method() === "GET" || local || allow?.test(req.url()) || !locked) return route.continue();
+  const canned = stub?.find((x) => x.url.test(req.url().split("?")[0]));
+  if (canned) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(canned.json) });
   blocked++;
   if (process.env.VERBOSE === "2") console.log(`  blocked ${req.method()} ${req.url().split("?")[0].slice(0, 110)} ${(req.postData() || "").slice(0, 160).replace(/\s+/g, " ")}`);
   return route.abort("blockedbyclient");
@@ -69,6 +85,7 @@ await context.route("**/*", (route) => {
 let broken = 0;
 for (const [name, t] of Object.entries(targets)) {
   allow = t.allow;
+  stub = t.stub;
   locked = !t.handoff;
   blocked = 0;
   const first = await context.newPage();
