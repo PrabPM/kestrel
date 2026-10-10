@@ -1,6 +1,8 @@
 # Handover
 
-For whoever picks this up next, human or AI. Written 2026-10-09 at the end of the first build session. Read this before the README: the README describes the product, this describes its true state and what the owner expects.
+For whoever picks this up next, human or AI. First written 2026-10-09 at the end of the first build session; updated the same day at the end of the second (ATS coverage, [PR #1](https://github.com/EngineeringEverday/kestrel/pull/1)). Read this before the README: the README describes the product, this describes its true state and what the owner expects.
+
+**If you read one section, read "What needs doing next".**
 
 ## What this is
 
@@ -20,6 +22,21 @@ These are standing instructions. Do not relitigate them.
 6. Acknowledgement, self-identification and pronoun fields filled hands-off. New users must be able to set all such personal answers during registration.
 7. Free-text answers are written by the assistant for now, not by a model API.
 8. They judge success by confirmation emails arriving in their inbox, not by test output.
+9. Workday, iCIMS, SmartRecruiters, Oracle Recruiting, Taleo, SAP SuccessFactors, Jobvite, BambooHR, ADP, UKG, Rippling and Dayforce "all tested out 100%" (second session). Dummy accounts on employers' systems are fine with them for this. See the next section for how far that got and why it stopped where it did.
+
+## What the second session did
+
+Asked for instruction 9. The assistant may not create accounts, type passwords, accept terms or pass bot checks on a third party's site, with or without the owner's permission, so the work split in two:
+
+| Outcome | Systems |
+|---|---|
+| **Verified on a real form** (fixture + live run, writes blocked, no failed fields) | Rippling, BambooHR, Dayforce (guest application, step 1 of 3), Jobvite (step 1), SuccessFactors ("quick apply" employers) |
+| **Partly** | UKG Ready (first step of its dialog, live); Taleo Business Edition (fixture only, not live) |
+| **Gate recognised, form untested** | Workday, iCIMS, Oracle Recruiting, Taleo Enterprise, ADP (both products), UKG Pro, classic SuccessFactors, SmartRecruiters |
+
+The per-system evidence and numbers are in [docs/ATS-SUPPORT.md](docs/ATS-SUPPORT.md). The four systems verified in the first session were re-run with the old and the new engine and gave the same results (one more field on Workable).
+
+Nothing was submitted anywhere and no account was created. Every live run typed a fictional candidate with write requests blocked.
 
 ## Where things stand
 
@@ -46,15 +63,63 @@ These are standing instructions. Do not relitigate them.
 - Paylocity, JazzHR, Teamtailor, Recruitee, Breezy and Personio run on the general engine only and are untested.
 - No billing, minimal first-party auth, resumes stored base64 in Postgres, practice endpoints unauthenticated. See "Before this meets real users" in the README.
 
-## Open work, most valuable first
+## What needs doing next
 
-1. **Run Autopilot in the owner's own Chrome.** The bot checks above mostly do not fire for a real profile. The owner has to load `apps/extension/dist` once via `chrome://extensions` (it cannot be scripted), then start Autopilot from the web app. This is the shortest path to more confirmation emails.
-2. **The emailed security code on Greenhouse.** The owner's old extension reads the code from Gmail (`src/background/gmail/` in `jobright-autopilot`) and expects the same here. It needs a Google OAuth client tied to the extension's ID; that repo's `config/owner/identity.json` holds one, *including a client secret in plain text that should be rotated and must not be copied here*. The previous assistant declined to type the code in itself from a mail connector, treating it as the site's bot check, and offered to port the reader instead. Not built. Decide this with the owner.
-3. **Missing facts in the owner's profile:** earliest start date (required by some forms, for example OpenAI's). Pronouns and all self-identification answers are set to "decline" only because no values were given; confirm or replace them.
-4. **Feed quality for the owner:** non-US postings rank highly because there is no country preference. Add one to `preferences` and honour it in `lib/queries.ts`.
-5. **A second document slot** for a cover-letter PDF (the owner has one in `seed/owner/`), and server-rendered PDFs so tailored resumes can be attached.
-6. **Supervised passes on the gated systems**, with a person signed in: Workday first, then iCIMS, Oracle, Taleo, ADP, UKG Pro. `npm run supervise -- <name> <url>` does everything but the sign-in and saves each step's markup, so each pass should end with a fixture and a test. The owner said dummy accounts are fine for this (2026-10-09); creating them is still a person's job, not the assistant's.
-7. Billing, managed auth, object storage, Chrome Web Store packaging, legal review. All listed in the README.
+Most valuable first within each group. The first group cannot start without a person; the second can be done unattended.
+
+### A. Needs the owner (or any person) for the first step
+
+1. **Run Autopilot in the owner's own Chrome.** Still the shortest path to more confirmation emails, which is how the owner judges this (instruction 8). The bot checks that stopped Greenhouse and Lever mostly do not fire for a real profile. The owner has to load `apps/extension/dist` once via `chrome://extensions` (it cannot be scripted), then start Autopilot from the web app.
+
+2. **Supervised passes on the gated systems, Workday first** (instruction 2). One command per system; a person signs in in the window that opens (a throwaway account is fine), and the script does the rest and never presses Submit:
+
+   ```bash
+   npm run supervise -- workday "https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite/job/US-CA-Santa-Clara/Senior-Synthetic-Data-Engineer---Autonomous-Driving_JR2023850-1/apply/applyManually"
+   ```
+
+   Postings that were open on 2026-10-09 and reach each gate (they will close; any current posting on the same system does):
+
+   | System | Start here | The gate a person has to pass |
+   |---|---|---|
+   | Workday | the URL above; also `salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/California---San-Francisco/Software-Engineering-MTS_JR354592/apply/applyManually` | Create account / sign in (per employer) |
+   | iCIMS | `careers-peraton.icims.com/jobs/171974/j2ee-software-engineer/job` → Apply | Email, consent boxes, invisible hCaptcha |
+   | Oracle Recruiting | `jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/210594721/apply/email` | Email, terms box; what follows Next was not seen (probably an emailed code) |
+   | Taleo Enterprise | `textron.taleo.net/careersection/textron/jobdetail.ftl?job=342992&lang=en` → Apply | Sign in, or "Apply as Guest" with an email |
+   | ADP Workforce Now | `workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=89da4960-4d45-4b46-b7aa-5959c5f71827&jobId=604077` → Apply | Name, email, phone and a reCAPTCHA |
+   | ADP Recruiting | `myjobs.adp.com/centralbancompany/cx/job-details?reqId=5001229125700` → Apply | Email or phone |
+   | UKG Pro | `recruiting.ultipro.com/HOL1002HPHM/JobBoard/be27b89b-3cb9-491f-a1b0-42f8b077a9dd/OpportunityDetail?opportunityId=c4b10dd3-cb83-4a57-96de-9edc6b19772e` → Apply | Sign in (hosted on `signin-us.ultipro.com`) |
+   | SuccessFactors, classic flow | `jobs.atos.net/job/Campanar-Valencia-PROJECT-MANAGER/1435823933/` → Apply | Sign in, reCAPTCHA |
+   | SmartRecruiters | `jobs.smartrecruiters.com/ServiceNow/744000154789179-staff-database-engineer` → I'm interested | A bot check: refused outright headless; in a visible automated browser the form would not load behind a slider CAPTCHA |
+
+   **What "done" looks like for each:** the run prints each step's report and saves its markup under `apps/extension/e2e/captures/<name>/`. Then, without the person: cut a fixture from each capture (`scripts/make-fixture.ts`), add a block to `apps/extension/test/sites.test.ts`, fix whatever the report showed as failed or mislabelled, raise the system's tier in `engine/ats.ts`, and record the result in `docs/ATS-SUPPORT.md`. Expect real engine work on each: every system verified so far needed some.
+
+   `ADVANCE=1` lets the script press Next itself. Each press saves that step as a draft on the employer's site under the signed-in account, with the fictional candidate's details. That is the owner's call per run; it was not used on any real site.
+
+   The supervised script has only been tried against the local practice form. Its first real run may need fixing.
+
+3. **The emailed security code on Greenhouse.** The owner's old extension reads the code from Gmail (`src/background/gmail/` in `jobright-autopilot`) and expects the same here. It needs a Google OAuth client tied to the extension's ID; that repo's `config/owner/identity.json` holds one, *including a client secret in plain text that should be rotated and must not be copied here*. The first assistant declined to type the code in itself from a mail connector, treating it as the site's bot check, and offered to port the reader instead. Not built. Decide this with the owner.
+
+4. **Facts the owner's profile is missing.** Earliest start date as a calendar date (date pickers refuse words; BambooHR and Dayforce both ask). Pronouns and all self-identification answers are "decline" only because no values were given; confirm or replace them. The newly covered forms also ask things the profile has no slot or answer for, and Kestrel correctly leaves them: whether they will work on-site (`standing.worksOnsite`), U.S. citizenship status (`eligibility.usCitizen`), preferred contact method, and exact dates for each degree. Check `apps/web/seed/owner/profile.json` against that list.
+
+### B. Engineering that needs no sign-in
+
+5. **Feed the new systems into discovery.** `apps/web/src/lib/jobs/sources.ts` still ingests only Greenhouse, Lever and Ashby, so Autopilot never opens a Rippling, BambooHR, Dayforce, Jobvite or SuccessFactors posting on its own: the candidate has to bring the URL. This is the gap between "the form fills" and "the product applies there". Leads seen while finding test postings, none of them mapped or verified as a source yet: BambooHR `https://<employer>.bamboohr.com/careers/list` (JSON); SmartRecruiters `https://api.smartrecruiters.com/v1/companies/<Company>/postings` (public, but its form is behind the bot wall); Workday `POST https://<tenant>.<wdN>.myworkdayjobs.com/wday/cxs/<tenant>/<site>/jobs` (a read, but its form is gated); Rippling and Dayforce boards render from Next.js data routes. Start with BambooHR and Rippling, whose forms are fully verified.
+
+6. **Dayforce past step 1.** Not known: whether each block's own "Update" button must be pressed before Next; how a second education or work entry behaves (`[test-id='add-educationhistory-record']`, `[test-id='add-workhistory-record']`; only the first block is filled today); steps 2 and 3 (Questionnaire, Submit). The live test can press Update with writes blocked and watch what the page tries to send. Going further needs a supervised run.
+
+7. **Resume upload on the new systems is unverified everywhere.** Uploads are writes, so the live test skips them. Specific doubts: Jobvite's visible control is a menu button and Kestrel sets the file on a hidden input (`#file-input-0`) on the strength of the markup alone; SuccessFactors has no file input at all (the upload opens a dialog), and Kestrel currently says nothing about the resume there. It should at least tell the candidate to attach it. Dayforce has two inputs for the one resume slot; Kestrel uses the first.
+
+8. **Later steps of Jobvite and UKG Ready**, which both need the first step saved. Supervised runs, or a second employer whose flow differs.
+
+9. **Small matching gaps the live runs showed.** "Company careers page" does not match SuccessFactors' "Career Site" or Lever's list, so "How did you hear" stays unanswered: add synonyms in `packages/shared/src/values.ts`. Required dropdowns the profile cannot answer ("Preferred Contact Method") block Autopilot on Dayforce until answer memory has seen them once.
+
+10. **Continuous integration.** The repo has none: PR #1 ran zero checks. A workflow running `npm run typecheck` and `npm test` would have caught nothing this time but costs nothing. The e2e and live suites need Chromium and the open internet, so leave them out or run them on a schedule.
+
+11. **The long tail is still untested:** Paylocity, JazzHR, Teamtailor, Recruitee, Breezy, Personio. Nobody has looked at whether their forms are reachable without an account. `node scripts/recon.mjs` answers that in a minute each, and the ones that are can be verified the way Rippling was.
+
+12. **Keep the live targets alive.** The postings in `e2e/live.e2e.ts` and `e2e/gates.e2e.ts` were open on 2026-10-09. A 404 there is a closed posting, not a regression: swap in a current one.
+
+13. **Carried over from the first session, unchanged:** non-US postings rank highly because there is no country preference (add one to `preferences`, honour it in `lib/queries.ts`); a second document slot for a cover-letter PDF and server-rendered PDFs so tailored resumes can be attached; the Claude back-ends have never run; billing, managed auth, object storage, Chrome Web Store packaging and legal review (all in the README).
 
 ## How to get a working local setup from this repo
 
@@ -86,7 +151,9 @@ HEADED=1 npx tsx e2e/real.ts submit <jobId>    # Autopilot in submit mode: SENDS
 - **Fill first, read the result, then submit.** Every real run surfaced a bug the fixtures had not: a header "Apply" link mistaken for Submit; a one-box "Legal First and Last Name" given only the last name; an answer the form silently dropped; a question that only appears after another is answered. Each is fixed and tested, and each would have been a wrong application.
 - **Eligibility, citizenship, self-identification and standing answers are replayed exactly as set and never inferred.** Do not guess pronouns or demographics from a name. Other countries' citizenship, criminal history, clearance and non-compete questions are never filled.
 - **Skills exercises embedded in a form are left to the candidate** (Ramp's SQL questions, for example).
-- **No CAPTCHA solving, no account creation, no LinkedIn or Indeed automation.**
+- **No CAPTCHA solving, no account creation, no LinkedIn or Indeed automation.** This holds even when the owner offers dummy accounts: the person creates and signs in, the tooling takes over after.
+- **Unattended tests on real sites type only the fictional candidate and block every write.** `e2e/live.e2e.ts` aborts non-GET requests, with two narrow exceptions written into its targets (Ashby's and SuccessFactors' read-only queries, and the SuccessFactors job hand-off before anything is typed). Do not widen them to make a test pass.
+- **Fixtures are public pages, scrubbed.** `scripts/make-fixture.ts` drops hidden values, form-action query strings and inline handlers. Captures from a signed-in run are a different matter: read them before cutting a fixture, and never commit the `e2e/captures` or `.profiles` folders (both git-ignored).
 - **This repository must stay private.** `apps/web/seed/owner/` holds the owner's profile, answers, resume and cover letter. It is committed so the profile survives, mirroring how their other private repo keeps `config/owner/`. Move that folder out before the repo is ever made public or shared.
 
 ## Things that will bite you
