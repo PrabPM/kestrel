@@ -13,8 +13,9 @@ import { click, isHidden, text, waitFor } from "./dom";
 export function workdayStep(doc: Document): string | null {
   const active = doc.querySelector("[data-automation-id='progressBarActiveStep']");
   if (!active) return null;
-  // "current step 3 of 6 My Experience" → "My Experience"
-  const label = text(active.querySelector("label") ?? active).replace(/^current step \d+ of \d+\s*/i, "").replace(/^step \d+ of \d+\s*/i, "");
+  // Two labels on a live tenant, the first for screen readers: "current step 3 of 6" + "My Experience".
+  const labels = Array.from(active.querySelectorAll("label")).map((l) => text(l)).filter(Boolean);
+  const label = (labels.length ? labels.join(" ") : text(active)).replace(/^current step \d+ of \d+\s*/i, "").replace(/^step \d+ of \d+\s*/i, "");
   return label || null;
 }
 

@@ -48,6 +48,13 @@ describe("which system is this?", () => {
       ["https://secure5.saashr.com/ta/OESG20.careers?CareersSearch", "ukg"],
       ["https://ats.rippling.com/theguarantors-open-positions/jobs/40594c89/apply", "rippling"],
       ["https://jobs.dayforcehcm.com/en-US/herffjones/HERFFJONESCANDIDATEPORTAL/jobs/6286", "dayforce"],
+      ["https://recruiting.paylocity.com/Recruiting/Jobs/Apply/4287414", "paylocity"],
+      ["https://2000recruiting.paylocity.com/Recruiting/Jobs/Details/39873", "paylocity"],
+      ["https://activeminds.applytojob.com/apply/7Nxo8aMBNW/Marketing-Manager", "jazzhr"],
+      ["https://career.teamtailor.com/jobs/7538468-mid-market-account-executive-chicago", "teamtailor"],
+      ["https://timedoctor.recruitee.com/o/lifecycle-marketing-manager/c/new", "recruitee"],
+      ["https://sourcefit.breezy.hr/p/f657a2173710-aba-authorization-specialist/apply", "breezy"],
+      ["https://clark.jobs.personio.de/job/2415353/apply", "personio"],
     ];
     for (const [url, id] of cases) expect([url, at(url)]).toEqual([url, id]);
   });
@@ -63,6 +70,11 @@ describe("which system is this?", () => {
     expect(detectAts(sf.defaultView!.location, sf).id).toBe("successfactors");
     const df = load("dayforce", "https://careers.example.com/jobs/6286/apply");
     expect(detectAts(df.defaultView!.location, df).id).toBe("dayforce");
+    // The smaller systems are mostly served from the employer's careers domain.
+    for (const id of ["paylocity", "jazzhr", "teamtailor", "recruitee", "breezy", "personio"]) {
+      const doc = load(id, "https://careers.example.com/jobs/1/apply");
+      expect([id, detectAts(doc.defaultView!.location, doc).id]).toEqual([id, id]);
+    }
   });
 });
 
@@ -70,6 +82,7 @@ describe("what stands in front of the form", () => {
   const cases: Array<[string, string, string]> = [
     ["workday-chooser", "https://nvidia.wd5.myworkdayjobs.com/en-US/X/job/y/apply/applyManually", "sign_in"],
     ["workday-create-account", "https://salesforce.wd12.myworkdayjobs.com/en-US/X/job/y/apply/applyManually", "sign_in"],
+    ["workday-sign-in", "https://nvidia.wd5.myworkdayjobs.com/en-US/X/job/y/apply/applyManually", "sign_in"],
     ["icims-email", "https://careers-peraton.icims.com/jobs/171974/x/login?in_iframe=1", "email"],
     ["oracle-email", "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/210594721/apply/email", "email"],
     ["taleo-login", "https://textron.taleo.net/careersection/iam/accessmanagement/login.jsf", "sign_in"],
@@ -100,6 +113,18 @@ describe("what stands in front of the form", () => {
     for (const p of Array.from(doc.querySelectorAll<HTMLInputElement>("input[type='password']"))) expect(p.value).toBe("");
     // Workday's bot trap must stay empty too.
     expect(input(doc, "[data-automation-id='beecatcher']")?.value ?? "").toBe("");
+  });
+
+  it("does not put the candidate's email into a sign-in box, or tick the account's terms, whatever the profile allows", async () => {
+    // On a live tenant the first supervised run typed the email into Sign In: a gate is not a form.
+    const willing = { ...profile, standing: { ...profile.standing, acknowledge: "yes" as const } };
+    for (const [name, url] of [["workday-sign-in", "https://nvidia.wd5.myworkdayjobs.com/en-US/X/job/y/apply/applyManually"], ["workday-create-account", "https://salesforce.wd12.myworkdayjobs.com/en-US/X/job/y/apply/applyManually"]]) {
+      const doc = load(`gates/${name}`, url);
+      const r = await runAutofill({ doc, profile: willing, answers });
+      expect([name, r.items.length]).toEqual([name, 0]);
+      expect(input(doc, "[data-automation-id='email']").value).toBe("");
+      for (const box of Array.from(doc.querySelectorAll<HTMLInputElement>("input[type='checkbox']"))) expect(box.checked).toBe(false);
+    }
   });
 });
 
@@ -330,6 +355,277 @@ describe("UKG Ready (real form markup)", () => {
   });
 });
 
+describe("Workday (a live tenant's markup, captured in a supervised run)", () => {
+  const url = "https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite/job/US-CA-Santa-Clara/Senior-Engineer_JR1/apply/applyManually";
+
+  it("reads the step from a progress bar that carries two labels, and finds Save and Continue", () => {
+    const doc = load("workday-my-information", url);
+    expect(detectAts(doc.defaultView!.location, doc).id).toBe("workday");
+    expect(currentStep(doc, "workday")).toBe("My Information");
+    expect(currentStep(load("workday-my-experience", url), "workday")).toBe("My Experience");
+    expect(findAdvanceButton(doc)).toMatchObject({ kind: "next" });
+  });
+
+  it("knows the Review page's button is Submit, which only Autopilot in submit mode may press", () => {
+    const doc = load("workday-review", url);
+    expect(currentStep(doc, "workday")).toBe("Review");
+    expect(findAdvanceButton(doc)).toMatchObject({ kind: "submit" });
+  });
+
+  it("sees thirteen questions on My Information and none of the page's furniture", async () => {
+    const r = await plan(load("workday-my-information", url));
+    expect(r.items.map((i) => i.label)).toEqual([
+      "How Did You Hear About Us?", "Have you previously worked for NVIDIA as an employee or contractor?", "Country", "First Name", "Last Name",
+      "Address Line 1", "City", "State", "Postal Code", "Phone Device Type", "Country Phone Code", "Phone Number", "Phone Extension",
+    ]);
+    // Not the value box behind each dropdown, not the site's Settings menu, not the unlabelled text-message box.
+    expect(r.items.some((i) => /^[0-9a-f]{20,}$/.test(i.value ?? ""))).toBe(false);
+    expect(find(r, /^How Did You Hear/)).toMatchObject({ kind: "multiselect", key: "how_heard", required: true });
+    expect(find(r, /^Phone Device Type$/)).toMatchObject({ kind: "listbox_button", key: "phone_type", required: true });
+    expect(find(r, /^Country Phone Code$/)).toMatchObject({ status: "kept", value: "United States of America (+1)" });
+    expect(find(r, /previously worked for NVIDIA/)).toMatchObject({ kind: "radio", key: "previous_employee", status: "suggested", suggestion: "No" });
+    expect(r.items.filter((i) => i.key === "previous_employee")).toHaveLength(1);
+  });
+
+  it("gives each work and education block its own entry from the profile", async () => {
+    const r = await plan(load("workday-my-experience", url));
+    const of = (section: string, key: string) => r.items.find((i) => i.section === section && i.key === key);
+    expect(of("Work Experience 1", "exp_title")).toMatchObject({ suggestion: "Senior Product Manager" });
+    expect(of("Work Experience 1", "exp_company")).toMatchObject({ suggestion: "Northwind Labs" });
+    expect(of("Work Experience 2", "exp_title")).toMatchObject({ suggestion: "Product Manager" });
+    expect(of("Work Experience 2", "exp_company")).toMatchObject({ suggestion: "Contoso Cloud" });
+    expect(of("Education 1", "edu_school")).toMatchObject({ suggestion: "Stanford University" });
+    expect(of("Education 2", "edu_school")).toMatchObject({ suggestion: "University of Illinois Urbana-Champaign" });
+  });
+
+  it("treats 'I currently work here' as one box per job, and an empty date as empty", async () => {
+    const r = await plan(load("workday-my-experience", url));
+    const current = r.items.filter((i) => i.key === "exp_current");
+    expect(current.map((i) => [i.kind, i.section])).toEqual([["checkbox", "Work Experience 1"], ["checkbox", "Work Experience 2"]]);
+    expect(r.items.some((i) => i.kind === "checkbox_group")).toBe(false);
+    // "MM" and "YYYY" are placeholders the widget announces, not a date someone entered.
+    const from = r.items.find((i) => i.section === "Work Experience 1" && i.key === "exp_start")!;
+    expect(from).toMatchObject({ kind: "date_parts", status: "suggested", suggestion: "2022-03", required: true });
+    // The job the candidate still holds has no end date.
+    expect(r.items.some((i) => i.section === "Work Experience 1" && i.key === "exp_end")).toBe(false);
+    expect(r.items.find((i) => i.section === "Work Experience 2" && i.key === "exp_end")).toMatchObject({ suggestion: "2022-02" });
+  });
+
+  it("answers the sponsorship question as sponsorship, though it never says the word", async () => {
+    const r = await plan(load("workday-application-questions", url));
+    expect(find(r, /^Are you legally authorized to work/)).toMatchObject({ key: "work_authorization", status: "suggested", suggestion: "Yes" });
+    // A live run answered this "Yes" while it was read as an authorization question. The profile says no sponsorship is needed.
+    expect(find(r, /^Will you require employer support to obtain or maintain authorization/)).toMatchObject({ key: "sponsorship", status: "suggested", suggestion: "No", sensitive: true });
+  });
+
+  it("answers self-identification from the profile and leaves the terms box to the candidate", async () => {
+    const doc = load("workday-voluntary-disclosures", url);
+    const r = await plan(doc);
+    expect(find(r, /^What is your gender\?$/)).toMatchObject({ key: "gender", status: "suggested", suggestion: "Female" });
+    expect(find(r, /^What is your ethnicity\?$/)).toMatchObject({ key: "race", status: "suggested" });
+    expect(find(r, /protected veterans/)).toMatchObject({ key: "veteran", status: "suggested" });
+    expect(find(r, /^By selecting the checkbox, you agree to our Terms/)).toMatchObject({ key: "acknowledgement", status: "needs_you", required: true });
+    expect(findAdvanceButton(doc)).toMatchObject({ kind: "next" });
+  });
+});
+
+describe("Paylocity (real form markup, step 1 of 4)", () => {
+  const url = "https://recruiting.paylocity.com/Recruiting/Jobs/Apply/4287414";
+  const at = (doc: Document, id: string) => doc.getElementById(id) as HTMLInputElement;
+  // Its State and text-message lists are custom dropdowns, which jsdom cannot open: fill once and share the result.
+  let doc: Document;
+  let r: FillReport;
+  beforeAll(async () => { doc = load("paylocity", url); r = await runAutofill({ doc, profile, answers }); }, 120_000);
+
+  it("knows the step and which button moves on", () => {
+    const fresh = load("paylocity", url);
+    expect(currentStep(fresh, "paylocity")).toBe("Step 1 of 4");
+    expect(findAdvanceButton(fresh)).toMatchObject({ kind: "next" });
+  });
+
+  it("fills the contact fields and types the address rather than picking a suggestion", () => {
+    expect(r.ats.id).toBe("paylocity");
+    expect(at(doc, "info.firstName").value).toBe("Maya");
+    expect(at(doc, "info.lastName").value).toBe("Raman");
+    expect(at(doc, "info.email").value).toBe("maya.raman@example.com");
+    expect(at(doc, "info.cellPhone").value).toBe("4155550134");
+    expect(at(doc, "public-site-address-address-1").value).toBe("500 Example Street");
+    expect(at(doc, "public-site-address-city").value).toBe("San Francisco");
+    expect(at(doc, "public-site-address-zip").value).toBe("94107");
+    expect(find(r, /^Address Line 1$/)).toMatchObject({ key: "address", kind: "combobox", status: "filled" });
+  });
+
+  it("reads '(required)' and '(optional)' as markers, not as part of the question", async () => {
+    const p = await plan(load("paylocity", url));
+    expect(find(p, /^First Name$/).required).toBe(true);
+    expect(find(p, /^Mobile Number$/).required).toBe(false);
+    expect(find(p, /^Address Line 2$/).required).toBe(false);
+    expect(p.items.some((i) => /\((required|optional)\)/i.test(i.label))).toBe(false);
+  });
+
+  it("labels a dropdown by its question, not by the value it shows", async () => {
+    const p = await plan(load("paylocity", url));
+    expect(find(p, /^Country$/)).toMatchObject({ key: "country", status: "kept", value: "United States" });
+    expect(find(p, /^State$/)).toMatchObject({ key: "state", kind: "combobox", required: true, status: "suggested", suggestion: "California" });
+    expect(find(p, /permission to text you/)).toMatchObject({ key: "marketing_consent", required: true, status: "suggested", suggestion: "No" });
+  });
+
+  it("answers 'How did you hear about us?' with the same source under the form's own name", () => {
+    expect(find(r, /^How did you hear about us\?$/)).toMatchObject({ key: "how_heard", status: "filled", value: "Company Website" });
+    expect(Array.from(doc.querySelectorAll<HTMLInputElement>("input[name='info.howDidYouHearAboutUs']")).filter((x) => x.checked)).toHaveLength(1);
+  });
+
+  it("sees one resume slot and leaves the county to the candidate", () => {
+    expect(r.items.filter((i) => i.key === "resume" && i.kind === "file")).toHaveLength(1);
+    expect(find(r, /^County$/)).toMatchObject({ status: "unanswered", required: true });
+    expect(at(doc, "public-site-address-county").value).toBe("");
+  });
+});
+
+describe("JazzHR (real form markup)", () => {
+  const url = "https://activeminds.applytojob.com/apply/7Nxo8aMBNW/Marketing-Manager";
+
+  it("fills the contact fields and leaves the employer's essays to the candidate", async () => {
+    const doc = load("jazzhr", url);
+    const r = await runAutofill({ doc, profile, answers });
+    expect(r.ats.id).toBe("jazzhr");
+    expect(input(doc, "#resumator-firstname-value").value).toBe("Maya");
+    expect(input(doc, "#resumator-lastname-value").value).toBe("Raman");
+    expect(input(doc, "#resumator-email-value").value).toBe("maya.raman@example.com");
+    expect(input(doc, "#resumator-phone-value").value).toBe("4155550134");
+    expect(input(doc, "#resumator-linkedin-value").value).toBe(profile.basics.linkedin);
+    expect(find(r, /^First Name$/).required).toBe(true);
+    // No asterisk on its label: the form's wrapper holding every field must not make it required.
+    expect(find(r, /^LinkedIn Profile URL/).required).toBe(false);
+    expect(r.items.filter((i) => i.kind === "textarea" && i.key === "custom").every((i) => i.status !== "filled")).toBe(true);
+    expect(r.items.some((i) => i.label === "" || /captcha/i.test(i.label))).toBe(false);
+    expect(r.stats.failed).toBe(0);
+  });
+
+  it("finds the Submit control although it is a link", () => {
+    expect(findAdvanceButton(load("jazzhr", url))).toMatchObject({ kind: "submit" });
+    // A link that only says "Apply" (a job page's header) is never one.
+    expect(findAdvanceButton(inline(`<form><input name="a"><a href="#">Apply</a></form>`))).toBeNull();
+  });
+});
+
+describe("Teamtailor (real form markup)", () => {
+  const url = "https://career.teamtailor.com/jobs/7538468-mid-market-account-executive-chicago";
+  let doc: Document;
+  let r: FillReport;
+  beforeAll(async () => { doc = load("teamtailor", url); r = await runAutofill({ doc, profile, answers }); }, 120_000);
+
+  it("fills the candidate's details and gives a lone address box the whole address", () => {
+    expect(r.ats.id).toBe("teamtailor");
+    expect(input(doc, "#candidate_first_name").value).toBe("Maya");
+    expect(input(doc, "#candidate_last_name").value).toBe("Raman");
+    expect(input(doc, "#candidate_email").value).toBe("maya.raman@example.com");
+    expect(input(doc, "#candidate_phone").value).toMatch(/415.?555.?0134$/);
+    expect(input(doc, "#candidate_location").value).toBe("500 Example Street, San Francisco, California 94107");
+    expect(find(r, /authorized to work/i)).toMatchObject({ status: "filled", value: "Yes", sensitive: true });
+  });
+
+  it("drops the screen-reader 'Required' from every label", () => {
+    expect(r.items.some((i) => /required/i.test(i.label))).toBe(false);
+    expect(find(r, /^First name$/).required).toBe(true);
+    expect(find(r, /^Address$/).required).toBe(false);
+  });
+
+  it("leaves consents to the candidate and text messages off, as the profile says", () => {
+    expect(find(r, /^By submitting this application, I confirm/)).toMatchObject({ key: "acknowledgement", status: "needs_you", required: true });
+    expect(input(doc, "#candidate_consent_given").checked).toBe(false);
+    expect(input(doc, "#candidate_consent_given_future_jobs").checked).toBe(false);
+    expect(find(r, /recruiting-related communication via SMS/)).toMatchObject({ key: "marketing_consent", status: "kept" });
+    expect(input(doc, "#candidate_consent_given_sms").checked).toBe(false);
+  });
+
+  it("does not answer a yes/no about where the candidate is based from their city, and ignores the video upload", () => {
+    expect(find(r, /^Are you based in Chicago\?$/)).toMatchObject({ kind: "radio", status: "unanswered" });
+    expect(r.items.some((i) => /video/i.test(i.label))).toBe(false);
+    expect(r.items.filter((i) => i.key === "resume")).toHaveLength(1);
+    expect(findAdvanceButton(load("teamtailor", url))).toMatchObject({ kind: "submit" });
+  });
+});
+
+describe("Recruitee (real form markup)", () => {
+  const url = "https://timedoctor.recruitee.com/o/lifecycle-marketing-manager/c/new";
+
+  it("fills what the profile holds and picks the country from a long list of radios", async () => {
+    const doc = load("recruitee", url);
+    const r = await runAutofill({ doc, profile, answers });
+    expect(r.ats.id).toBe("recruitee");
+    expect(input(doc, "[name='candidate.name']").value).toBe("Maya Raman");
+    expect(input(doc, "[name='candidate.email']").value).toBe("maya.raman@example.com");
+    expect(find(r, /^What country will you work from mainly\?$/)).toMatchObject({ key: "country", status: "filled", value: "United States" });
+    expect(find(r, /expected ANNUAL salary/)).toMatchObject({ key: "salary", status: "filled", value: "190000" });
+    expect(r.stats.failed).toBe(0);
+  });
+
+  it("does not mistake a question about the current role for the job title", async () => {
+    const r = await plan(load("recruitee", url));
+    expect(find(r, /^How are you using AI in your current role\?$/)).toMatchObject({ key: "custom", kind: "checkbox_group", status: "unanswered" });
+    // "Send" is this form's Submit.
+    expect(findAdvanceButton(load("recruitee", url))).toMatchObject({ kind: "submit" });
+  });
+});
+
+describe("Breezy HR (real form markup)", () => {
+  const url = "https://sourcefit.breezy.hr/p/f657a2173710-aba-authorization-specialist/apply";
+
+  it("fills the form, writes the whole address into its one address box and leaves the bot trap empty", async () => {
+    const doc = load("breezy", url);
+    const r = await runAutofill({ doc, profile, answers });
+    expect(r.ats.id).toBe("breezy");
+    expect(input(doc, "[name='cName']").value).toBe("Maya Raman");
+    expect(input(doc, "[name='cEmail']").value).toBe("maya.raman@example.com");
+    expect(input(doc, "[name='cPhoneNumber']").value).toBe("4155550134");
+    expect(input(doc, "#fullAddress").value).toBe("500 Example Street, San Francisco, California 94107");
+    expect(input(doc, "[name='cSalary']").value).toBe("190000");
+    expect(input(doc, "#hp_7f2b").value).toBe("");
+    expect(r.items.some((i) => /hp_/i.test(i.label))).toBe(false);
+    expect(r.items.find((i) => i.key === "resume")).toMatchObject({ kind: "file", required: true });
+    expect(r.stats.failed).toBe(0);
+    expect(findAdvanceButton(doc)).toMatchObject({ kind: "submit" });
+  });
+
+  it("skips a bot trap even when nothing hides it", async () => {
+    const doc = inline(`<form><label for="n">Full name</label><input id="n" name="name"><label for="e">Email</label><input id="e" name="email">
+      <label for="hp_7f2b"></label><input id="hp_7f2b" name="hp_7f2b" tabindex="-1" autocomplete="hp-4f3c9a"></form>`);
+    await runAutofill({ doc, profile, answers });
+    expect(input(doc, "#hp_7f2b").value).toBe("");
+  });
+});
+
+describe("Personio (real form markup)", () => {
+  const url = "https://clark.jobs.personio.de/job/2415353/apply";
+
+  it("fills the form and reads each field's own required marker", async () => {
+    const doc = load("personio", url);
+    const r = await runAutofill({ doc, profile, answers });
+    expect(r.ats.id).toBe("personio");
+    expect(input(doc, "#field-first_name").value).toBe("Maya");
+    expect(input(doc, "#field-last_name").value).toBe("Raman");
+    expect(input(doc, "#field-email").value).toBe("maya.raman@example.com");
+    expect(input(doc, "#field-phone").value).toBe("4155550134");
+    expect(input(doc, "#field-salary_expectations").value).toBe("190000");
+    expect(find(r, /^Available from$/)).toMatchObject({ key: "start_date", status: "filled", required: true });
+    // "Name*" stands over First and Last; Phone has no asterisk; "Other (Optional)" is not surfaced at all.
+    expect(find(r, /^First$/).required).toBe(true);
+    expect(find(r, /^Phone$/).required).toBe(false);
+    expect(r.items.some((i) => /\*|\(required\)/i.test(i.label))).toBe(false);
+    expect(r.items.filter((i) => i.kind === "file")).toHaveLength(1);
+    expect(r.items.find((i) => i.key === "resume")).toMatchObject({ required: true });
+  });
+
+  it("does not pick an office the candidate does not live near, and sees Submit switched off until the form is complete", async () => {
+    const doc = load("personio", url);
+    const r = await runAutofill({ doc, profile, answers });
+    expect(find(r, /^Location$/)).toMatchObject({ kind: "select", status: "unanswered", required: true });
+    expect((doc.querySelector("#field-custom_attribute_4090194") as HTMLSelectElement).value).toBe("");
+    expect(findAdvanceButton(doc)).toMatchObject({ kind: "submit", disabled: true });
+  });
+});
+
 describe("finding the question", () => {
   it("does not take a widget's own aria-label for the question", async () => {
     const doc = inline(`<form><label for="n">Full name</label><input id="n" name="name">
@@ -354,6 +650,22 @@ describe("finding the question", () => {
     const r = await runAutofill({ doc, profile, answers });
     expect(r.items.find((i) => i.key === "phone_country")).toMatchObject({ status: "filled", value: "+1 US" });
     expect(input(doc, "[name='phone']").value).toBe("4155550134");
+  });
+
+  it("never takes its answer from the list of the dropdown next door", async () => {
+    // A list that is closing can flicker back onto the screen while the next dropdown is being opened
+    // (SuccessFactors). Its rows belong to the control that names it, whatever is on screen.
+    const doc = inline(`<form><div>
+      <div><input role="combobox" aria-label="Will you relocate for this role?" aria-owns="l1" value="Yes"><ul id="l1" role="listbox" hidden><li role="option">Yes</li><li role="option">No</li></ul></div>
+      <div><input role="combobox" aria-label="Veteran Status" aria-owns="l2" aria-required="true"><ul id="l2" role="listbox" hidden><li role="option">I am a veteran</li><li role="option">I am not a veteran</li></ul></div>
+    </div></form>`);
+    const neighbour = doc.getElementById("l1")!;
+    let clicked = false;
+    neighbour.addEventListener("click", () => { clicked = true; });
+    input(doc, "[aria-owns='l2']").addEventListener("mousedown", () => { neighbour.hidden = false; });
+    const r = await runAutofill({ doc, profile, answers });
+    expect(clicked).toBe(false);
+    expect(find(r, /^Veteran Status$/)).toMatchObject({ key: "veteran", status: "needs_you" });
   });
 
   it("never fills a field built to trap bots", async () => {

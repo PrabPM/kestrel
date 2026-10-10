@@ -1,4 +1,4 @@
-import { text } from "./dom";
+import { isHidden, text } from "./dom";
 import type { AtsInfo } from "./ats";
 
 export interface JobMeta {
@@ -50,8 +50,16 @@ export function extractJobMeta(doc: Document, ats: AtsInfo): JobMeta {
   const loc = doc.location;
   const ld = jsonLd(doc);
   const fromT = fromTitle(doc);
-  const first = (...sels: string[]) => { for (const s of sels) { const t = text(doc.querySelector(s)); if (t) return t; } return ""; };
+  // The first match a person can see: pages keep headings for other states ("Application Submitted") hidden in the markup.
+  const first = (...sels: string[]) => {
+    for (const s of sels) {
+      const hit = Array.from(doc.querySelectorAll<HTMLElement>(s)).slice(0, 12).find((e) => text(e) && !isHidden(e));
+      if (hit) return text(hit);
+    }
+    return "";
+  };
   const seg = (loc?.pathname || "").split("/").filter(Boolean);
+  const pageTitle = (doc.title || "").replace(/\s+/g, " ").trim();
 
   let title = "";
   let company = "";
@@ -108,6 +116,41 @@ export function extractJobMeta(doc: Document, ats: AtsInfo): JobMeta {
       title = first("h1").replace(/^Career Opportunities:\s*/i, "").replace(/\s*\(\d+\)\s*$/, "");
       company = titleCase(new URLSearchParams(loc?.search || "").get("company") || "");
       break;
+    case "paylocity": {
+      // <title>: "Acme Inc - Senior Analyst Application"
+      const m = /^(.+?)\s+-\s+(.+?)(?:\s+Application)?$/i.exec(pageTitle);
+      title = first(".job-apply-title", ".job-preview-title") || m?.[2] || "";
+      company = m?.[1] || "";
+      where = first(".job-location");
+      break;
+    }
+    case "jazzhr": {
+      // <title>: "Senior Analyst - Acme Inc - Career Page"; the description meta ends "…at Acme Inc in Austin, TX."
+      const parts = pageTitle.replace(/\s+-\s+Career Page$/i, "").split(/\s+-\s+/);
+      company = parts.length > 1 ? parts.pop()! : "";
+      title = parts.join(" - ");
+      where = /\bin ([^.]+?)\.?$/.exec(doc.querySelector("meta[name='description']")?.getAttribute("content") || "")?.[1] ?? "";
+      break;
+    }
+    case "teamtailor":
+    case "recruitee":
+      // The careers site is the employer's own: its site name is the employer.
+      title = first("h1");
+      company = doc.querySelector("meta[property='og:site_name']")?.getAttribute("content") || "";
+      break;
+    case "breezy":
+      // The page keeps its "Application Submitted" heading in the markup from the start: the <title> is the role.
+      title = pageTitle || first("h1");
+      company = doc.querySelector(".brand img[alt]")?.getAttribute("alt") || titleCase((loc?.hostname || "").split(".")[0]);
+      where = first(".location", "li.location");
+      break;
+    case "personio": {
+      // <title>: "Senior Analyst | Jobs at Acme"
+      title = first("h1[class*='jobTitle' i]", "h1");
+      company = /\|\s*Jobs at (.+)$/i.exec(pageTitle)?.[1] ?? "";
+      where = first("[class*='locationText' i]");
+      break;
+    }
     default:
       title = first("h1");
   }

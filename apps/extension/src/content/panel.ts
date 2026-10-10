@@ -18,6 +18,8 @@ export interface PanelState {
   report?: FillReport;
   drafting: boolean;
   continuous: boolean;
+  /** Press Next on a multi-step form once a step is complete. Never Submit. */
+  advance: boolean;
   logged: "" | "saved" | "applied";
   notice?: string;
   /** Something on this page only the candidate may do (choose a password, accept a notice). */
@@ -34,6 +36,7 @@ export interface PanelActions {
   reveal(uid: string): void;
   log(status: "saved" | "applied"): void;
   setContinuous(on: boolean): void;
+  setAdvance(on: boolean): void;
   openApp(path: string): void;
 }
 
@@ -181,6 +184,7 @@ export class Panel {
     out.push(h("div", { class: "why", style: "margin-top:6px" }, `As ${who}${s.boot?.resume ? ` · ${s.boot.resume.filename}` : " · no resume uploaded"}`));
     if (s.ats.id === "workday" || s.step) {
       out.push(h("label", { class: "toggle" }, (() => { const c = h("input", { type: "checkbox", onchange: (e: Event) => a.setContinuous((e.target as HTMLInputElement).checked) }); c.checked = s.continuous; return c; })(), "Fill each new step automatically"));
+      out.push(h("label", { class: "toggle", "data-testid": "kestrel-advance" }, (() => { const c = h("input", { type: "checkbox", onchange: (e: Event) => a.setAdvance((e.target as HTMLInputElement).checked) }); c.checked = s.advance; return c; })(), "Press Next for me when a step is complete (never Submit)"));
     }
     if (s.notice) out.push(h("div", { class: "note ok" }, s.notice));
     if (s.gate) out.push(h("div", { class: "note", "data-testid": "kestrel-gate" }, s.gate));

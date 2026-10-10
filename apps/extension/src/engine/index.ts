@@ -5,9 +5,10 @@ import {
 } from "@kestrel/shared";
 import { detectAts, type AtsId, type AtsInfo } from "./ats";
 import { discoverFields, type Field, type FieldKind } from "./discover";
-import { readValue, writeCheckbox, writeCheckboxGroup, writeChoice, writeDateParts, writeFile, writeText, type Bridge, type WriteResult } from "./drivers";
+import { readValue, setEmployer, writeCheckbox, writeCheckboxGroup, writeChoice, writeDateParts, writeFile, writeText, type Bridge, type WriteResult } from "./drivers";
 import { settle } from "./dom";
 import { currentStep, fileRole, prepareSite } from "./sites";
+import { detectGate } from "./gate";
 
 export type { Bridge } from "./drivers";
 export type { Field, FieldKind } from "./discover";
@@ -138,9 +139,18 @@ function tally(items: ReportItem[]): FillStats {
   return s;
 }
 
-async function fillOne(f: Field, input: EngineInput, soleFile: boolean, ats: AtsId): Promise<ReportItem | null> {
+/** What the rest of the form says about one field: facts that change how it is filled. */
+interface FormFacts {
+  /** The form has a single upload control. */
+  soleFile: boolean;
+  /** An address box with no city, state or postcode beside it: it wants the whole address on one line. */
+  loneAddress: boolean;
+}
+
+async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsId): Promise<ReportItem | null> {
   const { profile, answers, company, bridge } = input;
   const write = input.write !== false;
+  const { soleFile } = facts;
   const { key, why, index } = classify(f, soleFile, ats);
   const sensitive = SENSITIVE_KEYS.has(key);
   const item: ReportItem = {
@@ -225,6 +235,13 @@ async function fillOne(f: Field, input: EngineInput, soleFile: boolean, ats: Ats
       if (!ym) return done("unanswered", { reason: "Date not in your profile" });
       return from(await writeDateParts(f, ym, bridge), "profile");
     }
+    // An address is typed, never picked: a box that suggests addresses as you type (Paylocity, Breezy,
+    // Teamtailor) still takes the text, and the nearest suggestion to a real address is someone else's.
+    if (key === "address" && (f.kind === "combobox" || f.kind === "text")) {
+      const b = profile.basics;
+      const line = facts.loneAddress ? [b.address, b.city, [b.region, b.postalCode].filter(Boolean).join(" ")].filter(Boolean).join(", ") : resolved.value;
+      return from(await writeText(f, line, bridge), "profile");
+    }
     if (CHOICE_KINDS.has(f.kind) || f.kind === "checkbox_group") {
       // Several flavours of "yes" (already there / will relocate): the profile says which is true.
       const which = (key === "onsite" || key === "relocate") && resolved.value === "yes" ? pickLocationOption(f.label, f.options, profile, input.jobLocation) : -1;
@@ -236,6 +253,8 @@ async function fillOne(f: Field, input: EngineInput, soleFile: boolean, ats: Ats
       }
       if (r.ok) return done("filled", { value: r.shown, source: "profile" });
       if (!r.noMatch) return done("failed", { reason: r.reason });
+      // What the list did offer goes with the item: the candidate (or a draft) can choose from it.
+      if (r.options?.length && !item.options?.length) item.options = r.options;
       // Our saved answer does not map onto these options. For eligibility / EEO that is a hard stop…
       if (sensitive) return done("needs_you", { reason: /did not (load|open)/.test(r.reason) ? "This list did not load its options — choose it yourself" : "Your saved answer does not match these options — choose it yourself" });
       // …for everything else the label was probably a differently-shaped question; treat it as one.
@@ -299,6 +318,14 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
   const win = doc.defaultView;
   const scroll = win ? { x: win.scrollX, y: win.scrollY } : null;
 
+  // A sign-in page, an email check, a consent notice or a bot check is the candidate's alone: its
+  // email box and its "I agree" are not application fields. (A long form that also asks for a new
+  // account's password is still an application; the password boxes are skipped as always.)
+  const wall = detectGate(doc, ats.id);
+  if (wall && wall.kind !== "password") return { ats, step: currentStep(doc, ats.id), items: [], stats: tally([]) };
+
+  // The employer, as the page names it and (on Workday) as the tenant's address does.
+  setEmployer([input.company, ats.id === "workday" ? loc.hostname.split(".")[0] : ""].filter(Boolean).join(" "));
   if (input.write !== false) await prepareSite(doc, ats.id, input.profile);
 
   // Frameworks replace DOM nodes when they re-render, so a field found earlier may be gone by the
@@ -314,6 +341,8 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
   };
   let queue = scanFields();
   const soleFile = queue.filter((q) => q.f.kind === "file").length === 1;
+  const keys = new Set(queue.map((q) => classify(q.f, soleFile, ats.id).key));
+  const facts: FormFacts = { soleFile, loneAddress: keys.has("address") && !keys.has("city") && !keys.has("state") && !keys.has("postal_code") };
   // Uploads go first: several ATSs parse the resume and re-render the form with their own prefill.
   // We let that finish, then fill around it (prefilled values are kept, not fought over).
   queue.sort((a, b) => Number(b.f.kind === "file") - Number(a.f.kind === "file"));
@@ -338,7 +367,7 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
     if (f.kind === "file" && resumeGiven && classify(f, soleFile, ats.id).key === "resume") continue;
     let item: ReportItem | null;
     try {
-      item = await fillOne(f, input, soleFile, ats.id);
+      item = await fillOne(f, input, facts, ats.id);
     } catch (e) {
       item = { uid: f.uid, label: f.label, key: "custom", kind: f.kind, required: f.required, sensitive: false, status: "failed", reason: e instanceof Error ? e.message : String(e) };
     }
@@ -362,7 +391,7 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
       if (!f.el.isConnected) continue;
       let item: ReportItem | null;
       try {
-        item = await fillOne(f, input, soleFile, ats.id);
+        item = await fillOne(f, input, facts, ats.id);
       } catch (e) {
         item = { uid: f.uid, label: f.label, key: "custom", kind: f.kind, required: f.required, sensitive: false, status: "failed", reason: e instanceof Error ? e.message : String(e) };
       }
@@ -381,7 +410,7 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
       const f = live.get(sig);
       if (!f || !f.el.isConnected || readValue(f)) continue;
       let again: ReportItem | null = null;
-      try { again = await fillOne(f, input, soleFile, ats.id); } catch { /* reported below */ }
+      try { again = await fillOne(f, input, facts, ats.id); } catch { /* reported below */ }
       if (again && again.status === "filled") Object.assign(item, again);
       else Object.assign(item, { status: "failed", value: undefined, reason: "The form cleared this answer after it was entered — set it yourself" });
       input.onItem?.(item);

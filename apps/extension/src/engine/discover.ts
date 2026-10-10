@@ -52,9 +52,9 @@ const GENERIC = /^[\s–—-]*(search|select|choose|pick|please select|select an
 /** Text that is on the page for screen readers or as live status, never a visible question. */
 const NOT_SHOWN = "[data-testid='screen-reader-only'], [class*='sr-only' i], [class*='visually-hidden' i], [class*='visuallyhidden' i], [class*='screen-reader' i], [aria-hidden='true'], [role='alert'], [role='status'], [aria-live]";
 /** Site chrome around the form (language pickers, job search). */
-const CHROME = "nav, [role='navigation'], [role='search'], [role='banner'], [role='menubar'], [test-id='navigation-bar']";
+const CHROME = "nav, [role='navigation'], [role='search'], [role='banner'], [role='menubar'], [test-id='navigation-bar'], [data-automation-id='navigationContainer'], [data-automation-id='utilityButtonBar']";
 /** Traps for bots: a person never sees them, and filling one gets the application discarded. */
-const HONEYPOT = /leave (this|the)( field)? (blank|empty)|do not fill|don'?t fill|honey-?pot|beecatcher/i;
+const HONEYPOT = /leave (this|the)( field)? (blank|empty)|do not fill|don'?t fill|honey-?pot|beecatcher|(^|\s)hp[_-][0-9a-f]{3,}\b/i;
 /** Cookie banners and preference centres: their switches are consents to tracking, never part of an application. */
 const COOKIE_UI = "#onetrust-consent-sdk, [id*='onetrust' i], [class*='onetrust' i], [id*='cookie' i], [class*='cookie' i], [id*='consent-manager' i], [class*='consent-manager' i], [id*='truste' i]";
 
@@ -69,8 +69,32 @@ function inChrome(el: Element): boolean {
 
 function cleanLabel(s: string): string {
   // Lever and others append validation / helper copy after the required marker; keep what precedes it.
-  const cut = s.replace(/\s+/g, " ").split(/\s*✱/)[0];
-  return cut.replace(/\s*\*\s*$/, "").replace(/\s*\(required\)\s*$/i, "").trim();
+  // A marker spelled out for screen readers can also lead the text ("Required. By submitting…").
+  let t = s.replace(/\s+/g, " ").split(/\s*✱/)[0].trim().replace(/^required\.\s*(?=\S)/i, "");
+  // What trails a question without being part of it: "Email*", "Email* (required)", "First name* Required", "Address Line 2 (optional)".
+  for (let prev = ""; prev !== t;) {
+    prev = t;
+    t = t.replace(/\s*\*+\s*(required\.?)?\s*$/i, "").replace(/\s*\((required|optional)\)\s*$/i, "").trim();
+  }
+  return t;
+}
+
+/**
+ * The question in a <label> that wraps its own control. Kits put the control's chrome inside the
+ * label too (the chosen value, helper text), so take the text that sits beside the branch holding
+ * the control, at the first level that has any: "Country", not "Country United States".
+ */
+function labelOutside(label: Element, el: Element): string {
+  for (let node: Element = label; node !== el;) {
+    const branch = Array.from(node.children).find((c) => c === el || c.contains(el));
+    if (!branch) break;
+    const beside = Array.from(node.childNodes).filter((n) => n !== branch)
+      .map((n) => (n.nodeType === 3 ? n.textContent || "" : n.nodeType === 1 && !(n as Element).matches("script, style, select, option") ? text(n as Element) : ""))
+      .join(" ").replace(/\s+/g, " ").trim();
+    if (/[\p{L}\p{N}]/u.test(beside)) return beside;
+    node = branch;
+  }
+  return "";
 }
 
 /** A wrapping <label> often holds the control plus helper text; prefer its dedicated label node. */
@@ -78,7 +102,7 @@ function wrappingLabel(el: HTMLElement): string {
   const l = el.closest("label");
   if (!l) return "";
   const inner = Array.from(l.querySelectorAll("[class*='label' i], [class*='title' i]")).find((c) => !c.contains(el) && text(c));
-  return inner ? text(inner) : ownText(l, [el]);
+  return inner ? text(inner) : labelOutside(l, el) || ownText(l, [el]);
 }
 
 function labelledByAll(el: Element): string[] {
@@ -101,7 +125,8 @@ function labelFor(el: Element): string {
   const root = el.getRootNode() as ParentNode;
   let lab: Element | null = null;
   try { lab = root.querySelector(`label[for="${cssEscape(id)}"]`); } catch { /* odd ids */ }
-  return lab ? text(lab) : "";
+  if (!lab) return "";
+  return (lab.contains(el) && labelOutside(lab, el)) || text(lab);
 }
 
 /** Text of `el` minus the text of any controls / option labels nested in it. */
@@ -119,6 +144,9 @@ function ownText(el: Element, exclude: Element[]): string {
 /** Is this label demonstrably some other control's? Its `for`, a control it wraps, or an aria-labelledby that names it. */
 function ownedByOther(c: Element, start: Element, exclude: Element[]): boolean {
   const ours = (x: Element) => x === start || start.contains(x) || x.contains(start) || exclude.some((e) => e === x || e.contains(x) || x.contains(e));
+  // A <legend>, or any label inside a radio group, speaks for that group and nothing outside it.
+  const group = c.closest("fieldset, [role='radiogroup']");
+  if (group && !group.contains(start)) return true;
   if (c.tagName === "LABEL") {
     const target = byId(c, c.getAttribute("for") || "");
     // A hidden target is the native twin of a custom widget, which may well be the control we are labelling.
@@ -313,8 +341,21 @@ function isRequired(el: HTMLElement, label: string, wrapper?: Element | null): b
   if (id) {
     try { if (marked((el.getRootNode() as ParentNode).querySelector(`label[for="${cssEscape(id)}"]`))) return true; } catch { /* odd ids */ }
   }
-  const wrappers = [wrapper, el.closest("[data-automation-id^='formField-']"), el.closest("fieldset"), el.closest(".field, li, [class*='field' i], [class*='question' i]")];
+  // A <fieldset> can be a whole section of the form, and a Bootstrap-style "form-group" also holds a
+  // date picker's month and year lists: each speaks for this control only when it holds this one question.
+  const kind = (el as HTMLInputElement).type;
+  const oneQuestion = (box: Element | null | undefined) => (box && Array.from(box.querySelectorAll<HTMLInputElement>(CONTROLS)).every((c) => c === el || el.contains(c) || ((kind === "radio" || kind === "checkbox") && c.type === kind)) ? box : null);
+  // The control's own class may say "field" ("text-field"), so start above it.
+  const FIELD_WRAP = ".field, li, [class*='field' i], [class*='question' i]";
+  const near = el.parentElement?.closest(`${FIELD_WRAP}, [class*='form-group' i]`);
+  const wrappers = [wrapper, el.closest("[data-automation-id^='formField-']"), oneQuestion(el.closest("fieldset")), near?.matches(FIELD_WRAP) ? near : oneQuestion(near)];
   for (const w of wrappers) if (marked(w?.querySelector("label, legend, [class*='label' i]"))) return true;
+  // A small named group ("Name*" over First and Last; "CV*" over an upload) marks every control in it.
+  const group = el.closest("[role='group'][aria-labelledby], [role='radiogroup'][aria-labelledby]");
+  if (group && group.querySelectorAll(CONTROLS).length <= 4) {
+    const named = (group.getAttribute("aria-labelledby") || "").split(/\s+/).map((gid) => byId(group, gid)).filter((n): n is HTMLElement => !!n);
+    if (named.some(marked)) return true;
+  }
   return /\*\s*$/.test(label) || starredInCss(el);
 }
 
@@ -327,7 +368,9 @@ function sectionOf(el: HTMLElement, cache: Map<Element, Field["section"]>): Fiel
     const auto = n.getAttribute("data-automation-id") || "";
     let heading = "";
     if (n.getAttribute("role") === "group" || n.tagName === "FIELDSET" || n.tagName === "SECTION") {
-      heading = labelledBy(n) || n.getAttribute("aria-label") || text(n.querySelector(":scope > legend, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > div > h3, :scope > div > h4"));
+      // A block is usually named by a heading inside itself ("Work Experience 2"), which labelledBy() skips for controls.
+      const named = (n.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => text(byId(n, id))).filter(Boolean).join(" ");
+      heading = named || n.getAttribute("aria-label") || text(n.querySelector(":scope > legend, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > div > h3, :scope > div > h4"));
     }
     // Workday block ids: "workExperience-2" → "work Experience 2"
     if (!heading && /^(workExperience|education)-\d+$/i.test(auto)) heading = auto.replace(/([a-z])([A-Z])/g, "$1 $2").replace("-", " ");
@@ -436,6 +479,9 @@ export function discoverFields(root: ParentNode): Field[] {
     if (!usable(btn) || isHidden(btn)) continue;
     if (btn.querySelector("input[role='combobox']")) continue; // wrapper around a real combobox input
     consumed.add(btn);
+    // Workday keeps the chosen row's id in a bare text box beside the button: the same field, not another one.
+    const twin = btn.nextElementSibling as HTMLInputElement | null;
+    if (twin?.tagName === "INPUT" && !twin.name && !twin.id && !twin.getAttribute("aria-label") && !twin.placeholder) consumed.add(twin);
     const container = btn.closest("[data-automation-id^='formField-']") as HTMLElement | null;
     const label = cleanLabel(text(container?.querySelector("label, legend") ?? null) || controlLabel(btn));
     fields.push(make("listbox_button", btn, label, { required: isRequired(btn, label, container) }, secCache));
@@ -482,7 +528,10 @@ export function discoverFields(root: ParentNode): Field[] {
     const oneQuestion = t === "checkbox" && !!scope && scope.querySelectorAll("input[type='checkbox']").length > 1
       && !scope.querySelector("input:not([type='checkbox']):not([type='hidden']), select, textarea")
       && !!scope.querySelector(":scope > legend, :scope > label, :scope > [class*='title' i], :scope > [class*='label' i], :scope > [class*='question' i]");
-    const key = oneQuestion ? `${t}:@${uid(scope!)}` : el.name ? `${t}:${el.name}` : scope ? `${t}:@${uid(scope)}` : `${t}:#${uid(el)}`;
+    // Workday repeats a field's name in every block ("I currently work here" under each job): its own
+    // field wrapper, not the name, says which boxes belong together.
+    const wrap = el.closest("[data-automation-id^='formField-']");
+    const key = oneQuestion ? `${t}:@${uid(scope!)}` : el.name ? `${t}:${el.name}${wrap ? `@${uid(wrap)}` : ""}` : scope ? `${t}:@${uid(scope)}` : `${t}:#${uid(el)}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(el);
   }

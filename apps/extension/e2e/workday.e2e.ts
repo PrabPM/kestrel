@@ -107,7 +107,37 @@ async function run(strict: boolean) {
   }
 }
 
+/** The extension's own "press Next when a step is complete": it walks on by itself and stops where the candidate is needed. */
+async function runAdvance() {
+  console.log("\nWorkday practice flow (the extension presses Next itself)");
+  const { server } = startApi();
+  const context = await launch({ advance: true });
+  try {
+    const html = readFileSync(here("../../web/public/practice/workday.html"), "utf8");
+    await context.route("https://acme.wd5.myworkdayjobs.com/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: html }));
+    const page = await context.newPage();
+    await page.goto(URL);
+    const state = () => page.evaluate(() => (window as unknown as { __state: Record<string, any> }).__state);
+    const step = () => page.locator("[data-automation-id='progressBarActiveStep'] label").innerText();
+
+    await autofill(page); // the candidate's one click
+    await page.locator("[data-automation-id='progressBarActiveStep'] label", { hasText: "Application Questions" }).waitFor({ timeout: 90_000 });
+    await reportReady(page, "Application Questions");
+    const s = await state();
+    eq("step 1 was saved before moving on", [s.info.firstName, s.info.phoneType, s.info.source], ["Maya", "Mobile", "Company Website"]);
+    eq("step 2 was filled and saved too", [s.work.length, s.education.length], [2, 2]);
+    check("it says why it stopped", /Stopped on this step: 1 required answer is yours/.test(await page.locator(".note.ok").innerText().catch(() => "")));
+    await page.waitForTimeout(2500);
+    eq("and it stays on the step that needs the candidate", await step(), "Application Questions");
+    eq("the question it will not answer is still blank", s.questions.nonCompete, "");
+  } finally {
+    await context.close();
+    server.close();
+  }
+}
+
 await run(false);
 await run(true);
+await runAdvance();
 console.log(failed() ? `\n${failed()} check(s) failed` : "\nAll checks passed");
 process.exit(failed() ? 1 : 0);

@@ -27,9 +27,12 @@ export interface Recorded {
 
 export function startApi(): { server: Server; recorded: Recorded } {
   const recorded: Recorded = { saved: [], logged: [], drafts: [] };
+  // ACKNOWLEDGE=1: the fictional candidate has said, as a real one can under Profile → Standing answers,
+  // that Kestrel may tick acknowledgements (a form's "I agree to the terms") for them.
+  const candidate = process.env.ACKNOWLEDGE === "1" ? { ...profile, standing: { ...profile.standing, acknowledge: "yes" as const } } : profile;
   const boot: Bootstrap = {
     user: { email: profile.basics.email, name: "Maya Raman", plan: "free" },
-    profile, answers,
+    profile: candidate, answers,
     // NO_RESUME=1: skip the upload (on live pages an aborted upload request can leave the form in an error state).
     resume: process.env.NO_RESUME ? null : { id: "r1", filename: "Maya_Raman_Resume.pdf", mime: "application/pdf", size: MINI_PDF.length },
     ai: { enabled: true, draftsLeft: 10 },
@@ -60,7 +63,11 @@ export function startApi(): { server: Server; recorded: Recorded } {
   return { server, recorded };
 }
 
-export async function launch(): Promise<BrowserContext> {
+/**
+ * `advance: true` leaves on the extension's own "press Next when a step is complete". Everything else
+ * runs with it off, so no test presses Next (and saves a step on someone's site) unless it says so.
+ */
+export async function launch(opts: { advance?: boolean } = {}): Promise<BrowserContext> {
   const dist = here("../dist-e2e"); // built for the stand-in API on PORT; see the e2e:* scripts
   const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), "kestrel-e2e-")), {
     channel: "chromium", // full Chromium: its headless mode can load extensions
@@ -70,6 +77,7 @@ export async function launch(): Promise<BrowserContext> {
     locale: "en-US", timezoneId: "America/Los_Angeles",
     args: [`--disable-extensions-except=${dist}`, `--load-extension=${dist}`],
   });
+  if (!opts.advance) await context.addInitScript(() => { try { sessionStorage.setItem("kestrel:advance", "0"); } catch { /* storage blocked in this frame */ } });
   const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   await sw.evaluate(async ({ port, email }) => {
     await chrome.storage.local.set({ auth: { token: "test-token", apiBase: `http://localhost:${port}`, email } });

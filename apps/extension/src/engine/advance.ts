@@ -26,15 +26,18 @@ export function findAdvanceButton(doc: Document): Advance | null {
   if (df && !isHidden(df) && !(df as HTMLButtonElement).disabled) return { el: df, kind: /submit/i.test(label(df)) ? "submit" : "next" };
 
   const off = (b: HTMLElement) => (b as HTMLButtonElement).disabled || b.getAttribute("aria-disabled") === "true";
-  const all = Array.from(doc.querySelectorAll<HTMLElement>("button, input[type='submit'], [role='button']")).filter((b) => !inOwnUi(b) && !isHidden(b));
+  // Some forms draw their submit control as a link that goes nowhere (JazzHR's "Submit Application").
+  const all = Array.from(doc.querySelectorAll<HTMLElement>("button, input[type='submit'], [role='button'], form a[href='#'], form a:not([href])")).filter((b) => !inOwnUi(b) && !isHidden(b));
   const buttons = all.filter((b) => !off(b));
   const inForm = (b: HTMLElement) => !!b.closest("form")?.querySelector("input:not([type='hidden']), textarea, select");
   const rank = (b: HTMLElement): number => {
     const l = label(b);
+    // A link has to say outright that it sends the application, and sit in the form it sends.
+    if (b.tagName === "A") return inForm(b) && /^(submit|send|complete) (your |my )?application$/i.test(l) ? 3 : 0;
     if (/^submit( (your |my )?application)?$/i.test(l)) return 4;
     if (/^(send application|complete application|finish( application)?)$/i.test(l)) return 3;
-    // A bare "Apply" only counts when it is the form's own submit control.
-    if (/^apply( now)?$/i.test(l) && inForm(b) && ((b as HTMLButtonElement).type === "submit" || b.tagName === "INPUT")) return 2;
+    // A bare "Apply" or "Send" only counts when it is the form's own submit control.
+    if (/^(apply( now)?|send)$/i.test(l) && inForm(b) && ((b as HTMLButtonElement).type === "submit" || b.tagName === "INPUT")) return 2;
     return 0;
   };
   let best: HTMLElement | null = null;
@@ -45,7 +48,7 @@ export function findAdvanceButton(doc: Document): Advance | null {
   }
   if (best) return { el: best, kind: "submit" };
 
-  const next = buttons.filter((b) => /^(next|continue|save (and|&) continue|save and next|proceed|next step)$/i.test(label(b))).pop();
+  const next = buttons.filter((b) => b.tagName !== "A" && /^(next|continue|save (and|&) continue|save and next|proceed|next step)$/i.test(label(b))).pop();
   if (next) return { el: next, kind: "next" };
   // Nothing can be pressed. If the form's own submit is there but switched off, say so rather than "no button".
   const blocked = all.filter((b) => off(b) && rank(b) > 0).pop();
