@@ -3,17 +3,19 @@ import {
   parseYearMonth, pickLocationOption, resolveSectionValue, resolveValue,
   type FieldKey, type FillStats, type Profile, type SavedAnswer,
 } from "@kestrel/shared";
-import { detectAts, type AtsInfo } from "./ats";
+import { detectAts, type AtsId, type AtsInfo } from "./ats";
 import { discoverFields, type Field, type FieldKind } from "./discover";
 import { readValue, writeCheckbox, writeCheckboxGroup, writeChoice, writeDateParts, writeFile, writeText, type Bridge, type WriteResult } from "./drivers";
 import { settle } from "./dom";
-import { prepareWorkday, workdayStep } from "./workday";
+import { currentStep, fileRole, prepareSite } from "./sites";
 
 export type { Bridge } from "./drivers";
 export type { Field, FieldKind } from "./discover";
 export { detectAts, ATS, type AtsInfo, type AtsId } from "./ats";
 export { extractJobMeta, type JobMeta } from "./jobmeta";
 export { readValue } from "./drivers";
+export { currentStep } from "./sites";
+export { detectGate, type Gate } from "./gate";
 
 /**
  * filled      written and read back
@@ -66,11 +68,28 @@ export interface EngineInput {
 
 const CHOICE_KINDS: ReadonlySet<FieldKind> = new Set(["select", "radio", "combobox", "listbox_button", "multiselect", "button_group"]);
 const DATE_KEYS: ReadonlySet<FieldKey> = new Set(["exp_start", "exp_end", "edu_start", "edu_end", "graduation_date", "today"]);
+/** Inside a work or education block these describe the employer or the school, not the candidate. */
+const PERSONAL_KEYS: ReadonlySet<FieldKey> = new Set(["address", "city", "state", "postal_code", "country", "location", "phone", "phone_country", "email", "first_name", "last_name", "full_name"]);
+const HOOKS = ["data-qa", "data-testid", "test-id", "data-test", "data-automation-id", "data-bi-id"];
 
-function classify(f: Field, soleFile: boolean): { key: FieldKey; why?: string; index: number } {
+/** A dropdown of dialling prefixes ("+1 US", "United States (+1)"), whatever it is labelled. */
+function looksLikeDialCodes(f: Field): boolean {
+  if (/^\+\d{1,4}\b|\(\+\d{1,4}\)\s*$/.test(readValue(f))) return true;
+  return f.options.length >= 5 && f.options.filter((o) => /\+\d{1,4}\b/.test(o)).length / f.options.length > 0.8;
+}
+
+/** Does this text box expect a calendar date rather than words? */
+function wantsDate(f: Field): boolean {
+  return f.inputType === "date" || f.inputType === "month" || /\b(mm|dd|yyyy)\b/i.test(f.el.getAttribute("placeholder") || "") || !!f.el.closest("[class*='datepicker' i], [class*='date-picker' i]");
+}
+
+function classify(f: Field, soleFile: boolean, ats: AtsId): { key: FieldKey; why?: string; index: number } {
   if (f.kind === "file") {
+    const role = fileRole(f.el as HTMLInputElement, ats);
+    if (role) return { key: role, index: 0 };
     // Upload controls are often labelled just "Attach" or "Upload a file": read everything around them.
-    const hay = `${f.label} ${f.name} ${f.id} ${f.el.getAttribute("data-qa") || ""} ${f.context}`.toLowerCase();
+    const hooks = [f.el, f.el.closest("label")].flatMap((n) => (n ? HOOKS.map((a) => n.getAttribute(a) || "") : []));
+    const hay = `${f.label} ${f.name} ${f.id} ${hooks.join(" ")} ${f.context}`.toLowerCase();
     if (/cover/.test(hay)) return { key: "cover_letter", index: 0 };
     if (/r[ée]sum[ée]|\bcv\b|curriculum/.test(hay)) return { key: "resume", index: 0 };
     if (/transcript|portfolio|certificate|writing sample|reference|photo|picture|avatar/.test(hay)) return { key: "custom", index: 0 };
@@ -82,6 +101,8 @@ function classify(f: Field, soleFile: boolean): { key: FieldKey; why?: string; i
     if (sk) return { key: sk, index: f.section.index };
   }
   const c = classifyField({ label: f.label, name: f.name, id: f.id, autocomplete: f.autocomplete, type: f.inputType, choice: CHOICE_KINDS.has(f.kind) || f.kind === "checkbox" || f.kind === "checkbox_group" });
+  if (CHOICE_KINDS.has(f.kind) && (c.key === "custom" || c.key === "phone" || c.key === "country") && looksLikeDialCodes(f)) return { key: "phone_country", index: 0 };
+  if (f.section && PERSONAL_KEYS.has(c.key)) return { key: "custom", index: 0 };
   if (c.key === "custom" || c.key === "restricted" || c.key === "work_authorization" || c.key === "phone") {
     // A group can sit under a neighbouring field's label (a text-message consent under "Phone"): the options say what it is.
     const byOpts = classifyByOptions(f.options);
@@ -117,10 +138,10 @@ function tally(items: ReportItem[]): FillStats {
   return s;
 }
 
-async function fillOne(f: Field, input: EngineInput, soleFile: boolean): Promise<ReportItem | null> {
+async function fillOne(f: Field, input: EngineInput, soleFile: boolean, ats: AtsId): Promise<ReportItem | null> {
   const { profile, answers, company, bridge } = input;
   const write = input.write !== false;
-  const { key, why, index } = classify(f, soleFile);
+  const { key, why, index } = classify(f, soleFile, ats);
   const sensitive = SENSITIVE_KEYS.has(key);
   const item: ReportItem = {
     uid: f.uid, label: (f.kind === "file" && key !== "custom" ? KEY_LABELS[key] : f.label) || KEY_LABELS[key], key, kind: f.kind, required: f.required, sensitive,
@@ -193,7 +214,11 @@ async function fillOne(f: Field, input: EngineInput, soleFile: boolean): Promise
   const resolved = key.startsWith("exp_") || key.startsWith("edu_") ? resolveSectionValue(key, index, profile) : resolveValue(key, profile);
 
   if (resolved.kind === "value") {
-    if (!write) return done("suggested", { suggestion: displayValue(key, resolved.value), source: "profile" });
+    if (!write) {
+      if (DATE_KEYS.has(key) && f.kind !== "date_parts" && !dateText(f, key, resolved.value)) return done("unanswered", { reason: "Your profile has only the year for this date — enter it yourself" });
+      if (key === "start_date" && wantsDate(f) && !parseYearMonth(resolved.value)?.month) return done("unanswered", { reason: "This box wants a calendar date — pick it yourself" });
+      return done("suggested", { suggestion: displayValue(key, resolved.value), source: "profile" });
+    }
 
     if (f.kind === "date_parts") {
       const ym = parseYearMonth(resolved.value);
@@ -203,11 +228,16 @@ async function fillOne(f: Field, input: EngineInput, soleFile: boolean): Promise
     if (CHOICE_KINDS.has(f.kind) || f.kind === "checkbox_group") {
       // Several flavours of "yes" (already there / will relocate): the profile says which is true.
       const which = (key === "onsite" || key === "relocate") && resolved.value === "yes" ? pickLocationOption(f.label, f.options, profile, input.jobLocation) : -1;
-      const r = which >= 0 ? await writeChoice(f, "custom", f.options[which], bridge) : await writeChoice(f, key, resolved.value, bridge);
+      let r = which >= 0 ? await writeChoice(f, "custom", f.options[which], bridge) : await writeChoice(f, key, resolved.value, bridge);
+      // U.S. forms that ask "Ethnicity" and "Race" separately mean Hispanic-or-not by the first.
+      if (!r.ok && r.noMatch && key === "race" && /ethnic/i.test(f.label) && !/\brace\b/i.test(f.label)) {
+        const h = resolveValue("hispanic", profile);
+        if (h.kind === "value") r = await writeChoice(f, "hispanic", h.value, bridge);
+      }
       if (r.ok) return done("filled", { value: r.shown, source: "profile" });
       if (!r.noMatch) return done("failed", { reason: r.reason });
       // Our saved answer does not map onto these options. For eligibility / EEO that is a hard stop…
-      if (sensitive) return done("needs_you", { reason: "Your saved answer does not match these options — choose it yourself" });
+      if (sensitive) return done("needs_you", { reason: /did not (load|open)/.test(r.reason) ? "This list did not load its options — choose it yourself" : "Your saved answer does not match these options — choose it yourself" });
       // …for everything else the label was probably a differently-shaped question; treat it as one.
       return custom(f, item, input);
     }
@@ -217,7 +247,11 @@ async function fillOne(f: Field, input: EngineInput, soleFile: boolean): Promise
       const name = resolveValue("full_name", profile);
       return name.kind === "value" ? from(await writeText(f, name.value, bridge), "profile") : done("needs_you", { reason: "Add your name to your profile" });
     }
-    const value = DATE_KEYS.has(key) ? dateText(f, key, resolved.value) : displayValue(key, resolved.value);
+    let value = DATE_KEYS.has(key) ? dateText(f, key, resolved.value) : displayValue(key, resolved.value);
+    // A date box wants a full date; the profile may only know the year, or hold words ("two weeks after offer").
+    if (DATE_KEYS.has(key) && !value) return done("unanswered", { reason: "Your profile has only the year for this date — enter it yourself" });
+    if (key === "start_date" && wantsDate(f) && !parseYearMonth(resolved.value)?.month) return done("unanswered", { reason: "This box wants a calendar date — pick it yourself" });
+    if (key === "exp_location" && /^(city|town)$/i.test(f.label.trim())) value = value.split(",")[0].trim();
     return from(await writeText(f, value, bridge, { typeahead: key === "location" || key === "city" }), "profile");
   }
 
@@ -265,7 +299,7 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
   const win = doc.defaultView;
   const scroll = win ? { x: win.scrollX, y: win.scrollY } : null;
 
-  if (ats.id === "workday" && input.write !== false) await prepareWorkday(doc, input.profile);
+  if (input.write !== false) await prepareSite(doc, ats.id, input.profile);
 
   // Frameworks replace DOM nodes when they re-render, so a field found earlier may be gone by the
   // time we reach it. Fields are tracked by a stable signature and re-discovered when that happens.
@@ -284,6 +318,7 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
   // We let that finish, then fill around it (prefilled values are kept, not fought over).
   queue.sort((a, b) => Number(b.f.kind === "file") - Number(a.f.kind === "file"));
   let uploaded = false;
+  let resumeGiven = false;
   const done = new Set<string>();
   const items: ReportItem[] = [];
   const bySig = new Map<string, ReportItem>();
@@ -299,14 +334,17 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
       continue;
     }
     done.add(sig);
+    // One resume per form: a second upload control for it (Dayforce has "import" and "attach") is the same file slot.
+    if (f.kind === "file" && resumeGiven && classify(f, soleFile, ats.id).key === "resume") continue;
     let item: ReportItem | null;
     try {
-      item = await fillOne(f, input, soleFile);
+      item = await fillOne(f, input, soleFile, ats.id);
     } catch (e) {
       item = { uid: f.uid, label: f.label, key: "custom", kind: f.kind, required: f.required, sensitive: false, status: "failed", reason: e instanceof Error ? e.message : String(e) };
     }
     if (item) { items.push(item); bySig.set(sig, item); input.onItem?.(item); }
     if (f.kind === "file" && item?.status === "filled") uploaded = true;
+    if (f.kind === "file" && item?.key === "resume") resumeGiven = true;
     const nextIsFile = queue[i + 1]?.f.kind === "file";
     if (uploaded && !nextIsFile) {
       uploaded = false;
@@ -324,7 +362,7 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
       if (!f.el.isConnected) continue;
       let item: ReportItem | null;
       try {
-        item = await fillOne(f, input, soleFile);
+        item = await fillOne(f, input, soleFile, ats.id);
       } catch (e) {
         item = { uid: f.uid, label: f.label, key: "custom", kind: f.kind, required: f.required, sensitive: false, status: "failed", reason: e instanceof Error ? e.message : String(e) };
       }
@@ -343,7 +381,7 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
       const f = live.get(sig);
       if (!f || !f.el.isConnected || readValue(f)) continue;
       let again: ReportItem | null = null;
-      try { again = await fillOne(f, input, soleFile); } catch { /* reported below */ }
+      try { again = await fillOne(f, input, soleFile, ats.id); } catch { /* reported below */ }
       if (again && again.status === "filled") Object.assign(item, again);
       else Object.assign(item, { status: "failed", value: undefined, reason: "The form cleared this answer after it was entered — set it yourself" });
       input.onItem?.(item);
@@ -354,7 +392,7 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
   items.sort((a, b) => (order.get(a.uid) ?? 1e6) - (order.get(b.uid) ?? 1e6));
 
   if (scroll && win && (win.scrollX !== scroll.x || win.scrollY !== scroll.y)) win.scrollTo(scroll.x, scroll.y);
-  return { ats, step: ats.id === "workday" ? workdayStep(doc) : null, items, stats: tally(items) };
+  return { ats, step: currentStep(doc, ats.id), items, stats: tally(items) };
 }
 
 /** Insert one answer (an accepted suggestion or AI draft) into a previously reported field. */

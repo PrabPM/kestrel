@@ -83,10 +83,12 @@ The mock answers the common question shapes ("why this role", "a project you are
 ## Tests
 
 ```bash
-npm test               # unit: taxonomy, option matching, answer memory; engine against real Lever / Greenhouse / Ashby / Workable form markup
+npm test               # unit: taxonomy, option matching, answer memory; engine against real form markup from 11 systems, and their sign-in / consent pages
 npm run test:e2e       # Workday: real Chromium + the built extension walk the practice wizard under a *.myworkdayjobs.com URL
 npm run test:journey   # everything: sign-up → resume → live roles → ranking → connect → Autopilot → submit → tracker (needs `npm run dev` running)
-npm run test:live      # smoke test on live Greenhouse / Lever / Ashby / Workable pages; every non-GET request is aborted
+npm run test:live      # smoke test on live forms (Greenhouse, Lever, Ashby, Workable, Rippling, BambooHR, Dayforce, Jobvite, SuccessFactors, UKG Ready); every write request is aborted
+npm run test:gates     # on systems that hide the form behind a sign-in or bot check, confirms Kestrel recognises that page; types nothing
+npm run supervise -- <name> <url>   # a person signs in, the script fills and records each step; never submits
 ```
 
 For runs with a real, seeded profile on real forms — which upload the resume and type real details, but never press Submit — see `apps/extension/e2e/real.ts` (`feed`, `scan`, `fill`).

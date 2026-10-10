@@ -10,7 +10,7 @@
 export type FieldKey =
   // identity
   | "first_name" | "last_name" | "full_name" | "preferred_name" | "pronouns"
-  | "email" | "phone"
+  | "email" | "phone" | "phone_country"
   // location
   | "address" | "city" | "state" | "postal_code" | "country" | "location"
   // links
@@ -63,14 +63,14 @@ const RULES: Rule[] = [
   // Marketing / talent-community opt-ins are a preference, not a legal consent: answered from the profile.
   { key: "marketing_consent", re: /(receive|send (me|you)|opt(ing)?[- ]?in|contact(ed)? (me|you)|consent to).{0,80}(text messages?|sms|whatsapp|marketing|promotional|job alerts?|newsletter|recruiting (emails|messages|texts)|communications? about (other|future))|talent (community|network|pool)|(other|future) (job )?(opportunities|openings|roles)/ },
   // Acknowledgements: ticked only when the candidate has said, in their profile, that Kestrel may.
-  { key: "acknowledgement", re: /\b(i|you) (agree|acknowledge|consent|certify|confirm|understand|attest|affirm|accept)\b|\bi have read\b|privacy (policy|notice)|terms (of|and) (use|service|conditions)|by (checking|clicking|submitting)|electronic signature|\bsignature\b|^(acknowledge|confirm|agree|consent)\b/, why: "Acknowledgement" },
+  { key: "acknowledgement", re: /\b(i|you) (agree|acknowledge|consent|certify|confirm|understand|attest|affirm|accept)\b|\bi have read\b|privacy (policy|notice)|terms (of|and) (use|service|conditions)|by (checking|clicking|submitting)|electronic signature|\be?-?signature\b|^(acknowledge|confirm|agree|consent)\b/, not: /^(confirm|re-?enter|repeat|verify) (your )?(e-?mail|password|phone|mobile)|signature date|\bdate (of )?(e-?)?sign/, why: "Acknowledgement" },
 
   // ---- sensitive, profile-backed ------------------------------------------
   { key: "sponsorship", re: /sponsor/ },
   // U.S. citizenship only. Any other country's citizenship question falls through to "restricted" below.
   { key: "us_citizen", re: /(u\.?s\.?a?\.?|united states|american) (citizen|national)|citizen(ship)? of the (u\.?s\.?a?\.?|united states)|(u\.?s\.?|united states) citizenship/ },
   { key: "work_authorization", re: /(authori[sz]ed|eligible|legally able|legally permitted|legal right|right|permitted) to work|work authori[sz]ation|employment eligibility|eligib\w+ to work|authori[sz]ation to work/ },
-  { key: "over_18", re: /(at least|over|above) (the age of )?(18|eighteen)|(18|eighteen) years (of age|old) or older|legal (working )?age/ },
+  { key: "over_18", re: /(at least|over|above) (the age of )?(18|eighteen)|(18|eighteen) (years )?(of age |old )?or (older|over|above)|legal (working )?age/ },
   { key: "hispanic", re: /hispanic|latin[oax]\b|latine\b/ },
   { key: "race", re: /\brace\b|ethnic/ },
   { key: "gender", re: /\bgender\b|\bsex\b/ },
@@ -100,12 +100,14 @@ const RULES: Rule[] = [
   { key: "last_name", re: /last name|family name|surname|\blname\b|last_name|lastname/ },
   { key: "email", re: /e-?mail/ },
   { key: "phone_type", re: /phone (device )?type|device type/ },
-  { key: "today", re: /^(today'?s? )?date( signed)?$|^date \(mm\/dd\/yyyy\)$/ },
-  { key: "phone", re: /phone|mobile|\bcell\b|telephone|contact number/, not: /country code|extension|phone type|device type/ },
+  // The dialling prefix that sits next to a phone number ("Country Phone Code", "Country dialing code").
+  { key: "phone_country", re: /country (phone |dial(l?ing)? |calling )?code|(dial(l?ing)?|calling) code|phone (country )?code|country dial(l?ing)/ },
+  { key: "today", re: /^(today'?s? )?date( signed)?$|^date \(mm\/dd\/yyyy\)$|signature date|\bdate (of )?(e-?)?sign(ature|ed|ing)/ },
+  { key: "phone", re: /phone|mobile|\bcell\b|telephone|contact number/, not: /country code|extension|phone type|device type|preferred (contact|method)|contact method/ },
   { key: "full_name", re: /^(full |legal |your |candidate |applicant )*name\b|full name|legal name|^name$/, not: /company|employer|school|university|reference|recruiter|manager|referr|pronounc|pronunc|if different|maiden|former|previous/ },
 
   // ---- education ----------------------------------------------------------
-  { key: "gpa", re: /\bgpa\b|grade point/ },
+  { key: "gpa", re: /\bgpa\b|\bg\.p\.a\.?|grade point/ },
   { key: "graduation_date", re: /graduat\w+ (date|year)|year of graduation|grad(uation)? year|expected graduation|when (do|did|will) you graduat/ },
   { key: "field_of_study", re: /field of study|\bmajor\b|discipline|area of study|concentration|course of study/ },
   { key: "degree", re: /\bdegree\b|level of education|education level|highest (level of )?education/ },
@@ -130,7 +132,7 @@ const RULES: Rule[] = [
   { key: "postal_code", re: /\bzip\b|postal ?code|postcode/ },
   { key: "address", re: /street address|address line ?1|^(home |mailing |street |current )?address$|address \(line 1\)/, not: /e-?mail/ },
   { key: "city", re: /\bcity\b|\btown\b/, not: /city.{0,12}(state|country)|ethnicity/ },
-  { key: "state", re: /\bstate\b|province|\bregion\b/, not: /united states|statement|state of the|city.{0,12}state/ },
+  { key: "state", re: /\bstate\b|province|\bregion\b/, not: /united states|statement|state of the|city.{0,12}state|country ?(\/|or) ?(region|territory)/ },
   { key: "country", re: /\bcountry\b/, not: /country code|countries/ },
   { key: "location", re: /^(current |your )?location|where are you (currently )?(located|based|living)|city.{0,12}(state|country)|current (city|residence)|based in\b|(from )?where do you (plan|intend|expect) (on|to) work(ing)?( from)?/ },
 ];
@@ -230,7 +232,7 @@ export function classifyByOptions(options: string[]): FieldKey | null {
 
 export const KEY_LABELS: Record<FieldKey, string> = {
   first_name: "First name", last_name: "Last name", full_name: "Full name",
-  preferred_name: "Preferred name", pronouns: "Pronouns", email: "Email", phone: "Phone",
+  preferred_name: "Preferred name", pronouns: "Pronouns", email: "Email", phone: "Phone", phone_country: "Phone country code",
   address: "Address", city: "City", state: "State / region", postal_code: "Postal code",
   country: "Country", location: "Location", linkedin: "LinkedIn", github: "GitHub",
   portfolio: "Website", twitter: "Twitter / X", current_company: "Current company",
@@ -263,7 +265,7 @@ export function sectionKind(heading: string): SectionKind | null {
 
 const SECTION_RULES: Record<SectionKind, Array<{ key: FieldKey; re: RegExp }>> = {
   experience: [
-    { key: "exp_current", re: /current(ly)? (work|employ)|i (currently )?work here|present (job|position)|still (work|employ)/ },
+    { key: "exp_current", re: /current(ly)? (work|employ)|i (currently )?work here|(current|present) (job|position|role|employer)|still (work|employ)/ },
     { key: "exp_title", re: /job title|\btitle\b|position|\brole\b(?! description)/ },
     { key: "exp_company", re: /company|employer|organi[sz]ation/ },
     { key: "exp_location", re: /location|city/ },
@@ -275,7 +277,7 @@ const SECTION_RULES: Record<SectionKind, Array<{ key: FieldKey; re: RegExp }>> =
     { key: "edu_school", re: /school|university|college|institution/ },
     { key: "edu_degree", re: /degree|qualification|level/ },
     { key: "edu_field", re: /field of study|major|discipline|area of study|concentration/ },
-    { key: "edu_gpa", re: /gpa|grade|overall result/ },
+    { key: "edu_gpa", re: /gpa|g\.p\.a|grade|overall result/ },
     { key: "edu_start", re: /^from\b|start|first year/ },
     { key: "edu_end", re: /^to\b|end|graduat|last year/ },
   ],

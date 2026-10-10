@@ -46,6 +46,27 @@ const LABELISH = [
 
 const SKIP_INPUT_TYPES = new Set(["hidden", "submit", "button", "reset", "image", "password", "range", "color"]);
 
+const CONTROLS = "input:not([type='hidden']), textarea, select";
+/** Widget chrome, not a question: an aria-label or placeholder that only says what kind of control this is. */
+const GENERIC = /^[\s–—-]*(search|select|choose|pick|please select|select an option|select one|textbox|text box|combobox|dropdown|type here|start typing|enter (your )?text here)[\s.…–—-]*$/i;
+/** Text that is on the page for screen readers or as live status, never a visible question. */
+const NOT_SHOWN = "[data-testid='screen-reader-only'], [class*='sr-only' i], [class*='visually-hidden' i], [class*='visuallyhidden' i], [class*='screen-reader' i], [aria-hidden='true'], [role='alert'], [role='status'], [aria-live]";
+/** Site chrome around the form (language pickers, job search). */
+const CHROME = "nav, [role='navigation'], [role='search'], [role='banner'], [role='menubar'], [test-id='navigation-bar']";
+/** Traps for bots: a person never sees them, and filling one gets the application discarded. */
+const HONEYPOT = /leave (this|the)( field)? (blank|empty)|do not fill|don'?t fill|honey-?pot|beecatcher/i;
+/** Cookie banners and preference centres: their switches are consents to tracking, never part of an application. */
+const COOKIE_UI = "#onetrust-consent-sdk, [id*='onetrust' i], [class*='onetrust' i], [id*='cookie' i], [class*='cookie' i], [id*='consent-manager' i], [class*='consent-manager' i], [id*='truste' i]";
+
+function inChrome(el: Element): boolean {
+  if (el.closest(CHROME)) return true;
+  // The site's language picker, wherever it sits.
+  if (/^(site |select |choose )?language$/i.test((el.getAttribute("title") || el.getAttribute("aria-label") || "").trim())) return true;
+  // A class like "has-cookie-banner" on <body> or on the form itself says nothing about this control.
+  const c = el.closest(COOKIE_UI);
+  return !!c && !/^(HTML|BODY|MAIN|FORM)$/.test(c.tagName) && !c.querySelector("form input[type='file'], input[type='email'], input[autocomplete='given-name']");
+}
+
 function cleanLabel(s: string): string {
   // Lever and others append validation / helper copy after the required marker; keep what precedes it.
   const cut = s.replace(/\s+/g, " ").split(/\s*✱/)[0];
@@ -60,15 +81,18 @@ function wrappingLabel(el: HTMLElement): string {
   return inner ? text(inner) : ownText(l, [el]);
 }
 
-function labelledBy(el: Element): string {
+function labelledByAll(el: Element): string[] {
   const ids = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
-  const parts = ids
+  return ids
     .map((id) => byId(el, id))
     // react-select and Workday include the *value* element in aria-labelledby; ignore anything inside the control.
     .filter((n): n is HTMLElement => !!n && !el.contains(n) && !n.contains(el))
     .map((n) => text(n))
     .filter(Boolean);
-  return parts.length ? parts[0] : "";
+}
+
+function labelledBy(el: Element): string {
+  return labelledByAll(el)[0] ?? "";
 }
 
 function labelFor(el: Element): string {
@@ -92,11 +116,51 @@ function ownText(el: Element, exclude: Element[]): string {
   return t.replace(/\s+/g, " ").trim();
 }
 
+/** Is this label demonstrably some other control's? Its `for`, a control it wraps, or an aria-labelledby that names it. */
+function ownedByOther(c: Element, start: Element, exclude: Element[]): boolean {
+  const ours = (x: Element) => x === start || start.contains(x) || x.contains(start) || exclude.some((e) => e === x || e.contains(x) || x.contains(e));
+  if (c.tagName === "LABEL") {
+    const target = byId(c, c.getAttribute("for") || "");
+    // A hidden target is the native twin of a custom widget, which may well be the control we are labelling.
+    if (target && !ours(target) && !isHidden(target)) return true;
+    const inner = c.querySelector<HTMLElement>(CONTROLS);
+    if (inner && !ours(inner)) return true;
+  }
+  const id = c.getAttribute("id");
+  if (!id) return false;
+  try {
+    return Array.from((c.getRootNode() as ParentNode).querySelectorAll(`[aria-labelledby~="${cssEscape(id)}"]`)).some((ref) => !ours(ref));
+  } catch { return false; /* odd ids */ }
+}
+
+/**
+ * Some kits put the question in a plain <p> or <div> above the control, with no label element at
+ * all. Takes the nearest such block, provided no other field sits between it and the control.
+ */
+function textAbove(parent: Element, start: Element, exclude: Element[], foreign: Element[]): string {
+  const blocks = Array.from(parent.querySelectorAll<HTMLElement>("p, span, div, strong, b, em, td, th, dt, li")).filter((c) =>
+    !c.contains(start) && !start.contains(c) && !exclude.some((x) => x.contains(c) || c.contains(x)) &&
+    !!(c.compareDocumentPosition(start) & 4 /* FOLLOWING */) &&
+    Array.from(c.childNodes).some((n) => n.nodeType === 3 && (n.textContent || "").trim().length >= 2) &&
+    !c.querySelector(`${CONTROLS}, button, [role='radio'], [role='checkbox'], [role='combobox'], [role='option']`) &&
+    !c.closest(`${NOT_SHOWN}, button, a, option, label, legend, [role='option'], [role='radio'], [role='combobox']`) && !inOwnUi(c));
+  // Whole blocks only: "Check <b>Yes</b> or <b>No</b> to…" is one question, not three.
+  const top = blocks.filter((c) => !blocks.some((o) => o !== c && o.contains(c)));
+  for (let i = top.length - 1; i >= 0; i--) {
+    const c = top[i];
+    if (foreign.some((f) => !!(c.compareDocumentPosition(f) & 4) && !!(f.compareDocumentPosition(start) & 4))) break;
+    if (ownedByOther(c, start, exclude)) continue;
+    const t = text(c);
+    if (t.length >= 2 && t.length <= 400) return t;
+  }
+  return "";
+}
+
 /**
  * Walks up from `start` looking for the nearest label-like element that sits
  * before the control. Stops once an ancestor clearly spans several fields.
  */
-function nearbyLabel(start: Element, exclude: Element[], maxDepth = 6): string {
+function nearbyLabel(start: Element, exclude: Element[], maxDepth = 8): string {
   let node: Element | null = start;
   for (let depth = 0; node && depth < maxDepth; depth++) {
     const parent: Element | null = node.parentElement ?? ((node.getRootNode() as ShadowRoot).host ?? null);
@@ -107,15 +171,19 @@ function nearbyLabel(start: Element, exclude: Element[], maxDepth = 6): string {
         !start.contains(c) &&
         !exclude.some((x) => x.contains(c) || c.contains(x)) &&
         // must precede the control in document order
-        !!(c.compareDocumentPosition(start) & 4 /* FOLLOWING */),
+        !!(c.compareDocumentPosition(start) & 4 /* FOLLOWING */) &&
+        // …and must not be the label of the field next door (an upload's "Drop or select" label, say)
+        !ownedByOther(c, start, exclude),
     );
     for (let i = candidates.length - 1; i >= 0; i--) {
       const t = ownText(candidates[i], exclude);
       if (t && t.length <= 400) return t;
     }
-    // If this ancestor already contains other independent controls, going higher would borrow their labels.
-    const controls = parent.querySelectorAll("input:not([type=hidden]), textarea, select");
+    const controls = parent.querySelectorAll(CONTROLS);
     const foreign = Array.from(controls).filter((c) => !start.contains(c) && c !== start && !exclude.includes(c));
+    const above = textAbove(parent, start, exclude, foreign);
+    if (above) return above;
+    // If this ancestor already contains other independent controls, going higher would borrow their labels.
     if (foreign.length > 0 && depth >= 1) break;
     node = parent;
   }
@@ -134,7 +202,8 @@ function controlLabel(el: HTMLElement): string {
   ];
   for (const c of candidates) {
     const t = cleanLabel(c);
-    if (t) return t;
+    // "Search" / "Select…" describe the widget, not the question: keep looking.
+    if (t && !GENERIC.test(t)) return t;
   }
   return "";
 }
@@ -144,6 +213,9 @@ function optionLabel(input: HTMLElement): string {
   if (viaFor) return cleanLabel(viaFor);
   const wrap = input.closest("label");
   if (wrap) { const t = cleanLabel(text(wrap)); if (t) return t; }
+  // "group-label option-label" is the usual order when both are named, so the option's own text comes last.
+  const named = labelledByAll(input);
+  if (named.length) return cleanLabel(named[named.length - 1]);
   const aria = input.getAttribute("aria-label");
   if (aria) return cleanLabel(aria);
   const sib = input.nextElementSibling ?? input.parentElement?.nextElementSibling;
@@ -203,21 +275,50 @@ function groupLabel(members: HTMLElement[]): string {
   return cleanLabel(nearbyLabel(anc, optionEls));
 }
 
+/**
+ * Some kits draw the asterisk with CSS on an empty element beside the question (Rippling's radio
+ * groups carry no other sign of being required). Looks only inside the block that holds this one
+ * question: the first ancestor that also holds another field is where the search stops.
+ */
+function starredInCss(el: HTMLElement): boolean {
+  const win = el.ownerDocument.defaultView;
+  if (!win) return false;
+  const name = el.getAttribute("name");
+  const sameQuestion = (c: Element) => c === el || (!!name && c.getAttribute("name") === name);
+  for (let n = el.parentElement, depth = 0; n && depth < 8; n = n.parentElement, depth++) {
+    if (Array.from(n.querySelectorAll(CONTROLS)).some((c) => !sameQuestion(c))) return false;
+    const before = Array.from(n.querySelectorAll<HTMLElement>("p, span, div, label, legend, abbr, sup, i, b")).filter((c) => !c.contains(el) && !!(c.compareDocumentPosition(el) & 4)).slice(-40);
+    for (const c of before) {
+      for (const pseudo of ["::after", "::before"]) {
+        let content = "";
+        try { content = win.getComputedStyle(c, pseudo).content || ""; } catch { /* no pseudo-element support */ }
+        if (/^["']\s*[*✱]\s*["']$/.test(content)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 function isRequired(el: HTMLElement, label: string, wrapper?: Element | null): boolean {
   if ((el as HTMLInputElement).required || el.getAttribute("aria-required") === "true") return true;
   if (el.closest("[aria-required='true']")) return true;
   // The required marker lives on the question's own label, which may sit on any of several wrappers
   // (a radio group's <fieldset> is nested inside the field container that carries the question).
-  const wrappers = [wrapper, el.closest("[data-automation-id^='formField-']"), el.closest("fieldset"), el.closest(".field, li, [class*='field' i], [class*='question' i]")];
-  for (const w of wrappers) {
-    const lab = w?.querySelector("label, legend, [class*='label' i]");
-    if (!lab) continue;
-    if (/[*✱]|\(required\)/i.test(text(lab))) return true;
-    // Some kits draw the asterisk in CSS and only mark the label with a class.
-    if (/(^|[\s_-])required([\s_-]|$)/i.test(String(lab.className)) || lab.querySelector("[class*='required' i], abbr[title='required' i]")) return true;
+  const marked = (lab: Element | null | undefined): boolean =>
+    !!lab && (/[*✱]|\(required\)/i.test(text(lab)) ||
+      // Some kits draw the asterisk in CSS and only mark the label with a class.
+      /(^|[\s_-])required([\s_-]|$)/i.test(String(lab.className)) || !!lab.querySelector("[class*='required' i], [class*='asterisk' i], abbr[title='required' i]"));
+  // The control's own <label for> is the surest place to look.
+  const id = el.getAttribute("id");
+  if (id) {
+    try { if (marked((el.getRootNode() as ParentNode).querySelector(`label[for="${cssEscape(id)}"]`))) return true; } catch { /* odd ids */ }
   }
-  return /\*\s*$/.test(label);
+  const wrappers = [wrapper, el.closest("[data-automation-id^='formField-']"), el.closest("fieldset"), el.closest(".field, li, [class*='field' i], [class*='question' i]")];
+  for (const w of wrappers) if (marked(w?.querySelector("label, legend, [class*='label' i]"))) return true;
+  return /\*\s*$/.test(label) || starredInCss(el);
 }
+
+const BLOCK_ID = /^(education(?:History)?|workHistory|workExperience|employment(?:History)?|experience)[-_](\d+)$/i;
 
 /** Headings that mark repeating blocks, e.g. Workday's "Work Experience 2" group. */
 function sectionOf(el: HTMLElement, cache: Map<Element, Field["section"]>): Field["section"] {
@@ -230,6 +331,17 @@ function sectionOf(el: HTMLElement, cache: Map<Element, Field["section"]>): Fiel
     }
     // Workday block ids: "workExperience-2" → "work Experience 2"
     if (!heading && /^(workExperience|education)-\d+$/i.test(auto)) heading = auto.replace(/([a-z])([A-Z])/g, "$1 $2").replace("-", " ");
+    // Dayforce and others number their blocks in the element id: <form id="educationHistory-0">.
+    const block = heading ? null : BLOCK_ID.exec(n.id || "");
+    if (block) {
+      const kind: SectionKind = /^edu/i.test(block[1]) ? "education" : "experience";
+      // Zero- or one-based? If a block numbered 0 exists, the first one is 0.
+      const zeroBased = Number(block[2]) === 0 || !!byId(n, `${block[1]}${block[0].charAt(block[1].length)}0`);
+      const index = Math.max(0, Number(block[2]) - (zeroBased ? 0 : 1));
+      const sec = { kind, index, heading: `${kind === "education" ? "Education" : "Work experience"} ${index + 1}` };
+      cache.set(n, sec);
+      return sec;
+    }
     if (heading) {
       const kind = sectionKind(heading);
       if (kind) {
@@ -279,11 +391,22 @@ function make(kind: FieldKind, el: HTMLElement, label: string, extra: Partial<Fi
   };
 }
 
+/**
+ * An application that opens in a dialog over the job list (UKG Ready) leaves the page behind it in
+ * the DOM, search box and pager included. When such a dialog is up, it is the form.
+ */
+function dialogScope(root: ParentNode): ParentNode {
+  if (root.nodeType !== 9 /* DOCUMENT */) return root;
+  const dialogs = deepQueryAll(root, "[role='dialog'], [aria-modal='true']").filter((d) => !inOwnUi(d) && !isHidden(d) && !d.matches(COOKIE_UI) && !d.closest(COOKIE_UI) && d.querySelectorAll(CONTROLS).length >= 2);
+  return dialogs.length ? dialogs[dialogs.length - 1] : root;
+}
+
 export function discoverFields(root: ParentNode): Field[] {
+  root = dialogScope(root);
   const fields: Field[] = [];
   const consumed = new Set<Element>();
   const secCache = new Map<Element, Field["section"]>();
-  const usable = (el: HTMLElement) => !consumed.has(el) && !inOwnUi(el) && !(el as HTMLInputElement).disabled;
+  const usable = (el: HTMLElement) => !consumed.has(el) && !inOwnUi(el) && !(el as HTMLInputElement).disabled && !inChrome(el);
 
   // 1. Workday date widgets: one logical field made of month / day / year inputs.
   for (const wrap of deepQueryAll(root, "[data-automation-id='dateInputWrapper'], [data-automation-id^='formField-']")) {
@@ -316,6 +439,21 @@ export function discoverFields(root: ParentNode): Field[] {
     const container = btn.closest("[data-automation-id^='formField-']") as HTMLElement | null;
     const label = cleanLabel(text(container?.querySelector("label, legend") ?? null) || controlLabel(btn));
     fields.push(make("listbox_button", btn, label, { required: isRequired(btn, label, container) }, secCache));
+  }
+
+  // 3a. BambooHR's Fabric select: a toggle button over a hidden native <select>, which carries the label and the options.
+  for (const btn of deepQueryAll<HTMLButtonElement>(root, "button.fab-SelectToggle, button[aria-haspopup][data-menu-id]")) {
+    if (!usable(btn) || isHidden(btn)) continue;
+    const native = btn.closest(".fab-Select, [class*='SelectField' i]")?.querySelector<HTMLSelectElement>("select") ?? null;
+    consumed.add(btn);
+    if (native) consumed.add(native);
+    const label = cleanLabel((native && labelFor(native)) || nearbyLabel(btn, [btn]));
+    fields.push(make("listbox_button", btn, label, {
+      members: native ? [native] : [],
+      options: native ? Array.from(native.options).map((o) => cleanLabel(o.textContent || "")) : [],
+      name: native?.name || "",
+      required: !!native?.required || isRequired(native ?? btn, label),
+    }, secCache));
   }
 
   // 3b. Ashby-style yes/no button pairs. The hidden checkbox they carry is the same field, so consume it.
@@ -381,7 +519,11 @@ export function discoverFields(root: ParentNode): Field[] {
       fields.push(make("file", el, label, {}, secCache));
       continue;
     }
-    if (isHidden(el) || (el as HTMLInputElement).readOnly) continue;
+    // A read-only combobox is a select-only one (Ant Design without search): still a field.
+    if (isHidden(el) || ((el as HTMLInputElement).readOnly && el.getAttribute("role") !== "combobox")) continue;
+    if (HONEYPOT.test(`${el.getAttribute("name") || ""} ${el.id} ${el.getAttribute("data-automation-id") || ""} ${labelFor(el)}`)) continue;
+    // The response boxes CAPTCHA widgets keep in the page are not questions.
+    if (/^[gh]-(re)?captcha-response/.test(el.getAttribute("name") || "") || /captcha-response/.test(String(el.className))) continue;
     if (tag === "INPUT" && (t === "search" || /^(q|query|search|keyword)s?$/i.test(el.name || "")) && el.getAttribute("role") !== "combobox") continue;
 
     if (tag === "SELECT") {

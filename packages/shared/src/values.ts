@@ -26,9 +26,53 @@ const COUNTRY_ALIASES: Array<[RegExp, string[]]> = [
   [/^(ca|canada)$/i, ["canada"]],
 ];
 
+/** Dialling prefix and ISO code per country, for the code picker beside a phone number. */
+const DIAL_CODES: Array<{ re: RegExp; names: string[]; dial: string; iso: string }> = [
+  { re: /^(us|usa|u\.s\.a?\.?|united states( of america)?|america)$/i, names: ["united states", "united states of america", "usa"], dial: "1", iso: "us" },
+  { re: /^(ca|canada)$/i, names: ["canada"], dial: "1", iso: "ca" },
+  { re: /^(uk|gb|u\.k\.|united kingdom|great britain|england)$/i, names: ["united kingdom", "great britain"], dial: "44", iso: "gb" },
+  { re: /^(in|india)$/i, names: ["india"], dial: "91", iso: "in" },
+  { re: /^(au|australia)$/i, names: ["australia"], dial: "61", iso: "au" },
+  { re: /^(de|germany|deutschland)$/i, names: ["germany"], dial: "49", iso: "de" },
+  { re: /^(fr|france)$/i, names: ["france"], dial: "33", iso: "fr" },
+  { re: /^(ie|ireland)$/i, names: ["ireland"], dial: "353", iso: "ie" },
+  { re: /^(nl|netherlands|the netherlands)$/i, names: ["netherlands"], dial: "31", iso: "nl" },
+  { re: /^(es|spain)$/i, names: ["spain"], dial: "34", iso: "es" },
+  { re: /^(sg|singapore)$/i, names: ["singapore"], dial: "65", iso: "sg" },
+  { re: /^(mx|mexico)$/i, names: ["mexico"], dial: "52", iso: "mx" },
+  { re: /^(br|brazil|brasil)$/i, names: ["brazil"], dial: "55", iso: "br" },
+  { re: /^(nz|new zealand)$/i, names: ["new zealand"], dial: "64", iso: "nz" },
+];
+
+/** The dialling-code entry for a country as the profile names it, if we know it. */
+export function dialCode(country: string): { dial: string; iso: string; names: string[] } | null {
+  return DIAL_CODES.find((d) => d.re.test(country.trim())) ?? null;
+}
+
+/**
+ * Picks the row for the candidate's country in a dialling-code list. Rows come as
+ * "United States (+1)", "+1 US", "US +1" or a bare "+1"; several countries share a prefix,
+ * so the country itself has to be named unless the prefix is the only thing on offer.
+ */
+function dialIndex(country: string, options: string[]): number {
+  const d = dialCode(country);
+  if (!d) return -1;
+  // Text beside the prefix: "United States (+1)" → "united states", "+1 US" → "us".
+  const rest = options.map((o) => norm(o.replace(/\(?\+\s?\d[\d\s-]*\)?/g, " ")));
+  const hasDial = options.map((o) => new RegExp(`\\+\\s?${d.dial}(?!\\d)`).test(o));
+  let hits = rest.map((r, i) => (d.names.includes(r) ? i : -1)).filter((i) => i >= 0);
+  if (hits.length === 1) return hits[0];
+  hits = rest.map((r, i) => (hasDial[i] && r === d.iso ? i : -1)).filter((i) => i >= 0);
+  if (hits.length === 1) return hits[0];
+  hits = rest.map((r, i) => (hasDial[i] && r === "" ? i : -1)).filter((i) => i >= 0);
+  return hits.length === 1 ? hits[0] : -1;
+}
+
 const norm = (s: string) =>
   s.toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9+#' ]+/g, " ").replace(/\s+/g, " ").trim();
 
+/** The row a list shows when nothing has been chosen. */
+const NO_CHOICE = /^(no selection|not selected|none selected|nothing selected|select( one| an option)?|please select|choose( one)?|[-–—\s]*(select|choose|none)?[-–—\s]*)$/i;
 const DECLINE = /decline|prefer not|rather not|choose not|do not wish|don'?t wish|not wish|do not want|don'?t want|not to (say|answer|disclose|identify|specify|self)|no answer|not specified/i;
 const NEGATED = /\b(not|no|don'?t|do not|never|none|neither)\b/i;
 
@@ -52,6 +96,7 @@ export function resolveValue(key: FieldKey, p: Profile): Resolved {
     case "pronouns": return v(b.pronouns);
     case "email": return v(b.email);
     case "phone": return v(b.phone);
+    case "phone_country": return v(b.phone ? b.country : "");
     case "address": return v(b.address);
     case "city": return v(b.city);
     case "state": return v(b.region);
@@ -224,6 +269,8 @@ function fuzzyIndex(value: string, options: string[]): number {
  */
 export function matchOption(key: FieldKey, value: string, options: string[]): number {
   if (!value || !options.length) return -1;
+  // "No Selection" is the list's empty row, not a way of saying no.
+  options = options.map((o) => (NO_CHOICE.test(o.trim()) ? "" : o));
 
   if (value === "decline") {
     const hits = options.map((o, i) => (DECLINE.test(o) ? i : -1)).filter((i) => i >= 0);
@@ -236,6 +283,8 @@ export function matchOption(key: FieldKey, value: string, options: string[]): nu
     const hits = options.map((o, i) => (o.trim().toLowerCase().split(/[\/\s,]+/)[0] === head ? i : -1)).filter((i) => i >= 0);
     return hits.length === 1 ? hits[0] : -1;
   }
+
+  if (key === "phone_country") return dialIndex(value, options);
 
   if (key === "acknowledgement") {
     // The affirmative option: "Yes", "I agree", "I acknowledge", "Accept". Never the refusal.
@@ -270,8 +319,12 @@ export function matchOption(key: FieldKey, value: string, options: string[]): nu
   if (key === "country") {
     for (const [re, names] of COUNTRY_ALIASES) {
       if (re.test(value.trim())) {
-        const i = options.findIndex((o) => names.includes(norm(o)) || names.some((n) => norm(o).startsWith(n + " ")));
-        if (i >= 0) return i;
+        // The country itself first; only then a longer row that starts with it ("United States (US)"),
+        // and of those the shortest, so "United States Minor Outlying Islands" never wins.
+        const exact = options.findIndex((o) => names.includes(norm(o)));
+        if (exact >= 0) return exact;
+        const longer = options.map((o, i) => ({ i, n: norm(o) })).filter(({ n }) => names.some((name) => n.startsWith(name + " "))).sort((a, b) => a.n.length - b.n.length);
+        if (longer.length) return longer[0].i;
       }
     }
     return fuzzyIndex(value, options);
@@ -313,6 +366,7 @@ export function pickLocationOption(question: string, options: string[], p: Profi
 
 /** Human-readable form of a stored canonical value, for text inputs and the UI. */
 export function displayValue(key: FieldKey, value: string): string {
+  if (key === "phone_country") { const d = dialCode(value); return d ? `+${d.dial}` : value; }
   if (value === "yes") return "Yes";
   if (value === "no") return "No";
   if (value === "decline") return key === "pronouns" ? "Prefer not to say" : "I prefer not to answer";

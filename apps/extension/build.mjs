@@ -1,11 +1,14 @@
 // Builds the unpacked extension into dist/. Usage: node build.mjs [--watch]
 //   KESTREL_APP_ORIGINS  comma-separated web-app origins allowed to connect (default http://localhost:3000)
+//   KESTREL_DIST         output folder (default dist). The e2e suites build their own copy into dist-e2e,
+//                        so a test run never replaces the build loaded in someone's browser.
 import { build, context } from "esbuild";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 
 const watch = process.argv.includes("--watch");
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+const OUT = process.env.KESTREL_DIST || "dist";
 const appOrigins = (process.env.KESTREL_APP_ORIGINS || "http://localhost:3000").split(",").map((s) => s.trim().replace(/\/$/, "")).filter(Boolean);
 
 // The ATS table is the single source of truth for which hosts we run on.
@@ -15,8 +18,8 @@ const atsMatches = [...new Set(ATS.flatMap((a) => a.matches))];
 const appMatches = appOrigins.map((o) => `${o}/*`);
 const practiceMatches = appOrigins.map((o) => `${o}/practice/*`);
 
-rmSync("dist", { recursive: true, force: true });
-mkdirSync("dist/icons", { recursive: true });
+rmSync(OUT, { recursive: true, force: true });
+mkdirSync(`${OUT}/icons`, { recursive: true });
 
 // ---- icons: drawn here so the repo carries no binary assets ----------------
 function png(size) {
@@ -43,7 +46,7 @@ function png(size) {
   const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(size, 0); ihdr.writeUInt32BE(size, 4); ihdr[8] = 8; ihdr[9] = 6;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
-for (const s of [16, 32, 48, 128]) writeFileSync(`dist/icons/${s}.png`, png(s));
+for (const s of [16, 32, 48, 128]) writeFileSync(`${OUT}/icons/${s}.png`, png(s));
 
 // ---- manifest --------------------------------------------------------------
 const manifest = {
@@ -66,19 +69,19 @@ const manifest = {
     { matches: appMatches, js: ["app-bridge.js"], run_at: "document_idle" },
   ],
 };
-writeFileSync("dist/manifest.json", JSON.stringify(manifest, null, 2));
-cpSync("src/popup/popup.html", "dist/popup.html");
+writeFileSync(`${OUT}/manifest.json`, JSON.stringify(manifest, null, 2));
+cpSync("src/popup/popup.html", `${OUT}/popup.html`);
 
 // ---- bundles ---------------------------------------------------------------
 const common = { bundle: true, target: "chrome116", minify: !watch, sourcemap: watch ? "inline" : false, logLevel: "info", define: { __DEFAULT_APP_ORIGIN__: JSON.stringify(appOrigins[0]) } };
 const targets = [
-  { ...common, entryPoints: { background: "src/background.ts" }, format: "esm", outdir: "dist" },
-  { ...common, entryPoints: { content: "src/content/index.ts", inpage: "src/content/inpage.ts", "app-bridge": "src/content/app-bridge.ts", popup: "src/popup/popup.ts" }, format: "iife", outdir: "dist" },
+  { ...common, entryPoints: { background: "src/background.ts" }, format: "esm", outdir: OUT },
+  { ...common, entryPoints: { content: "src/content/index.ts", inpage: "src/content/inpage.ts", "app-bridge": "src/content/app-bridge.ts", popup: "src/popup/popup.ts" }, format: "iife", outdir: OUT },
 ];
 if (watch) {
   for (const t of targets) await (await context(t)).watch();
   console.log("watching…");
 } else {
   await Promise.all(targets.map((t) => build(t)));
-  console.log(`built dist/ — ${atsMatches.length} ATS host patterns, app origins: ${appOrigins.join(", ")}`);
+  console.log(`built ${OUT}/ — ${atsMatches.length} ATS host patterns, app origins: ${appOrigins.join(", ")}`);
 }
