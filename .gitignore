@@ -1,0 +1,16 @@
+node_modules
+.next
+dist
+.env
+.env.local
+.data
+*.tsbuildinfo
+test-results
+
+playwright-report
+.DS_Store
+
+# Seed folders: generated sign-in details and run screenshots never leave the machine.
+# seed/owner (the owner's profile, answers and resume) IS committed, so this repo must stay private.
+apps/web/seed/**/credentials.local.json
+apps/web/seed/**/real-run-*/

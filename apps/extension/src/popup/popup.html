@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kestrel</title>
+<style>
+  :root { --ink:#171a1f; --mute:#5c6470; --paper:#fbf8f3; --line:#e4ddd2; --rust:#c4501b; }
+  body { margin:0; width:300px; font:13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--paper); }
+  header { background:var(--ink); color:#fff; padding:12px 14px; font:700 15px/1 ui-serif, Georgia, serif; display:flex; align-items:center; gap:8px; }
+  header i { width:10px; height:10px; background:var(--rust); border-radius:2px; transform:rotate(45deg); }
+  main { padding:14px; }
+  p { margin:0 0 10px; } .mute { color:var(--mute); font-size:12px; }
+  button { width:100%; margin-top:8px; padding:9px 12px; border-radius:9px; border:1px solid var(--line); background:#fff; font:600 13px/1.2 inherit; cursor:pointer; color:var(--ink); }
+  button.primary { background:var(--rust); border-color:var(--rust); color:#fff; }
+  button.link { border:0; background:transparent; color:var(--mute); font-weight:500; text-decoration:underline; }
+</style>
+</head>
+<body>
+<header><i></i>Kestrel</header>
+<main id="app"><p class="mute">Loading…</p></main>
+<script src="popup.js"></script>
+</body>
+</html>

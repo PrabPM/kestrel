@@ -1,0 +1,12 @@
+[
+  {
+    "company": "Ramp",
+    "question": "Can you share an example of how you’ve integrated an AI tool into your product development workflow (e.g., research, PRDs, data analysis, design brainstorming)?",
+    "answer": "Yes. The clearest example is from Paytm, where I was Senior Product Manager. Merchant operations agents averaged 12 minutes of handling time per query. I shipped an internal LLM operations assistant, built on DeepSeek V3 with MCP-compliant tool APIs and deployed as a Slack bot for 180 agents. Average handling time fell from 12 minutes to 3.5 minutes, and 64% of queries were self-resolved.\n\nA second example is on the analysis side. As Product Manager I built an agentic merchant retention system with LangChain and the Gemini API that scored churn signals and generated personalized discounts. I A/B tested it against a control group, and it prevented about 120K device returns a year, roughly $420K a month in revenue.\n\nBeyond those two launches, AI tooling is part of my regular toolkit: prompt engineering, RAG pipelines on OpenSearch, Figma AI, and hands-on builds with n8n, FastAPI and React."
+  },
+  {
+    "company": "Ramp",
+    "question": "Tell us about a product you launched in an international market. What market, what you owned, etc.",
+    "answer": "My launches at Paytm were all for the Indian market. Two examples:\n\nRuPay card journeys. As Senior Product Manager I launched RuPay card journeys on the web and in the merchant apps. RuPay is India's domestic card network, comparable to Visa. The launch enabled about 0.2M monthly activations.\n\nSubscription payments. As Product Manager I ran Voice of Customer and proof-of-concept studies and then launched subscription payments, which added $2M in revenue.\n\nI led both as the product manager. In the same period I owned the pricing engine for 30M payment gateway merchants, covering 10B transactions and $440M in annual revenue."
+  }
+]

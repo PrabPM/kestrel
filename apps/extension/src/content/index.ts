@@ -1,0 +1,417 @@
+import { applyAnswer, collectAnswers, detectAts, extractJobMeta, runAutofill, type Bridge, type ReportItem } from "../engine";
+import { ID_ATTR, UI_ATTR, click, deepQueryAll, settle, sleep, waitFor } from "../engine/dom";
+import { findAdvanceButton } from "../engine/advance";
+import { workdayStep } from "../engine/workday";
+import { send, type AutopilotJob, type AutopilotResult } from "../messages";
+import { Panel, type PanelState } from "./panel";
+
+/**
+ * Content script: finds an application form in this frame, shows the Kestrel
+ * panel, and runs the engine when the user asks.
+ *
+ * In normal use it only fills; the candidate presses Next and Submit. The one
+ * exception is Autopilot, which the candidate starts explicitly from the web
+ * app: there this script also advances the form and, if their rules allow it,
+ * submits — see `autopilot()` below.
+ */
+
+declare global { interface Window { __kestrelContent?: boolean } }
+
+const STATUS_ATTR = "data-kestrel-status";
+const SUBMIT_TEXT = /^(submit( application| your application)?|send application|apply( now)?|finish|complete application)$/i;
+const CONFIRMATION = /thank you for applying|thanks for applying|application (has been |was )?(submitted|received|sent)|we('ve| have) received your application|successfully (applied|submitted)/i;
+
+function bridge(): Bridge {
+  let seq = 0;
+  const call = (op: string, uid: string, extra: Record<string, string>) =>
+    new Promise<boolean>((resolve) => {
+      const id = `r${Date.now()}_${++seq}`;
+      const onRes = (ev: Event) => {
+        try {
+          const res = JSON.parse((ev as CustomEvent<string>).detail) as { id: string; ok: boolean };
+          if (res.id !== id) return;
+          done(res.ok);
+        } catch { /* not ours */ }
+      };
+      const done = (ok: boolean) => { document.removeEventListener("kestrel:res", onRes); clearTimeout(timer); resolve(ok); };
+      const timer = setTimeout(() => done(false), 400); // no page-world helper in this frame
+      document.addEventListener("kestrel:res", onRes);
+      document.dispatchEvent(new CustomEvent("kestrel:req", { detail: JSON.stringify({ id, op, uid, ...extra }) }));
+    });
+  return {
+    reactSet: (uid, value) => call("set", uid, { value }),
+    reactKey: (uid, key, value) => call("key", uid, { key, value }),
+    reactFiles: (uid) => call("files", uid, {}),
+  };
+}
+
+/**
+ * Is there an application form in this frame? Read-only on purpose: this runs while server-rendered
+ * pages are still hydrating, and touching their DOM then (even adding an attribute) makes React and
+ * Remix apps throw away the page and re-render it.
+ */
+function looksLikeApplication(): boolean {
+  const controls = deepQueryAll<HTMLInputElement>(document, "input:not([type='hidden']):not([type='submit']):not([type='button']):not([type='search']), textarea, select").filter((c) => !c.closest(`[${UI_ATTR}]`));
+  if (controls.length < 3) return false;
+  if (controls.some((c) => c.type === "file")) return true;
+  const hay = controls.map((c) => `${c.name} ${c.id} ${c.type} ${c.getAttribute("autocomplete") || ""} ${c.getAttribute("aria-label") || ""} ${c.placeholder || ""}`).join(" | ").toLowerCase();
+  const labels = Array.from(document.querySelectorAll("label")).slice(0, 120).map((l) => l.textContent || "").join(" | ").toLowerCase();
+  return /first.?name|full.?name|legal name|\bname\b|e-?mail|resume|\bcv\b/.test(`${hay} | ${labels}`);
+}
+
+function main() {
+  if (window.__kestrelContent) return;
+  window.__kestrelContent = true;
+
+  const ats = detectAts(location, document);
+  const state: PanelState = {
+    open: false, phase: "loading", ats, job: extractJobMeta(document, ats), step: workdayStep(document),
+    drafting: false, continuous: sessionStorage.getItem("kestrel:continuous") !== "0", logged: "",
+  };
+  let panel: Panel | null = null;
+  let resume: File | null | undefined; // undefined = not fetched yet
+  const acceptedAi = new Set<string>();
+  const br = bridge();
+
+  const paint = () => panel?.render(state);
+  const set = (patch: Partial<PanelState>) => { Object.assign(state, patch); paint(); };
+
+  function mark(item: ReportItem) {
+    const el = deepQueryAll(document, `[${ID_ATTR}="${item.uid}"]`)[0];
+    if (el) el.setAttribute(STATUS_ATTR, item.status);
+  }
+
+  async function load(): Promise<boolean> {
+    const s = await send({ type: "status" });
+    if (!s.ok || !s.data.connected) { set({ phase: "disconnected", error: s.ok ? undefined : s.error }); return false; }
+    const b = await send({ type: "bootstrap" });
+    if (!b.ok) { set({ phase: b.status === 401 ? "disconnected" : "error", error: b.error }); return false; }
+    state.boot = b.data;
+    return true;
+  }
+
+  async function getResume(): Promise<File | null> {
+    if (resume !== undefined) return resume;
+    if (!state.boot?.resume) return (resume = null);
+    const r = await send({ type: "resume" });
+    if (!r.ok || !r.data) return (resume = null);
+    const bytes = Uint8Array.from(atob(r.data.base64), (c) => c.charCodeAt(0));
+    return (resume = new File([bytes], r.data.filename, { type: r.data.mime }));
+  }
+
+  async function fill() {
+    if (state.phase === "filling") return;
+    set({ phase: "filling", error: undefined, notice: undefined });
+    if (!(await load())) return;
+    try {
+      state.job = extractJobMeta(document, ats);
+      const report = await runAutofill({
+        doc: document, profile: state.boot!.profile, answers: state.boot!.answers, company: state.job.company, jobLocation: state.job.location,
+        resume: await getResume(), bridge: br, onItem: mark,
+      });
+      set({ phase: "done", report, step: report.step });
+      if (ats.id === "workday" || report.step) { sessionStorage.setItem("kestrel:continuous", state.continuous ? "1" : "0"); }
+    } catch (e) {
+      set({ phase: "error", error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  async function draft() {
+    if (!state.report || state.drafting) return;
+    const targets = state.report.items.filter((i) => i.status === "unanswered" && i.key === "custom" && !i.sensitive && i.kind !== "checkbox_group" && i.kind !== "file");
+    if (!targets.length) return;
+    set({ drafting: true, error: undefined });
+    const res = await send({
+      type: "draft",
+      payload: {
+        job: { title: state.job.title, company: state.job.company, description: state.job.description, url: state.job.url },
+        questions: targets.map((i) => ({ id: i.uid, label: i.label, kind: i.options?.length ? "choice" as const : "text" as const, options: i.options, maxLength: i.maxLength ?? undefined })),
+      },
+    });
+    if (!res.ok) { set({ drafting: false, error: res.error }); return; }
+    for (const d of res.data.drafts) {
+      const item = state.report.items.find((i) => i.uid === d.id);
+      if (!item) continue;
+      if (d.grounded && d.answer) Object.assign(item, { status: "suggested", suggestion: d.answer, source: "ai", reason: d.note });
+      else item.reason = d.note || "Your profile does not cover this — answer it yourself";
+    }
+    if (state.boot) state.boot.ai.draftsLeft = res.data.draftsLeft;
+    retally();
+    set({ drafting: false });
+  }
+
+  function retally() {
+    if (!state.report) return;
+    const s = { total: state.report.items.length, filled: 0, kept: 0, needsYou: 0, suggested: 0, unanswered: 0, failed: 0 };
+    for (const i of state.report.items) {
+      if (i.status === "filled") s.filled++; else if (i.status === "kept") s.kept++; else if (i.status === "needs_you") s.needsYou++;
+      else if (i.status === "suggested") s.suggested++; else if (i.status === "unanswered") s.unanswered++; else s.failed++;
+    }
+    state.report.stats = s;
+  }
+
+  async function insert(uid: string, text: string) {
+    const item = state.report?.items.find((i) => i.uid === uid);
+    if (!item) return;
+    const r = await applyAnswer(document, uid, text, br);
+    if (r.ok) {
+      if (item.source === "ai") acceptedAi.add(uid);
+      Object.assign(item, { status: "filled", value: r.shown, reason: undefined });
+    } else Object.assign(item, { reason: r.reason });
+    mark(item);
+    retally();
+    paint();
+    reveal(uid);
+  }
+
+  function dismiss(uid: string) {
+    const item = state.report?.items.find((i) => i.uid === uid);
+    if (!item) return;
+    Object.assign(item, { status: "unanswered", suggestion: undefined, reason: "Dismissed" });
+    retally();
+    paint();
+  }
+
+  function reveal(uid: string) {
+    const el = deepQueryAll(document, `[${ID_ATTR}="${uid}"]`)[0];
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.setAttribute("data-kestrel-flash", "");
+    setTimeout(() => el.removeAttribute("data-kestrel-flash"), 1600);
+  }
+
+  /** Persist what the candidate actually submitted so the next form can reuse it. */
+  async function remember() {
+    if (!state.report) return;
+    const items = collectAnswers(document, state.report).map((a) => {
+      const item = state.report!.items.find((i) => i.label === a.question);
+      return { ...a, source: item && acceptedAi.has(item.uid) ? "ai_accepted" as const : "user" as const };
+    });
+    if (items.length) await send({ type: "saveAnswers", payload: { company: state.job.company, items } });
+  }
+
+  async function log(status: "saved" | "applied") {
+    if (status === "applied") await remember();
+    const r = await send({
+      type: "logApplication",
+      payload: { url: location.href, title: state.job.title || document.title, company: state.job.company, location: state.job.location, ats: ats.id, status, stats: state.report?.stats },
+    });
+    set(r.ok ? { logged: status, notice: status === "applied" ? "Logged to your tracker." : "Saved to your tracker." } : { error: r.error });
+  }
+
+  // ---- Autopilot --------------------------------------------------------------
+
+  let apActive = false;
+  const shown = (el: Element | null | undefined): el is HTMLElement => !!el && !el.closest(`[${UI_ATTR}]`) && (el as HTMLElement).getClientRects().length > 0;
+  const pageText = () => (document.body?.innerText || "").slice(0, 30000);
+  const confirmed = () => !!document.querySelector("[data-automation-id='confirmationPage'], #application_confirmation, .application-confirmation") || CONFIRMATION.test(pageText());
+  const formErrors = () => Array.from(document.querySelectorAll<HTMLElement>("[data-automation-id='errorMessage'], [role='alert'], .error-message, .errors")).filter(shown).map((e) => e.innerText.trim()).filter(Boolean).join(" ").slice(0, 240);
+  /** A challenge the candidate has to solve. Kestrel never attempts these. */
+  const captcha = () => Array.from(document.querySelectorAll<HTMLIFrameElement>("iframe[src*='recaptcha/api2/bframe'], iframe[src*='hcaptcha.com/captcha'], iframe[src*='challenges.cloudflare.com']")).some((f) => {
+    const r = f.getBoundingClientRect();
+    return r.width > 120 && r.height > 120 && getComputedStyle(f).visibility !== "hidden";
+  });
+
+  /** Some sites email a one-time code before accepting a submission. Only the candidate can supply it. */
+  const codeStep = () => /(security|verification) code/i.test(pageText()) && !!document.querySelector("input[id*='security' i], input[name*='security' i], input[id*='verification' i], input[autocomplete='one-time-code']");
+
+  const advanceButton = () => findAdvanceButton(document);
+
+  /**
+   * Runs one queued application start to finish. Stops — leaving the tab open and
+   * filled — the moment anything needs the candidate: a required question we will
+   * not answer, a sign-in wall, a CAPTCHA, a validation error.
+   */
+  async function autopilot(job: AutopilotJob) {
+    apActive = true;
+    const SUBMITTED = "kestrel:ap-submitted";
+    const all: ReportItem[] = [];
+    const finish = async (result: AutopilotResult["state"], reason: string) => {
+      apActive = false;
+      if (state.report) for (const i of state.report.items) if (!all.includes(i)) all.push(i);
+      const stats = { total: all.length, filled: 0, kept: 0, needsYou: 0, suggested: 0, unanswered: 0, failed: 0 };
+      for (const i of all) stats[i.status === "needs_you" ? "needsYou" : i.status]++;
+      set({ notice: result === "submitted" ? "Autopilot submitted this application." : result === "ready" ? "Autopilot filled this application. Review it and press Submit." : `Autopilot stopped: ${reason}`, logged: result === "submitted" ? "applied" : state.logged });
+      await send({
+        type: "autopilot:result",
+        payload: { state: result, reason, url: location.href, receipt: all.length ? { ats: ats.id, stats, items: all.map((i) => ({ label: i.label, status: i.status, value: i.value, source: i.source, reason: i.reason })) } : undefined },
+      });
+    };
+
+    // A fresh document right after our Submit click is the confirmation page.
+    if (sessionStorage.getItem(SUBMITTED) === job.run.id && (confirmed() || /confirm|thank|success|submitted/i.test(location.pathname))) {
+      sessionStorage.removeItem(SUBMITTED);
+      mount();
+      return finish("submitted", "");
+    }
+
+    await waitFor(() => pageReady, 8000, 100);
+    const found = await waitFor(() => looksLikeApplication(), 20_000, 500);
+    if (!found) {
+      if (window.top !== window) { apActive = false; return; } // another frame may hold the form
+      if (document.querySelector("iframe[src*='greenhouse'], iframe[id*='grnhse'], iframe[src*='lever.co'], iframe[src*='ashbyhq'], iframe[src*='icims'], iframe[src*='workable']")) { apActive = false; return; }
+      mount();
+      if (document.querySelector("[data-automation-id='signInContent'], [data-automation-id='SignInWithEmailButton'], input[type='password']")) return finish("needs_you", "Sign in to this employer's site, then press Try again");
+      if (confirmed()) return finish("submitted", "");
+      return finish("failed", "No application form was found on this page");
+    }
+    mount();
+    set({ open: true, notice: `Autopilot is applying to ${job.run.title}.` });
+
+    let repairs = 0;
+    for (let step = 0; step < 12; step++) {
+      await fill();
+      const report = state.report;
+      if (state.phase !== "done" || !report) return finish("failed", state.error || "The form could not be filled");
+
+      if (job.settings.acceptConsent) {
+        // Only plain acknowledgements ("I have read…", "information is accurate"); legal questions stay untouched.
+        for (const i of report.items.filter((x) => x.status === "needs_you" && x.key === "acknowledgement")) {
+          const r = await applyAnswer(document, i.uid, i.kind === "checkbox" ? "checked" : "Yes", br);
+          if (r.ok) Object.assign(i, { status: "filled", value: r.shown, source: "profile", reason: "Acknowledged under your Autopilot rules" });
+        }
+      }
+      if (job.settings.autoDraft) {
+        // Remembered prose was written for another employer ("Why Stripe?"): unattended, it is drafted
+        // afresh for this one rather than pasted. Assisted mode shows it to the candidate instead.
+        for (const i of report.items) {
+          if (i.status === "suggested" && i.source === "memory" && i.key === "custom" && !i.options?.length) Object.assign(i, { status: "unanswered", suggestion: undefined, source: undefined });
+        }
+        await draft();
+        for (const i of report.items.filter((x) => x.status === "suggested" && x.source === "ai" && x.suggestion)) await insert(i.uid, i.suggestion!);
+      }
+      retally();
+      paint();
+
+      const blockers = report.items.filter((i) => i.required && i.status !== "filled" && i.status !== "kept");
+      if (blockers.length) return finish("needs_you", `${blockers.length} required ${blockers.length === 1 ? "question needs" : "questions need"} you: ${blockers.slice(0, 3).map((b) => b.label.slice(0, 70)).join("; ")}`);
+      if (captcha()) return finish("needs_you", "Complete the CAPTCHA, then submit");
+
+      const btn = advanceButton();
+      if (!btn) return finish("ready", "Filled. Review it and submit");
+      if (btn.kind === "submit") {
+        if (job.settings.mode !== "auto") return finish("ready", "Filled and ready. Review it and press Submit");
+        // Let uploads and dependent questions settle, then make sure every answer is still in place.
+        await settle(document, 800, 6000);
+        if (repairs === 0) { await fill(); retally(); }
+        const reopened = state.report?.items.filter((i) => i.required && i.status !== "filled" && i.status !== "kept") ?? [];
+        if (reopened.length) return finish("needs_you", `The form would not keep an answer for: ${reopened.slice(0, 3).map((b) => b.label.slice(0, 70)).join("; ")}`);
+        sessionStorage.setItem(SUBMITTED, job.run.id);
+        click(findAdvanceButton(document)?.el ?? btn.el);
+        const done = await waitFor(() => confirmed() || captcha() || codeStep() || !!formErrors(), 30_000, 300);
+        if (done && confirmed()) { sessionStorage.removeItem(SUBMITTED); return finish("submitted", ""); }
+        if (captcha()) return finish("needs_you", "Complete the CAPTCHA to finish submitting");
+        if (codeStep()) return finish("needs_you", "The site emailed you a security code. Enter it in this tab to finish submitting");
+        // The form itself says something is missing: fill once more and try again, once.
+        if (formErrors() && repairs++ < 1) { sessionStorage.removeItem(SUBMITTED); await sleep(600); continue; }
+        return finish("needs_you", formErrors() ? `The form reported: ${formErrors()}` : "Submit was pressed but no confirmation appeared — check this tab");
+      }
+
+      // Multi-step form: move on and fill the next page.
+      all.push(...report.items);
+      const before = workdayStep(document) ?? pageText().slice(0, 400);
+      click(btn.el);
+      const moved = await waitFor(() => (workdayStep(document) ?? pageText().slice(0, 400)) !== before || confirmed() || !!formErrors(), 15_000, 300);
+      if (!moved || formErrors()) return finish("needs_you", formErrors() ? `The form reported: ${formErrors()}` : "Could not move to the next step");
+      if (confirmed()) return finish("submitted", "");
+      state.report = undefined;
+      state.step = workdayStep(document);
+      await sleep(700); // let the new step render
+    }
+    return finish("needs_you", "This form has more steps than Autopilot will walk through unattended");
+  }
+
+  // ---- lifecycle ------------------------------------------------------------
+
+  function mount() {
+    if (panel) return;
+    const style = document.createElement("style");
+    style.setAttribute(UI_ATTR, "");
+    style.textContent = `
+      [${STATUS_ATTR}="filled"] { outline: 2px solid rgba(47,125,79,.5) !important; outline-offset: 1px; }
+      [${STATUS_ATTR}="needs_you"], [${STATUS_ATTR}="failed"] { outline: 2px solid rgba(168,106,18,.65) !important; outline-offset: 1px; }
+      [${STATUS_ATTR}="suggested"] { outline: 2px dashed rgba(44,95,138,.6) !important; outline-offset: 1px; }
+      [data-kestrel-flash] { box-shadow: 0 0 0 4px rgba(196,80,27,.45) !important; transition: box-shadow .2s; }`;
+    document.documentElement.append(style);
+
+    panel = new Panel({
+      toggle: () => { set({ open: !state.open }); if (state.open && state.phase === "loading") void load().then((ok) => ok && set({ phase: state.report ? "done" : "ready" })); },
+      fill: () => void fill(),
+      connect: () => void send({ type: "openApp", path: "/app/extension" }),
+      draft: () => void draft(),
+      insert: (uid, text) => void insert(uid, text),
+      dismiss,
+      reveal,
+      log: (status) => void log(status),
+      setContinuous: (on) => { sessionStorage.setItem("kestrel:continuous", on ? "1" : "0"); set({ continuous: on }); },
+      openApp: (path) => void send({ type: "openApp", path }),
+    });
+    if (ats.tier === "blocked") state.phase = "blocked";
+    paint();
+  }
+
+  // Forms appear late in SPAs; keep looking, cheaply. Nothing of ours enters the page until it has
+  // finished loading and gone quiet, so we never collide with the site's own hydration.
+  let scanTimer: ReturnType<typeof setTimeout> | undefined;
+  let pageReady = false;
+  const scan = () => {
+    if (pageReady && !panel && (ats.tier === "blocked" ? window.top === window : looksLikeApplication())) mount();
+  };
+  const whenQuiet = () => void settle(document, 500, 4000).then(() => { pageReady = true; scan(); });
+  if (document.readyState === "complete") whenQuiet();
+  else window.addEventListener("load", whenQuiet, { once: true });
+  const observer = new MutationObserver((muts) => {
+    if (muts.every((m) => (m.target as Element).closest?.(`[${UI_ATTR}]`))) return;
+    clearTimeout(scanTimer);
+    scanTimer = setTimeout(() => {
+      panel?.ensureAttached();
+      scan();
+      // Workday: the wizard swaps pages without navigating.
+      const step = workdayStep(document);
+      if (panel && step !== state.step && !apActive) {
+        set({ step, report: undefined, phase: state.boot ? "ready" : state.phase, notice: undefined, error: undefined });
+        if (state.continuous && state.boot && step) setTimeout(() => void fill(), 500);
+      }
+      if (panel && state.logged !== "applied" && sessionStorage.getItem("kestrel:submitting") && CONFIRMATION.test(document.body?.innerText?.slice(0, 20000) || "")) {
+        sessionStorage.removeItem("kestrel:submitting");
+        void log("applied");
+      }
+    }, 700);
+  });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+  scan();
+
+  // The candidate pressing Submit is the moment their answers are final.
+  document.addEventListener("click", (ev) => {
+    const btn = (ev.target as Element | null)?.closest?.("button, input[type='submit'], [role='button']") as HTMLElement | null;
+    if (!btn || btn.closest(`[${UI_ATTR}]`) || !state.report) return;
+    const label = ((btn as HTMLInputElement).value || btn.innerText || btn.getAttribute("aria-label") || "").trim();
+    if (!SUBMIT_TEXT.test(label)) return;
+    sessionStorage.setItem("kestrel:submitting", "1");
+    void remember();
+  }, true);
+
+  // Confirmation pages that load as a fresh document.
+  if (sessionStorage.getItem("kestrel:submitting") && (/confirmation|thanks|thank-you|submitted/i.test(location.pathname) || CONFIRMATION.test(document.body?.innerText?.slice(0, 20000) || ""))) {
+    sessionStorage.removeItem("kestrel:submitting");
+    void send({ type: "logApplication", payload: { url: document.referrer || location.href, title: state.job.title || document.title, company: state.job.company, ats: ats.id, status: "applied" } });
+  }
+
+  // Was this tab opened by Autopilot? If so, take it from here.
+  void send({ type: "autopilot:hello" }).then((r) => { if (r.ok && r.data) void autopilot(r.data); });
+
+  // "Fill this page" from the toolbar popup on a site we do not auto-run on.
+  chrome.runtime.onMessage.addListener((msg: { type?: string }) => {
+    if (msg?.type !== "kestrel:open") return;
+    if (window.top !== window && !looksLikeApplication()) return;
+    mount();
+    set({ open: true });
+    void load().then((ok) => ok && set({ phase: state.report ? "done" : "ready" }));
+  });
+}
+
+try {
+  main();
+} catch (e) {
+  console.error("[kestrel] content script failed to start", e);
+}

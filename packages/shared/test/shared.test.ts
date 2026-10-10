@@ -1,0 +1,181 @@
+import { describe, expect, it } from "vitest";
+import { ProfileSchema, pickLocationOption } from "../src";
+import { MEMORY_AUTO, bestMemoryMatch, classifyByOptions, classifyField, classifySectionField, matchOption, normalizeQuestion, parseYearMonth, questionSimilarity, sectionKind } from "../src";
+
+const key = (label: string, extra: Partial<Parameters<typeof classifyField>[0]> = {}) => classifyField({ label, ...extra }).key;
+
+describe("field taxonomy", () => {
+  it("maps everyday labels to profile keys", () => {
+    expect(key("First Name *")).toBe("first_name");
+    expect(key("Legal Name")).toBe("full_name");
+    expect(key("Email Address")).toBe("email");
+    expect(key("Mobile phone")).toBe("phone");
+    expect(key("Phone Device Type")).toBe("phone_type");
+    expect(key("LinkedIn Profile")).toBe("linkedin");
+    expect(key("X")).toBe("twitter");
+    expect(key("Location (City)")).toBe("city");
+    expect(key("What country are you based in?")).toBe("country");
+    expect(key("How Did You Hear About Us?")).toBe("how_heard");
+    expect(key("Please tell us how you heard about this opportunity.")).toBe("how_heard");
+    expect(key("", { name: "urls[GitHub]" })).toBe("github");
+  });
+
+  it("puts eligibility questions ahead of words they happen to contain", () => {
+    expect(key("Are you legally authorized to work in the United States?")).toBe("work_authorization"); // not "state"
+    expect(key("Will you now or in the future require sponsorship for employment visa status (e.g. H-1B)?")).toBe("sponsorship"); // not "visa status"
+    expect(key("Are you at least 18 years of age?")).toBe("over_18");
+    expect(key("Veteran Status")).toBe("veteran");
+    expect(key("Are you Hispanic/Latino?")).toBe("hispanic");
+  });
+
+  it("never treats legal, identity or consent questions as fillable", () => {
+    for (const q of [
+      "Are you a Singapore citizen?", "Social Security Number", "Date of birth", "Have you ever been convicted of a felony?",
+      "Are you subject to a non-compete or other restrictive covenant?", "I consider myself a member of the LGBTQ+ community",
+      "Do you hold an active security clearance?",
+    ]) expect(key(q, { choice: true }), q).toBe("restricted");
+    // Acknowledgements are their own class: filled only when the profile says Kestrel may.
+    for (const q of ["I have read, understand and accept the content of the Privacy Notice", "Acknowledge/Confirm", "I understand that next steps will be sent via email and I have marked the sender address above as safe."]) {
+      expect(key(q, { choice: true }), q).toBe("acknowledgement");
+    }
+  });
+
+  it("leaves employer essays alone even when they mention a profile word", () => {
+    expect(key("Why do you want to work at a company that builds tools for schools and universities around the world?")).toBe("custom");
+    expect(key("Name Pronunciation | How do you pronounce your name?")).toBe("custom");
+    expect(key("How many years of experience do you have with Kubernetes?")).toBe("custom");
+  });
+
+  it("reads repeating blocks", () => {
+    expect(sectionKind("Work Experience 2")).toBe("experience");
+    expect(sectionKind("Education 1")).toBe("education");
+    expect(classifySectionField("experience", "I currently work here")).toBe("exp_current");
+    expect(classifySectionField("experience", "From")).toBe("exp_start");
+    expect(classifySectionField("education", "School or University")).toBe("edu_school");
+    expect(classifySectionField("education", "Overall Result (GPA)")).toBe("edu_gpa");
+  });
+
+  it("infers a sensitive group from its options only", () => {
+    expect(classifyByOptions(["Yes, I have a disability, or have had one in the past", "No, I do not have a disability and have not had one in the past", "I do not want to answer"])).toBe("disability");
+    expect(classifyByOptions(["Yes", "No"])).toBeNull();
+  });
+});
+
+describe("choosing an option", () => {
+  it("answers yes/no without being fooled by placeholder rows", () => {
+    expect(matchOption("work_authorization", "yes", ["", "Yes", "No"])).toBe(1);
+    expect(matchOption("sponsorship", "no", ["Select...", "Yes", "No"].map((o) => (o === "Select..." ? "" : o)))).toBe(2);
+    expect(matchOption("work_authorization", "yes", ["Yes, I am authorized", "No, I will need sponsorship"])).toBe(0);
+  });
+
+  it("refuses when the form is finer-grained than the saved answer", () => {
+    expect(matchOption("race", "asian", ["East Asian", "South Asian", "White", "Prefer not to say"])).toBe(-1);
+    expect(matchOption("race", "asian", ["Asian (United States of America)", "White (United States of America)"])).toBe(0);
+  });
+
+  it("handles the long veteran and decline wordings", () => {
+    const vets = ["I AM NOT A VETERAN", "I IDENTIFY AS ONE OR MORE OF THE CLASSIFICATIONS OF PROTECTED VETERANS LISTED ABOVE", "I IDENTIFY AS A VETERAN, JUST NOT A PROTECTED VETERAN", "I DO NOT WISH TO SELF-IDENTIFY"];
+    expect(matchOption("veteran", "no", vets)).toBe(0);
+    expect(matchOption("veteran", "decline", vets)).toBe(3);
+    expect(matchOption("disability", "decline", ["Yes", "No", "I do not want to answer"])).toBe(2);
+  });
+
+  it("maps degrees, states and countries", () => {
+    const degrees = ["High School Diploma", "Bachelor's Degree", "Master's Degree", "MBA", "Doctorate (PhD)"];
+    expect(matchOption("edu_degree", "Master of Business Administration", degrees)).toBe(3);
+    expect(matchOption("edu_degree", "M.S. in Computer Science", degrees)).toBe(2);
+    expect(matchOption("state", "CA", ["Arizona", "California", "Colorado"])).toBe(1);
+    expect(matchOption("country", "United States", ["Canada", "United States of America"])).toBe(1);
+  });
+});
+
+describe("answer memory", () => {
+  it("treats the employer's name as a placeholder", () => {
+    const saved = [{ normalized: normalizeQuestion("Why do you want to work at Stripe?", "Stripe"), answer: "…" }];
+    const hit = bestMemoryMatch("Why do you want to work at Palantir?", "Palantir", saved);
+    expect(hit?.score).toBe(1);
+  });
+
+  it("matches rewordings and rejects different questions", () => {
+    const a = normalizeQuestion("Have you previously worked for this company?");
+    expect(questionSimilarity(a, normalizeQuestion("Have you previously worked for Acme?", "Acme"))).toBeGreaterThanOrEqual(MEMORY_AUTO);
+    expect(questionSimilarity(a, normalizeQuestion("What is your expected salary?"))).toBeLessThan(0.3);
+  });
+});
+
+describe("dates", () => {
+  it("parses stored dates", () => {
+    expect(parseYearMonth("2022-03")).toEqual({ year: "2022", month: "03", day: undefined });
+    expect(parseYearMonth("2019")).toMatchObject({ year: "2019", month: "" });
+    expect(parseYearMonth("03/2021")).toEqual({ year: "2021", month: "03" });
+  });
+});
+
+describe("standing answers and exercises", () => {
+  it("answers U.S. citizenship only, from the profile", () => {
+    expect(key("Are you a U.S. citizen?", { choice: true })).toBe("us_citizen");
+    expect(key("Are you a citizen of the United States?", { choice: true })).toBe("us_citizen");
+    expect(key("Are you a Singapore citizen?", { choice: true })).toBe("restricted");
+    expect(matchOption("us_citizen", "yes", ["U.S. Citizen", "Permanent Resident", "H-1B", "Other"])).toBe(0);
+  });
+
+  it("recognises the questions every employer asks", () => {
+    expect(key("Have you previously been employed at Affirm for any length of time?", { choice: true })).toBe("previous_employee");
+    expect(key("Are you able to work from our US office three days per week?", { choice: true })).toBe("onsite");
+    expect(key("Yes, Veeva Systems can contact me about future job opportunities for up to 2 years", { choice: true })).toBe("marketing_consent");
+    expect(key("From where do you intend to work?")).toBe("location");
+    expect(key("Where do you plan on working from (for payroll tax purposes)?", { choice: true })).toBe("location");
+    expect(classifyByOptions(["Yes - I consent to receiving text messages", "No - I do not consent to receiving text messages"])).toBe("marketing_consent");
+  });
+
+  it("leaves embedded skills exercises to the candidate", () => {
+    expect(key("Please follow this link (https://www.db-fiddle.com/f/abc/29) and leverage the data provided to answer the following 3 questions.")).toBe("restricted");
+  });
+});
+
+describe("hands-off answers", () => {
+  it("matches pronouns by the leading pronoun, and declines when asked to", () => {
+    const opts = ["He/Him/His", "She/Her/Hers", "They/Them/Theirs", "Prefer not to say"];
+    expect(matchOption("pronouns", "he/him", opts)).toBe(0);
+    expect(matchOption("pronouns", "she/her", opts)).toBe(1);
+    expect(matchOption("pronouns", "decline", opts)).toBe(3);
+    expect(matchOption("pronouns", "decline", ["He/Him", "She/Her"])).toBe(-1);
+  });
+
+  it("picks the affirmative option for an acknowledgement and never the refusal", () => {
+    expect(matchOption("acknowledgement", "yes", ["Yes, I consent", "No, I do not consent"])).toBe(0);
+    expect(matchOption("acknowledgement", "yes", ["I do not agree", "I agree"])).toBe(1);
+    expect(matchOption("acknowledgement", "yes", ["Maybe", "Later"])).toBe(-1);
+  });
+
+  it("declines self-identification wherever a decline option exists", () => {
+    expect(matchOption("gender", "decline", ["Male", "Female", "Decline to self-identify"])).toBe(2);
+    expect(matchOption("veteran", "decline", ["I am a veteran", "I am not a veteran", "Decline to self-identify"])).toBe(2);
+    expect(matchOption("race", "decline", ["Asian", "White", "I don't wish to answer"])).toBe(2);
+  });
+});
+
+describe("based here, or relocating?", () => {
+  const atlanta = ProfileSchema.parse({ basics: { city: "Atlanta", region: "Georgia" }, extras: { willingToRelocate: "yes" } });
+  const harvey = ["Yes, I’m based in this location and able to work from the office 3 days per week", "No, I’m not based in this location but willing to relocate", "No, I’m only able to work remotely", "Other (optional context)"];
+  const ramp = ["No | Would prefer to work remotely", "Yes | Able to relocate to the NYC area upon offer acceptance and comfortable being in the office at least 3 days/week", "Yes | Currently located in the broader NYC area and comfortable being in the office at least 3 days/week"];
+
+  it("picks the relocation option for someone who lives elsewhere and will move, whatever word it opens with", () => {
+    expect(pickLocationOption("Are you currently based in the listed location?", harvey, atlanta, "New York, New York, USA")).toBe(1);
+    expect(pickLocationOption("Are you comfortable working in-person at the office (New York City)?", ramp, atlanta)).toBe(1);
+  });
+
+  it("picks the based-here option when the job is where they live", () => {
+    expect(pickLocationOption("Are you currently based in the listed location?", harvey, atlanta, "Atlanta, Georgia, USA")).toBe(0);
+  });
+
+  it("does not choose for someone who has not said they would move", () => {
+    const staying = ProfileSchema.parse({ basics: { city: "Atlanta", region: "Georgia" } });
+    expect(pickLocationOption("Are you currently based in the listed location?", harvey, staying, "New York")).toBe(-1);
+  });
+
+  it("keeps one-box name fields whole", () => {
+    expect(classifyField({ label: "Legal First and Last Name" }).key).toBe("full_name");
+    expect(classifyField({ label: "Preferred Last Name" }).key).toBe("last_name");
+  });
+});

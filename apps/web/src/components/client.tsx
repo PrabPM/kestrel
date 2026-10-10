@@ -1,0 +1,109 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { useFormStatus } from "react-dom";
+import { mintExtensionToken } from "@/app/actions";
+
+export function NavLink({ href, children }: { href: string; children: React.ReactNode }) {
+  const path = usePathname();
+  const active = path === href || path.startsWith(href + "/");
+  return <Link href={href} className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${active ? "bg-ink text-white" : "text-mute hover:bg-sand hover:text-ink"}`}>{children}</Link>;
+}
+
+/** Submit button that shows progress for slow server actions (refreshing every employer board takes a while). */
+export function Pending({ children, busy, className = "btn" }: { children: React.ReactNode; busy: string; className?: string }) {
+  const { pending } = useFormStatus();
+  return <button className={className} disabled={pending}>{pending ? busy : children}</button>;
+}
+
+/** A <select> that submits its form on change. */
+export function AutoSelect({ name, value, options }: { name: string; value: string; options: Array<[string, string]> }) {
+  return (
+    <select name={name} defaultValue={value} className="input !w-auto !py-1 text-xs" onChange={(e) => e.currentTarget.form?.requestSubmit()}>
+      {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+    </select>
+  );
+}
+
+// ---- talking to the extension ---------------------------------------------------
+// The extension's bridge script (content script on this origin) relays window messages.
+
+type ExtMessage = { source?: string; type?: string; version?: string; connected?: boolean; email?: string; ok?: boolean; error?: string; running?: boolean; note?: string };
+
+function useExtension() {
+  const [ext, setExt] = useState<{ installed: boolean; connected: boolean; email?: string; running: boolean; note?: string }>({ installed: false, connected: false, running: false });
+  const listeners = useRef(new Set<(m: ExtMessage) => void>());
+  useEffect(() => {
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.source !== window || ev.origin !== location.origin) return;
+      const m = ev.data as ExtMessage;
+      if (m?.source !== "kestrel-ext") return;
+      if (m.type === "ready" || m.type === "status") setExt((e) => ({ ...e, installed: true, connected: m.connected ?? e.connected, email: m.email ?? e.email }));
+      if (m.type === "connected" && m.ok) setExt((e) => ({ ...e, installed: true, connected: true, email: m.email }));
+      if (m.type === "autopilot") setExt((e) => ({ ...e, installed: true, running: !!m.running, note: m.note }));
+      listeners.current.forEach((l) => l(m));
+    };
+    window.addEventListener("message", onMessage);
+    const ping = () => window.postMessage({ source: "kestrel-app", type: "ping" }, location.origin);
+    ping();
+    const t = setTimeout(ping, 800); // the bridge may load after us
+    return () => { window.removeEventListener("message", onMessage); clearTimeout(t); };
+  }, []);
+  const send = (msg: Record<string, unknown>) => window.postMessage({ source: "kestrel-app", ...msg }, location.origin);
+  const once = (type: string, ms = 8000) => new Promise<ExtMessage | null>((resolve) => {
+    const l = (m: ExtMessage) => { if (m.type === type) { listeners.current.delete(l); clearTimeout(t); resolve(m); } };
+    const t = setTimeout(() => { listeners.current.delete(l); resolve(null); }, ms);
+    listeners.current.add(l);
+  });
+  return { ext, send, once };
+}
+
+export function ConnectExtension() {
+  const { ext, send, once } = useExtension();
+  const [state, setState] = useState<{ busy?: boolean; error?: string }>({});
+
+  async function connect() {
+    setState({ busy: true });
+    const token = await mintExtensionToken();
+    send({ type: "connect", token });
+    const res = await once("connected");
+    setState(res?.ok ? {} : { error: res?.error || "The extension did not answer. Reload this page after installing it." });
+  }
+
+  if (!ext.installed) return <p className="chip chip-amber">Extension not detected on this page</p>;
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      {ext.connected ? <span className="chip chip-moss" data-testid="ext-connected">Connected{ext.email ? ` as ${ext.email}` : ""}</span> : <span className="chip chip-amber">Installed, not connected</span>}
+      <button className={`btn ${ext.connected ? "" : "btn-primary"}`} disabled={state.busy} onClick={connect} data-testid="ext-connect">{state.busy ? "Connecting…" : ext.connected ? "Reconnect" : "Connect this browser"}</button>
+      {ext.connected ? <button className="btn btn-ghost" onClick={() => send({ type: "disconnect" })}>Disconnect</button> : null}
+      {state.error ? <p role="alert" className="w-full text-sm text-rust-dark">{state.error}</p> : null}
+    </div>
+  );
+}
+
+export function AutopilotControl({ queued }: { queued: number }) {
+  const { ext, send } = useExtension();
+  const router = useRouter();
+  const [, start] = useTransition();
+  useEffect(() => {
+    // While a run is in flight the queue changes under us; keep the server-rendered list fresh.
+    if (!ext.running) return;
+    const t = setInterval(() => start(() => router.refresh()), 3000);
+    return () => clearInterval(t);
+  }, [ext.running, router]);
+  useEffect(() => { if (!ext.running) start(() => router.refresh()); }, [ext.running, router]);
+
+  if (!ext.installed || !ext.connected) {
+    return <div className="flex items-center gap-3"><span className="chip chip-amber">{ext.installed ? "Extension not connected" : "Extension not detected"}</span><Link href="/app/extension" className="btn btn-sm">Set up the extension</Link></div>;
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      {ext.running
+        ? <button className="btn" onClick={() => send({ type: "autopilot", action: "stop" })} data-testid="autopilot-stop">Stop Autopilot</button>
+        : <button className="btn btn-primary" disabled={!queued} onClick={() => send({ type: "autopilot", action: "start" })} data-testid="autopilot-start">Start Autopilot{queued ? ` · ${queued} queued` : ""}</button>}
+      <span className="text-sm text-mute" data-testid="autopilot-note">{ext.running ? ext.note || "Working through your queue…" : ext.note || (queued ? "Runs in this browser. Keep the window open." : "Queue some roles first.")}</span>
+    </div>
+  );
+}

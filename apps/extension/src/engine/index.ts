@@ -1,0 +1,383 @@
+import {
+  KEY_LABELS, MEMORY_AUTO, SENSITIVE_KEYS, bestMemoryMatch, classifyByOptions, classifyField, classifySectionField, displayValue,
+  parseYearMonth, pickLocationOption, resolveSectionValue, resolveValue,
+  type FieldKey, type FillStats, type Profile, type SavedAnswer,
+} from "@kestrel/shared";
+import { detectAts, type AtsInfo } from "./ats";
+import { discoverFields, type Field, type FieldKind } from "./discover";
+import { readValue, writeCheckbox, writeCheckboxGroup, writeChoice, writeDateParts, writeFile, writeText, type Bridge, type WriteResult } from "./drivers";
+import { settle } from "./dom";
+import { prepareWorkday, workdayStep } from "./workday";
+
+export type { Bridge } from "./drivers";
+export type { Field, FieldKind } from "./discover";
+export { detectAts, ATS, type AtsInfo, type AtsId } from "./ats";
+export { extractJobMeta, type JobMeta } from "./jobmeta";
+export { readValue } from "./drivers";
+
+/**
+ * filled      written and read back
+ * kept        already had a value; left alone
+ * needs_you   a question only you may answer (eligibility, legal, consent) — never guessed
+ * suggested   we have a likely answer from memory or AI; one click to insert
+ * unanswered  nothing to offer yet
+ * failed      we tried and the page did not keep the value
+ */
+export type Status = "filled" | "kept" | "needs_you" | "suggested" | "unanswered" | "failed";
+
+export interface ReportItem {
+  uid: string;
+  label: string;
+  key: FieldKey;
+  kind: FieldKind;
+  required: boolean;
+  sensitive: boolean;
+  status: Status;
+  value?: string;
+  suggestion?: string;
+  source?: "profile" | "memory" | "ai";
+  reason?: string;
+  options?: string[];
+  maxLength?: number | null;
+  section?: string;
+}
+
+export interface FillReport {
+  ats: AtsInfo;
+  step: string | null;
+  items: ReportItem[];
+  stats: FillStats;
+}
+
+export interface EngineInput {
+  doc: Document;
+  root?: ParentNode;
+  profile: Profile;
+  answers: SavedAnswer[];
+  company?: string;
+  /** Where the job is, as shown on the page; settles "are you based here or will you relocate?". */
+  jobLocation?: string;
+  resume?: File | null;
+  bridge?: Bridge;
+  /** false = report what would happen without touching the page. */
+  write?: boolean;
+  onItem?: (item: ReportItem) => void;
+}
+
+const CHOICE_KINDS: ReadonlySet<FieldKind> = new Set(["select", "radio", "combobox", "listbox_button", "multiselect", "button_group"]);
+const DATE_KEYS: ReadonlySet<FieldKey> = new Set(["exp_start", "exp_end", "edu_start", "edu_end", "graduation_date", "today"]);
+
+function classify(f: Field, soleFile: boolean): { key: FieldKey; why?: string; index: number } {
+  if (f.kind === "file") {
+    // Upload controls are often labelled just "Attach" or "Upload a file": read everything around them.
+    const hay = `${f.label} ${f.name} ${f.id} ${f.el.getAttribute("data-qa") || ""} ${f.context}`.toLowerCase();
+    if (/cover/.test(hay)) return { key: "cover_letter", index: 0 };
+    if (/r[ée]sum[ée]|\bcv\b|curriculum/.test(hay)) return { key: "resume", index: 0 };
+    if (/transcript|portfolio|certificate|writing sample|reference|photo|picture|avatar/.test(hay)) return { key: "custom", index: 0 };
+    // A form's only upload is its resume upload.
+    return { key: soleFile && (f.label || f.context) ? "resume" : "custom", index: 0 };
+  }
+  if (f.section) {
+    const sk = classifySectionField(f.section.kind, f.label);
+    if (sk) return { key: sk, index: f.section.index };
+  }
+  const c = classifyField({ label: f.label, name: f.name, id: f.id, autocomplete: f.autocomplete, type: f.inputType, choice: CHOICE_KINDS.has(f.kind) || f.kind === "checkbox" || f.kind === "checkbox_group" });
+  if (c.key === "custom" || c.key === "restricted" || c.key === "work_authorization" || c.key === "phone") {
+    // A group can sit under a neighbouring field's label (a text-message consent under "Phone"): the options say what it is.
+    const byOpts = classifyByOptions(f.options);
+    if (byOpts && (c.key === "custom" || byOpts === "us_citizen" || (byOpts === "marketing_consent" && c.key === "phone"))) return { key: byOpts, index: 0 };
+  }
+  return { key: c.key, why: c.why, index: 0 };
+}
+
+/** Format a stored YYYY-MM for a free-text date input, following the placeholder when there is one. */
+function dateText(f: Field, key: FieldKey, stored: string): string {
+  const ym = parseYearMonth(stored);
+  if (!ym) return stored;
+  if (key === "today") return f.inputType === "date" ? stored : `${ym.month}/${ym.day}/${ym.year}`;
+  const hint = `${f.el.getAttribute("placeholder") || ""} ${f.label}`.toLowerCase();
+  if (f.inputType === "month") return ym.month ? `${ym.year}-${ym.month}` : "";
+  if (f.inputType === "date") return ym.month ? `${ym.year}-${ym.month}-01` : "";
+  if (/yyyy-mm/.test(hint)) return ym.month ? `${ym.year}-${ym.month}` : ym.year;
+  if (/\byear\b|yyyy$/.test(hint) && !/month|mm/.test(hint)) return ym.year;
+  if ((key === "edu_start" || key === "edu_end" || key === "graduation_date") && !ym.month) return ym.year;
+  return ym.month ? `${ym.month}/${ym.year}` : ym.year;
+}
+
+function tally(items: ReportItem[]): FillStats {
+  const s: FillStats = { total: items.length, filled: 0, kept: 0, needsYou: 0, suggested: 0, unanswered: 0, failed: 0 };
+  for (const i of items) {
+    if (i.status === "filled") s.filled++;
+    else if (i.status === "kept") s.kept++;
+    else if (i.status === "needs_you") s.needsYou++;
+    else if (i.status === "suggested") s.suggested++;
+    else if (i.status === "unanswered") s.unanswered++;
+    else s.failed++;
+  }
+  return s;
+}
+
+async function fillOne(f: Field, input: EngineInput, soleFile: boolean): Promise<ReportItem | null> {
+  const { profile, answers, company, bridge } = input;
+  const write = input.write !== false;
+  const { key, why, index } = classify(f, soleFile);
+  const sensitive = SENSITIVE_KEYS.has(key);
+  const item: ReportItem = {
+    uid: f.uid, label: (f.kind === "file" && key !== "custom" ? KEY_LABELS[key] : f.label) || KEY_LABELS[key], key, kind: f.kind, required: f.required, sensitive,
+    status: "unanswered", options: f.options.length ? f.options : undefined, maxLength: f.maxLength,
+    section: f.section?.heading,
+  };
+  const done = (status: Status, extra: Partial<ReportItem> = {}): ReportItem => Object.assign(item, { status }, extra);
+  const from = (r: WriteResult, source: ReportItem["source"]): ReportItem =>
+    r.ok ? done("filled", { value: r.shown, source }) : done("failed", { reason: r.reason });
+
+  // ---- files --------------------------------------------------------------
+  if (f.kind === "file") {
+    if (key === "resume") {
+      const cur = readValue(f);
+      if (cur) return done("kept", { value: cur });
+      if (!input.resume) return done("unanswered", { reason: "No resume on file — upload one in Kestrel" });
+      if (!write) return done("suggested", { suggestion: input.resume.name, source: "profile" });
+      return from(await writeFile(f, input.resume, bridge), "profile");
+    }
+    // Cover letters, transcripts, portfolios: only surface the ones the employer requires.
+    return f.required && f.label ? done("unanswered", { reason: "Attach this file yourself" }) : null;
+  }
+
+  if (!f.label && key === "custom") return null; // unlabeled noise (search boxes, honeypots)
+
+  // ---- questions that are never ours to answer ----------------------------
+  if (key === "restricted") {
+    const cur = readValue(f);
+    return cur ? done("kept", { value: cur }) : done("needs_you", { reason: `${why ?? "Sensitive"} — Kestrel never fills this` });
+  }
+
+  const current = readValue(f);
+  if (current && f.kind !== "checkbox") return done("kept", { value: current });
+
+  // ---- single checkbox ----------------------------------------------------
+  if (f.kind === "checkbox") {
+    if (key === "exp_current") {
+      const r = resolveSectionValue(key, index, profile);
+      if (r.kind !== "value") return done("unanswered", { reason: "No matching role in your profile" });
+      const want = r.value === "yes";
+      if ((f.el as HTMLInputElement).checked === want) return done("kept", { value: want ? "checked" : "not checked" });
+      if (!write) return done("suggested", { suggestion: want ? "checked" : "not checked", source: "profile" });
+      return from(await writeCheckbox(f, want), "profile");
+    }
+    if (key === "acknowledgement") {
+      if (current) return done("kept", { value: "checked" });
+      if (resolveValue(key, profile).kind !== "value") return done("needs_you", { reason: "An acknowledgement — tick it yourself, or let Kestrel do it under Profile → Standing answers" });
+      if (!write) return done("suggested", { suggestion: "checked", source: "profile" });
+      return from(await writeCheckbox(f, true), "profile");
+    }
+    if (key === "marketing_consent" || key === "onsite" || key === "previous_employee" || key === "employee_relations") {
+      const r = resolveValue(key, profile);
+      if (r.kind !== "value") return f.required ? done("needs_you", { reason: "Tick this yourself if it applies" }) : null;
+      const want = r.value === "yes";
+      if ((f.el as HTMLInputElement).checked === want) return done("kept", { value: want ? "checked" : "left unchecked, as you set" });
+      if (!write) return done("suggested", { suggestion: want ? "checked" : "not checked", source: "profile" });
+      return from(await writeCheckbox(f, want), "profile");
+    }
+    if (current) return done("kept", { value: "checked" });
+    // An unknown tick box is a commitment; we only repeat one you made before.
+    const hit = bestMemoryMatch(f.label, company, answers);
+    if (hit && hit.score >= MEMORY_AUTO && /^(yes|checked|true)$/i.test(hit.item.answer)) {
+      if (!write) return done("suggested", { suggestion: "checked", source: "memory" });
+      return from(await writeCheckbox(f, true), "memory");
+    }
+    return f.required ? done("needs_you", { reason: "Tick this yourself if it applies" }) : null;
+  }
+
+  // ---- profile-backed keys ------------------------------------------------
+  const resolved = key.startsWith("exp_") || key.startsWith("edu_") ? resolveSectionValue(key, index, profile) : resolveValue(key, profile);
+
+  if (resolved.kind === "value") {
+    if (!write) return done("suggested", { suggestion: displayValue(key, resolved.value), source: "profile" });
+
+    if (f.kind === "date_parts") {
+      const ym = parseYearMonth(resolved.value);
+      if (!ym) return done("unanswered", { reason: "Date not in your profile" });
+      return from(await writeDateParts(f, ym, bridge), "profile");
+    }
+    if (CHOICE_KINDS.has(f.kind) || f.kind === "checkbox_group") {
+      // Several flavours of "yes" (already there / will relocate): the profile says which is true.
+      const which = (key === "onsite" || key === "relocate") && resolved.value === "yes" ? pickLocationOption(f.label, f.options, profile, input.jobLocation) : -1;
+      const r = which >= 0 ? await writeChoice(f, "custom", f.options[which], bridge) : await writeChoice(f, key, resolved.value, bridge);
+      if (r.ok) return done("filled", { value: r.shown, source: "profile" });
+      if (!r.noMatch) return done("failed", { reason: r.reason });
+      // Our saved answer does not map onto these options. For eligibility / EEO that is a hard stop…
+      if (sensitive) return done("needs_you", { reason: "Your saved answer does not match these options — choose it yourself" });
+      // …for everything else the label was probably a differently-shaped question; treat it as one.
+      return custom(f, item, input);
+    }
+    if (key === "acknowledgement") {
+      // A text box under an acknowledgement is a typed-name signature; anything longer is not ours to write.
+      if (f.kind !== "text") return done("needs_you", { reason: "Acknowledgement — read and complete this one yourself" });
+      const name = resolveValue("full_name", profile);
+      return name.kind === "value" ? from(await writeText(f, name.value, bridge), "profile") : done("needs_you", { reason: "Add your name to your profile" });
+    }
+    const value = DATE_KEYS.has(key) ? dateText(f, key, resolved.value) : displayValue(key, resolved.value);
+    return from(await writeText(f, value, bridge, { typeahead: key === "location" || key === "city" }), "profile");
+  }
+
+  if (resolved.kind === "empty") {
+    if (key === "acknowledgement") return done("needs_you", { reason: "An acknowledgement — complete it yourself, or let Kestrel do it under Profile → Standing answers" });
+    if (sensitive) return done("needs_you", { reason: "Set your answer once in your profile and Kestrel will reuse it. It is never guessed." });
+    if (key === "exp_end" && profile.experience[index]?.current) return null; // current role has no end date
+    // Fall through to memory: the user may have answered this on an earlier form.
+  }
+
+  return custom(f, item, input);
+}
+
+/** Employer-specific question: answer memory first, otherwise leave it for the AI draft / the user. */
+async function custom(f: Field, item: ReportItem, input: EngineInput): Promise<ReportItem> {
+  const write = input.write !== false;
+  const hit = bestMemoryMatch(f.label, input.company, input.answers);
+  if (!hit) {
+    item.status = "unanswered";
+    if (item.key !== "custom") item.reason = "Not in your profile yet";
+    return item;
+  }
+  const answer = hit.item.answer;
+  const isChoice = CHOICE_KINDS.has(f.kind) || f.kind === "checkbox_group";
+  // Prose written for a question that names the employer ("Why Stripe?") almost always names it in the
+  // answer too, so it is only ever offered for review. Other long prose needs a near-identical question.
+  // …unless it was written for this very employer, in which case it is exactly what the candidate prepared.
+  const companySpecific = hit.item.normalized.includes("{company}") && !hit.forThisCompany;
+  const auto = hit.score >= MEMORY_AUTO && (isChoice || hit.forThisCompany || (!companySpecific && (answer.length <= 160 || hit.score >= 0.97)));
+  if (!auto || !write) return Object.assign(item, { status: "suggested" as Status, suggestion: answer, source: "memory" as const });
+
+  const r = f.kind === "checkbox_group" ? await writeCheckboxGroup(f, answer)
+    : isChoice ? await writeChoice(f, "custom", answer, input.bridge)
+    : await writeText(f, answer, input.bridge);
+  if (r.ok) return Object.assign(item, { status: "filled" as Status, value: r.shown, source: "memory" as const });
+  return Object.assign(item, { status: "suggested" as Status, suggestion: answer, source: "memory" as const, reason: r.reason });
+}
+
+/** Discover, classify and (unless `write: false`) fill every field on the current page / step. */
+export async function runAutofill(input: EngineInput): Promise<FillReport> {
+  const { doc } = input;
+  const root = input.root ?? doc;
+  const loc = doc.defaultView?.location ?? { hostname: "", pathname: "" };
+  const ats = detectAts(loc, doc);
+  const win = doc.defaultView;
+  const scroll = win ? { x: win.scrollX, y: win.scrollY } : null;
+
+  if (ats.id === "workday" && input.write !== false) await prepareWorkday(doc, input.profile);
+
+  // Frameworks replace DOM nodes when they re-render, so a field found earlier may be gone by the
+  // time we reach it. Fields are tracked by a stable signature and re-discovered when that happens.
+  const scanFields = () => {
+    const seen = new Map<string, number>();
+    return discoverFields(root).map((f) => {
+      const base = `${f.kind}|${f.name}|${f.label}|${f.section?.index ?? ""}`;
+      const n = seen.get(base) ?? 0;
+      seen.set(base, n + 1);
+      return { f, sig: `${base}#${n}` };
+    });
+  };
+  let queue = scanFields();
+  const soleFile = queue.filter((q) => q.f.kind === "file").length === 1;
+  // Uploads go first: several ATSs parse the resume and re-render the form with their own prefill.
+  // We let that finish, then fill around it (prefilled values are kept, not fought over).
+  queue.sort((a, b) => Number(b.f.kind === "file") - Number(a.f.kind === "file"));
+  let uploaded = false;
+  const done = new Set<string>();
+  const items: ReportItem[] = [];
+  const bySig = new Map<string, ReportItem>();
+  let rescans = 0;
+  // One at a time: only one dropdown can be open at once.
+  for (let i = 0; i < queue.length; i++) {
+    const { f, sig } = queue[i];
+    if (done.has(sig)) continue;
+    if (!f.el.isConnected) {
+      if (rescans++ >= 8) break;
+      queue = scanFields();
+      i = -1;
+      continue;
+    }
+    done.add(sig);
+    let item: ReportItem | null;
+    try {
+      item = await fillOne(f, input, soleFile);
+    } catch (e) {
+      item = { uid: f.uid, label: f.label, key: "custom", kind: f.kind, required: f.required, sensitive: false, status: "failed", reason: e instanceof Error ? e.message : String(e) };
+    }
+    if (item) { items.push(item); bySig.set(sig, item); input.onItem?.(item); }
+    if (f.kind === "file" && item?.status === "filled") uploaded = true;
+    const nextIsFile = queue[i + 1]?.f.kind === "file";
+    if (uploaded && !nextIsFile) {
+      uploaded = false;
+      await settle(doc, 600, 6000);
+    }
+  }
+  // Answers can reveal follow-up questions ("where will you work from?" → "can you come to that office?").
+  // Look again until the form stops growing.
+  for (let pass = 0; pass < 4; pass++) {
+    if (input.write !== false) await settle(doc, 350, 1500);
+    const fresh = scanFields().filter((q) => !done.has(q.sig));
+    if (!fresh.length) break;
+    for (const { f, sig } of fresh) {
+      done.add(sig);
+      if (!f.el.isConnected) continue;
+      let item: ReportItem | null;
+      try {
+        item = await fillOne(f, input, soleFile);
+      } catch (e) {
+        item = { uid: f.uid, label: f.label, key: "custom", kind: f.kind, required: f.required, sensitive: false, status: "failed", reason: e instanceof Error ? e.message : String(e) };
+      }
+      if (item) { items.push(item); bySig.set(sig, item); input.onItem?.(item); }
+    }
+  }
+
+  // Last look. A form can quietly clear an earlier answer when a later one lands (a question that
+  // depends on the location, say). Anything we reported as filled must still be there; if it is not,
+  // enter it once more, and if it still does not hold, say so instead of leaving a false "filled".
+  if (input.write !== false && bySig.size) {
+    await settle(doc, 400, 2500);
+    const live = new Map(scanFields().map((q) => [q.sig, q.f]));
+    for (const [sig, item] of bySig) {
+      if (item.status !== "filled" || item.kind === "file") continue;
+      const f = live.get(sig);
+      if (!f || !f.el.isConnected || readValue(f)) continue;
+      let again: ReportItem | null = null;
+      try { again = await fillOne(f, input, soleFile); } catch { /* reported below */ }
+      if (again && again.status === "filled") Object.assign(item, again);
+      else Object.assign(item, { status: "failed", value: undefined, reason: "The form cleared this answer after it was entered — set it yourself" });
+      input.onItem?.(item);
+    }
+  }
+  // Report in page order regardless of the order we filled in.
+  const order = new Map(scanFields().map((q, n) => [q.f.uid, n]));
+  items.sort((a, b) => (order.get(a.uid) ?? 1e6) - (order.get(b.uid) ?? 1e6));
+
+  if (scroll && win && (win.scrollX !== scroll.x || win.scrollY !== scroll.y)) win.scrollTo(scroll.x, scroll.y);
+  return { ats, step: ats.id === "workday" ? workdayStep(doc) : null, items, stats: tally(items) };
+}
+
+/** Insert one answer (an accepted suggestion or AI draft) into a previously reported field. */
+export async function applyAnswer(doc: Document, uidValue: string, answer: string, bridge?: Bridge): Promise<WriteResult> {
+  const f = discoverFields(doc).find((x) => x.uid === uidValue);
+  if (!f) return { ok: false, reason: "This field is no longer on the page" };
+  if (f.kind === "checkbox_group") return writeCheckboxGroup(f, answer);
+  if (CHOICE_KINDS.has(f.kind)) return writeChoice(f, "custom", answer, bridge);
+  if (f.kind === "checkbox") return writeCheckbox(f, /^(yes|checked|true)$/i.test(answer));
+  return writeText(f, answer, bridge);
+}
+
+/** Current answers to employer questions, harvested at submit time so the next application can reuse them. */
+export function collectAnswers(doc: Document, report: FillReport): Array<{ question: string; answer: string; kind: "text" | "choice" }> {
+  const byUid = new Map(discoverFields(doc).map((f) => [f.uid, f]));
+  const out: Array<{ question: string; answer: string; kind: "text" | "choice" }> = [];
+  for (const item of report.items) {
+    if (item.sensitive || item.key !== "custom" || !item.label) continue;
+    const f = byUid.get(item.uid);
+    if (!f || f.kind === "file" || f.kind === "checkbox") continue;
+    const answer = readValue(f);
+    if (!answer || answer.length > 4000) continue;
+    out.push({ question: item.label, answer, kind: CHOICE_KINDS.has(f.kind) || f.kind === "checkbox_group" ? "choice" : "text" });
+  }
+  return out;
+}

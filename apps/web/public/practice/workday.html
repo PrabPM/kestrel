@@ -1,0 +1,411 @@
+<!doctype html>
+<!--
+  Practice application — a behavioural stand-in for a Workday "Apply Manually" flow.
+
+  It is NOT Workday code. It reproduces the contract an autofill tool has to satisfy,
+  using the publicly documented data-automation-id hooks:
+    · controlled inputs that revert on blur unless the framework heard an input event
+    · button-triggered listboxes rendered in a body-level popup
+    · "prompt" search fields (type, Enter, pick) with a selected-item list
+    · keystroke-driven month / day / year spinbuttons
+    · repeatable Work Experience / Education blocks behind an "Add" button
+    · a multi-step wizard that validates from framework state, not from the DOM
+
+  Uses: the extension's end-to-end tests, and a safe place for new users to try autofill.
+  Append ?strict=1 to make text inputs ignore synthetic events (exercises the page-world bridge).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Senior Product Manager, AI Platform - Acme Careers</title>
+<style>
+  :root { color-scheme: light; --ink:#1f2933; --line:#cfd6dd; --blue:#0b64c0; --bg:#f4f6f8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:14px 24px; }
+  header small { color:#5b6770; display:block; }
+  h2 { margin:2px 0 0; font-size:20px; }
+  main { max-width:760px; margin:0 auto; padding:16px 24px 120px; }
+  .banner { background:#fff8e1; border:1px solid #f0d58a; border-radius:6px; padding:10px 12px; font-size:13px; margin:14px 0; }
+  [data-automation-id="progressBar"] { display:flex; gap:6px; flex-wrap:wrap; margin:14px 0 20px; padding:0; }
+  [data-automation-id="progressBar"] > div { flex:1; min-width:96px; font-size:12px; padding:8px; border-top:3px solid var(--line); color:#5b6770; }
+  [data-automation-id="progressBarActiveStep"] { border-top-color:var(--blue) !important; color:var(--ink) !important; font-weight:600; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+  section, .card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:18px; margin:0 0 16px; }
+  h3 { margin:0 0 12px; font-size:17px; } h4 { margin:14px 0 8px; font-size:15px; }
+  [data-automation-id^="formField-"] { margin:0 0 14px; }
+  label, legend { display:block; font-weight:600; font-size:13px; margin:0 0 4px; padding:0; }
+  fieldset { border:0; padding:0; margin:0; }
+  input[type=text], textarea { width:100%; padding:8px 10px; border:1px solid #8a96a3; border-radius:4px; font:inherit; background:#fff; }
+  textarea { min-height:92px; }
+  button[aria-haspopup=listbox] { width:100%; text-align:left; padding:8px 10px; border:1px solid #8a96a3; border-radius:4px; background:#fff; font:inherit; cursor:pointer; }
+  button[aria-haspopup=listbox]::after { content:"▾"; float:right; color:#5b6770; }
+  .opt { display:flex; gap:8px; align-items:flex-start; margin:4px 0; } .opt label { font-weight:400; margin:0; }
+  [data-automation-id="dateInputWrapper"] { display:flex; gap:6px; } [data-automation-id="dateInputWrapper"] input { width:74px; }
+  [data-automation-id="multiSelectContainer"] { border:1px solid #8a96a3; border-radius:4px; padding:4px; background:#fff; }
+  [data-automation-id="multiSelectContainer"] input { border:0; outline:0; padding:5px 6px; }
+  [data-automation-id="selectedItemList"] { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:4px; }
+  [data-automation-id="selectedItem"] { display:inline-flex; gap:6px; align-items:center; background:#e6f0fa; border-radius:12px; padding:2px 10px; font-size:13px; }
+  [data-automation-id="selectedItem"] p { margin:0; } [data-automation-id="DELETE_charm"] { cursor:pointer; color:#5b6770; }
+  [data-automation-widget="wd-popup"] { position:fixed; z-index:50; background:#fff; border:1px solid #8a96a3; border-radius:4px; box-shadow:0 6px 24px rgba(0,0,0,.18); max-height:260px; overflow:auto; min-width:260px; }
+  [data-automation-widget="wd-popup"] ul { list-style:none; margin:0; padding:4px 0; }
+  [role=option] { padding:7px 12px; cursor:pointer; } [role=option]:hover { background:#e6f0fa; }
+  [data-automation-id="file-upload-drop-zone"] { border:2px dashed #8a96a3; border-radius:6px; padding:18px; text-align:center; background:#fafbfc; }
+  [data-automation-id="errorMessage"] { color:#b42318; font-size:13px; margin:0 0 12px; }
+  .foot { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--line); padding:12px 24px; display:flex; justify-content:flex-end; gap:10px; }
+  .foot button, .add { font:inherit; padding:8px 18px; border-radius:18px; border:1px solid var(--blue); background:#fff; color:var(--blue); cursor:pointer; }
+  .foot button[data-automation-id="pageFooterNextButton"] { background:var(--blue); color:#fff; }
+  pre { white-space:pre-wrap; font-size:12px; background:#0f1720; color:#d7e0ea; padding:14px; border-radius:6px; }
+</style>
+</head>
+<body>
+<div data-automation-id="applyFlowPage">
+  <header>
+    <small>Careers at Acme · practice application (nothing is sent anywhere)</small>
+    <h2 data-automation-id="jobTitleHeading">Senior Product Manager, AI Platform</h2>
+  </header>
+  <main>
+    <div data-automation-id="progressBar" id="progress"></div>
+    <div id="errors"></div>
+    <div id="page"></div>
+  </main>
+  <div class="foot">
+    <button type="button" data-automation-id="pageFooterBackButton">Back</button>
+    <button type="button" data-automation-id="pageFooterNextButton">Save and Continue</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const STRICT = new URLSearchParams(location.search).has("strict");
+  const STEPS = ["My Information", "My Experience", "Application Questions", "Voluntary Disclosures", "Self Identify", "Review"];
+  const STATES = ["Alabama","Alaska","Arizona","Arkansas","California","Colorado","Connecticut","Delaware","District of Columbia","Florida","Georgia","Hawaii","Idaho","Illinois","Indiana","Iowa","Kansas","Kentucky","Louisiana","Maine","Maryland","Massachusetts","Michigan","Minnesota","Mississippi","Missouri","Montana","Nebraska","Nevada","New Hampshire","New Jersey","New Mexico","New York","North Carolina","North Dakota","Ohio","Oklahoma","Oregon","Pennsylvania","Rhode Island","South Carolina","South Dakota","Tennessee","Texas","Utah","Vermont","Virginia","Washington","West Virginia","Wisconsin","Wyoming"];
+  const SCHOOLS = ["Stanford University","Stanford University Graduate School of Business","University of Illinois Urbana-Champaign","University of Illinois Chicago","University of California, Berkeley","Massachusetts Institute of Technology","Carnegie Mellon University","Harvard University","University of Michigan","Georgia Institute of Technology","Northwestern University","University of Washington"];
+  const FIELDS = ["Business Administration","Business Analytics","Computer Science","Computer Engineering","Data Science","Economics","Electrical Engineering","Information Systems","Mathematics","Statistics"];
+  const SOURCES = ["Company Website","Employee Referral","Job Board","LinkedIn","Recruiter","University / Campus Event","Other"];
+
+  const S = window.__state = {
+    step: 0,
+    info: { source: "", previousWorker: "", country: "United States of America", firstName: "", lastName: "", preferredName: false,
+            address1: "", city: "", state: "", postalCode: "", phoneType: "", phoneCode: "United States of America (+1)", phone: "", extension: "" },
+    work: [], education: [], resume: "", linkedin: "",
+    questions: { authorized: "", sponsorship: "", over18: "", nonCompete: "", interest: "", salary: "" },
+    disclosures: { gender: "", hispanic: "", ethnicity: "", veteran: "", terms: false },
+    selfId: { name: "", date: {}, disability: "" },
+  };
+
+  const h = (tag, attrs = {}, ...kids) => {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v);
+    for (const k of kids.flat()) el.append(k);
+    return el;
+  };
+  const model = (obj, key) => ({ get: () => obj[key], set: (v) => { obj[key] = v; } });
+  const required = []; // { label, ok() } for the current page
+  let popupClosers = [];
+  const closePopups = () => { popupClosers.forEach((c) => c()); popupClosers = []; };
+  document.addEventListener("mousedown", (e) => { if (!e.target.closest("[data-automation-widget='wd-popup'], [aria-haspopup='listbox'], [data-automation-id='multiSelectContainer']")) closePopups(); });
+
+  function place(popup, anchor) {
+    const r = anchor.getBoundingClientRect();
+    popup.style.left = r.left + "px"; popup.style.top = Math.min(r.bottom + 2, innerHeight - 270) + "px"; popup.style.width = Math.max(r.width, 260) + "px";
+  }
+
+  function field(id, label, req, control, m) {
+    const wrap = h("div", { "data-automation-id": "formField-" + id });
+    wrap.append(h("label", { for: control.id || null, id: "label-" + id }, label, req ? h("abbr", { title: "required" }, "*") : ""), control);
+    if (req && m) required.push({ label, ok: () => { const v = m.get(); return typeof v === "object" ? Object.values(v || {}).some(Boolean) : !!v; } });
+    return wrap;
+  }
+
+  // A controlled input: the framework owns the value. Like React, it tracks the last value it
+  // rendered, hears changes only through input events, and re-renders from state on blur.
+  function controlled(el, m) {
+    const desc = Object.getOwnPropertyDescriptor(el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value");
+    let tracked = String(m.get() ?? "");
+    desc.set.call(el, tracked);
+    Object.defineProperty(el, "value", { configurable: true, get() { return desc.get.call(this); }, set(v) { tracked = String(v); desc.set.call(this, v); } });
+    const onChange = () => { const v = desc.get.call(el); if (v === tracked) return; tracked = v; m.set(v); };
+    const onBlur = () => { el.value = String(m.get() ?? ""); };
+    el.addEventListener("input", (e) => { if (STRICT && !e.isTrusted) return; onChange(); });
+    el.addEventListener("focusout", onBlur);
+    el["__reactProps$sim"] = { onChange: () => { tracked = "\u0000"; onChange(); }, onBlur };
+    return el;
+  }
+  const text = (id, m, aid) => controlled(h("input", { type: "text", id, "data-automation-id": aid || id }), m);
+  const area = (id, m) => controlled(h("textarea", { id, "data-automation-id": id }), m);
+
+  function dropdown(id, m, options) {
+    const btn = h("button", { type: "button", id, "aria-haspopup": "listbox", "aria-expanded": "false", "data-automation-id": id }, m.get() || "Select One");
+    let popup = null;
+    const close = () => { if (popup) popup.remove(); popup = null; btn.setAttribute("aria-expanded", "false"); btn.removeAttribute("aria-controls"); };
+    btn.addEventListener("click", () => {
+      if (popup) return close();
+      closePopups();
+      const ul = h("ul", { role: "listbox", id: id + "-listbox", tabindex: "-1" });
+      for (const o of options) {
+        const li = h("li", { role: "option", "data-value": o, "aria-selected": String(m.get() === o) }, h("div", {}, o));
+        li.addEventListener("click", () => { m.set(o); btn.textContent = o; close(); });
+        ul.append(li);
+      }
+      popup = h("div", { "data-automation-widget": "wd-popup" }, ul);
+      document.body.append(popup); place(popup, btn);
+      btn.setAttribute("aria-expanded", "true"); btn.setAttribute("aria-controls", ul.id);
+      popupClosers.push(close);
+    });
+    btn.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+    return btn;
+  }
+
+  // "Prompt" search: type a query, press Enter; one hit selects itself, several open a popup.
+  function prompt(id, m, dataset) {
+    const box = h("div", { "data-automation-id": "multiSelectContainer", id: id + "-container" });
+    const list = h("ul", { "data-automation-id": "selectedItemList", role: "listbox", "aria-label": "items selected" });
+    const input = h("input", { type: "text", id, "data-automation-id": "searchBox", placeholder: "Search", autocomplete: "off" });
+    let q = ""; let popup = null;
+    const close = () => { if (popup) popup.remove(); popup = null; };
+    const renderSelected = () => {
+      list.replaceChildren();
+      if (!m.get()) return;
+      const del = h("div", { "data-automation-id": "DELETE_charm", role: "button", "aria-label": "remove" }, "×");
+      del.addEventListener("click", () => { m.set(""); renderSelected(); });
+      list.append(h("li", {}, h("div", { "data-automation-id": "selectedItem" }, h("p", { "data-automation-id": "promptSelectionLabel" }, m.get()), del)));
+    };
+    const choose = (v) => { m.set(v); renderSelected(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ""); q = ""; close(); };
+    const search = () => {
+      close();
+      const needle = q.trim().toLowerCase();
+      if (!needle) return;
+      const hits = dataset.filter((d) => d.toLowerCase().includes(needle));
+      if (hits.length === 1) return choose(hits[0]);
+      popup = h("div", { "data-automation-widget": "wd-popup", "data-associated-widget": box.id });
+      if (!hits.length) popup.append(h("div", { "data-automation-id": "noItems", style: "padding:8px 12px;color:#5b6770" }, "No Items."));
+      for (const hit of hits) {
+        const row = h("div", { "data-automation-id": "promptOption", role: "option", "data-automation-label": hit }, hit);
+        row.addEventListener("click", () => choose(hit));
+        popup.append(row);
+      }
+      document.body.append(popup); place(popup, box); popupClosers.push(close);
+    };
+    input.addEventListener("input", (e) => { if (STRICT && !e.isTrusted) return; q = input.value; });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); search(); } else if (e.key === "Escape") close(); });
+    input["__reactProps$sim"] = { onKeyDown: (e) => { if (e.key === "Enter" || e.key === "Tab") { q = e.target.value; search(); } } };
+    renderSelected();
+    box.append(list, input);
+    return box;
+  }
+
+  // Month / day / year spinbuttons. They are driven by keystrokes; assigning .value does nothing lasting.
+  function dateParts(id, m, parts) {
+    const wrap = h("div", { "data-automation-id": "dateInputWrapper", id });
+    for (const p of parts) {
+      const el = h("input", { type: "text", role: "spinbutton", "aria-label": p, inputmode: "numeric", id: `${id}-dateSection${p}-input`, "data-automation-id": `dateSection${p}-input`, placeholder: p === "Year" ? "YYYY" : p === "Month" ? "MM" : "DD" });
+      const max = p === "Year" ? 4 : 2;
+      let buf = (m.get() || {})[p] || "";
+      const paint = () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, buf); if (buf) el.setAttribute("aria-valuenow", String(Number(buf))); else el.removeAttribute("aria-valuenow"); };
+      const commit = () => { m.set({ ...(m.get() || {}), [p]: buf }); paint(); };
+      el.addEventListener("keydown", (e) => {
+        if (/^\d$/.test(e.key)) { e.preventDefault(); buf = (buf.length >= max ? "" : buf) + e.key; commit(); }
+        else if (e.key === "Backspace") { e.preventDefault(); buf = buf.slice(0, -1); commit(); }
+      });
+      el.addEventListener("input", paint);
+      el.addEventListener("focusout", paint);
+      el["__reactProps$sim"] = { onChange: (e) => { buf = String(e.target.value).replace(/\D/g, "").slice(0, max); commit(); }, onBlur: paint };
+      paint();
+      wrap.append(el);
+    }
+    return wrap;
+  }
+
+  function radios(id, m, options) {
+    const fs = h("fieldset", { id });
+    for (const o of options) {
+      const rid = `${id}-${o.toLowerCase()}`;
+      const input = h("input", { type: "radio", name: id, id: rid, value: o });
+      input.checked = m.get() === o;
+      input.addEventListener("change", () => { if (input.checked) m.set(o); });
+      fs.append(h("div", { class: "opt" }, input, h("label", { for: rid }, o)));
+    }
+    return fs;
+  }
+
+  function checkbox(id, m, label) {
+    const input = h("input", { type: "checkbox", id, "data-automation-id": id });
+    input.checked = !!m.get();
+    input.addEventListener("change", () => m.set(input.checked));
+    return h("div", { class: "opt" }, input, h("label", { for: id }, label));
+  }
+
+  // ---- pages ----------------------------------------------------------------
+
+  function workBlock(i) {
+    const w = S.work[i], n = i + 1, p = `workExperience-${n}`;
+    const block = h("div", { role: "group", "aria-labelledby": `Work-Experience-${n}-panel`, "data-automation-id": p }, h("h4", { id: `Work-Experience-${n}-panel` }, `Work Experience ${n}`));
+    const to = field(`${p}--endDate`, "To", true, dateParts(`${p}--endDate`, model(w, "to"), ["Month", "Year"]));
+    const cur = h("div", { "data-automation-id": `formField-${p}--currentlyWorkHere` }, checkbox(`${p}--currentlyWorkHere`, { get: () => w.current, set: (v) => { w.current = v; to.hidden = v; } }, "I currently work here"));
+    to.hidden = !!w.current;
+    block.append(
+      field(`${p}--jobTitle`, "Job Title", true, text(`${p}--jobTitle`, model(w, "title"), "jobTitle"), model(w, "title")),
+      field(`${p}--companyName`, "Company", true, text(`${p}--companyName`, model(w, "company"), "company"), model(w, "company")),
+      field(`${p}--location`, "Location", false, text(`${p}--location`, model(w, "location"), "location")),
+      cur,
+      field(`${p}--startDate`, "From", true, dateParts(`${p}--startDate`, model(w, "from"), ["Month", "Year"]), model(w, "from")),
+      to,
+      field(`${p}--roleDescription`, "Role Description", false, area(`${p}--roleDescription`, model(w, "description"))),
+    );
+    return block;
+  }
+
+  function eduBlock(i) {
+    const e = S.education[i], n = i + 1, p = `education-${n}`;
+    return h("div", { role: "group", "aria-labelledby": `Education-${n}-panel`, "data-automation-id": p }, h("h4", { id: `Education-${n}-panel` }, `Education ${n}`),
+      field(`${p}--schoolName`, "School or University", true, prompt(`${p}--schoolName`, model(e, "school"), SCHOOLS), model(e, "school")),
+      field(`${p}--degree`, "Degree", true, dropdown(`${p}--degree`, model(e, "degree"), ["High School Diploma", "Associate's Degree", "Bachelor's Degree", "Master's Degree", "MBA", "Doctorate (PhD)"]), model(e, "degree")),
+      field(`${p}--fieldOfStudy`, "Field of Study", false, prompt(`${p}--fieldOfStudy`, model(e, "field"), FIELDS)),
+      field(`${p}--gradeAverage`, "Overall Result (GPA)", false, text(`${p}--gradeAverage`, model(e, "gpa"), "gpa")),
+      field(`${p}--firstYearAttended`, "From", false, dateParts(`${p}--firstYearAttended`, model(e, "from"), ["Year"])),
+      field(`${p}--lastYearAttended`, "To (Actual or Expected)", false, dateParts(`${p}--lastYearAttended`, model(e, "to"), ["Year"])),
+    );
+  }
+
+  function repeatable(id, title, items, blank, render) {
+    const sec = h("section", { "aria-labelledby": `${id}-section`, "data-automation-id": id === "Work-Experience" ? "workExperienceSection" : "educationSection" }, h("h3", { id: `${id}-section` }, title));
+    const body = h("div");
+    const paint = () => body.replaceChildren(...items.map((_, i) => render(i)));
+    const add = h("button", { type: "button", class: "add", "data-automation-id": "add-button", "aria-label": `Add ${title}` }, "Add");
+    add.addEventListener("click", () => { items.push(blank()); paint(); });
+    paint();
+    sec.append(body, add);
+    return sec;
+  }
+
+  const PAGES = [
+    () => {
+      const i = S.info;
+      return [h("section", {}, h("h3", {}, "My Information"),
+        field("sourcePrompt", "How Did You Hear About Us?", true, prompt("source--source", model(i, "source"), SOURCES), model(i, "source")),
+        field("candidateIsPreviousWorker", "Have you previously worked for Acme?", true, radios("candidateIsPreviousWorker", model(i, "previousWorker"), ["Yes", "No"]), model(i, "previousWorker")),
+        field("country", "Country", true, dropdown("country--country", model(i, "country"), ["Canada", "India", "United Kingdom", "United States of America"]), model(i, "country")),
+        h("h4", {}, "Legal Name"),
+        field("legalName--firstName", "First Name", true, text("name--legalName--firstName", model(i, "firstName"), "legalNameSection_firstName"), model(i, "firstName")),
+        field("legalName--lastName", "Last Name", true, text("name--legalName--lastName", model(i, "lastName"), "legalNameSection_lastName"), model(i, "lastName")),
+        h("div", { "data-automation-id": "formField-preferredCheck" }, checkbox("name--preferredCheck", model(i, "preferredName"), "I have a preferred name")),
+        h("h4", {}, "Address"),
+        field("addressLine1", "Address Line 1", false, text("address--addressLine1", model(i, "address1"), "addressSection_addressLine1")),
+        field("city", "City", false, text("address--city", model(i, "city"), "addressSection_city")),
+        field("countryRegion", "State", true, dropdown("address--countryRegion", model(i, "state"), STATES), model(i, "state")),
+        field("postalCode", "Postal Code", false, text("address--postalCode", model(i, "postalCode"), "addressSection_postalCode")),
+        h("h4", {}, "Phone"),
+        field("phoneType", "Phone Device Type", true, dropdown("phoneNumber--phoneType", model(i, "phoneType"), ["Home", "Mobile", "Work"]), model(i, "phoneType")),
+        field("country-phone-code", "Country Phone Code", true, prompt("phoneNumber--countryPhoneCode", model(i, "phoneCode"), ["Canada (+1)", "India (+91)", "United Kingdom (+44)", "United States of America (+1)"]), model(i, "phoneCode")),
+        field("phoneNumber", "Phone Number", true, text("phoneNumber--phoneNumber", model(i, "phone"), "phone-number"), model(i, "phone")),
+        field("extension", "Phone Extension", false, text("phoneNumber--extension", model(i, "extension"), "phone-extension")),
+      )];
+    },
+    () => {
+      const file = h("input", { type: "file", id: "resume-input", "data-automation-id": "file-upload-input-ref", class: "sr" });
+      const shown = h("div", { "data-automation-id": "file-upload-item" }, S.resume ? `Uploaded: ${S.resume}` : "");
+      file.addEventListener("change", () => { const f = file.files && file.files[0]; S.resume = f ? `${f.name} (${f.size} bytes)` : ""; shown.textContent = S.resume ? `Uploaded: ${S.resume}` : ""; });
+      const pick = h("button", { type: "button", "data-automation-id": "select-files" }, "Select files");
+      pick.addEventListener("click", () => file.click());
+      return [
+        repeatable("Work-Experience", "Work Experience", S.work, () => ({ title: "", company: "", location: "", current: false, from: {}, to: {}, description: "" }), workBlock),
+        repeatable("Education", "Education", S.education, () => ({ school: "", degree: "", field: "", gpa: "", from: {}, to: {} }), eduBlock),
+        h("section", { "aria-labelledby": "Resume-section" }, h("h3", { id: "Resume-section" }, "Resume/CV"),
+          h("div", { "data-automation-id": "formField-resume" }, h("label", { for: "resume-input" }, "Upload a file (5MB max)"), h("div", { "data-automation-id": "file-upload-drop-zone" }, "Drop files here or ", pick, file), shown)),
+        h("section", {}, h("h3", {}, "Websites"), field("linkedinQuestion", "LinkedIn", false, text("socialNetworkAccounts--linkedInAccount", model(S, "linkedin"), "linkedinQuestion"))),
+      ];
+    },
+    () => {
+      const q = S.questions, yn = ["Yes", "No"];
+      return [h("section", {}, h("h3", {}, "Application Questions"),
+        field("q-authorized", "Are you legally authorized to work in the United States?", true, dropdown("input-q-authorized", model(q, "authorized"), yn), model(q, "authorized")),
+        field("q-sponsorship", "Will you now or in the future require sponsorship for employment visa status (e.g. H-1B)?", true, dropdown("input-q-sponsorship", model(q, "sponsorship"), yn), model(q, "sponsorship")),
+        field("q-over18", "Are you at least 18 years of age?", true, dropdown("input-q-over18", model(q, "over18"), yn), model(q, "over18")),
+        field("q-noncompete", "Are you subject to a non-compete or other restrictive covenant with a current or former employer?", true, dropdown("input-q-noncompete", model(q, "nonCompete"), yn), model(q, "nonCompete")),
+        field("q-interest", "What interests you about this role at Acme?", false, area("input-q-interest", model(q, "interest"))),
+        field("q-salary", "What is your desired salary?", false, text("input-q-salary", model(q, "salary"))),
+      )];
+    },
+    () => {
+      const d = S.disclosures, na = "I do not wish to answer";
+      const us = (s) => `${s} (United States of America)`;
+      return [h("section", {}, h("h3", {}, "Voluntary Disclosures"),
+        field("gender", "Gender", false, dropdown("personalInfoUS--gender", model(d, "gender"), ["Female", "Male", "Non-binary", na])),
+        field("hispanicOrLatino", "Are you Hispanic or Latino?", false, dropdown("personalInfoUS--hispanicOrLatino", model(d, "hispanic"), ["Yes", "No", na])),
+        field("ethnicity", "Please select the ethnicity which most accurately describes how you identify yourself", false, dropdown("personalInfoUS--ethnicity", model(d, "ethnicity"), ["American Indian or Alaska Native", "Asian", "Black or African American", "Hispanic or Latino", "Native Hawaiian or Other Pacific Islander", "Two or More Races", "White", na].map(us))),
+        field("veteranStatus", "Veteran Status", false, dropdown("personalInfoUS--veteranStatus", model(d, "veteran"), ["I AM NOT A VETERAN", "I IDENTIFY AS ONE OR MORE OF THE CLASSIFICATIONS OF PROTECTED VETERANS LISTED ABOVE", "I IDENTIFY AS A VETERAN, JUST NOT A PROTECTED VETERAN", "I DO NOT WISH TO SELF-IDENTIFY"])),
+        h("h4", {}, "Terms and Conditions"),
+        (() => { const m = model(d, "terms"); required.push({ label: "Terms and Conditions", ok: () => !!m.get() }); return h("div", { "data-automation-id": "formField-acceptTermsAndAgreements" }, checkbox("termsAndConditions--acceptTermsAndAgreements", m, "Yes, I have read and consent to the terms and conditions")); })(),
+      )];
+    },
+    () => {
+      const s = S.selfId;
+      const opts = ["Yes, I have a disability, or have had one in the past", "No, I do not have a disability and have not had one in the past", "I do not want to answer"];
+      const fs = h("fieldset", {}, h("legend", {}, "Please check one of the boxes below:", h("abbr", { title: "required" }, "*")));
+      const boxes = opts.map((o, i) => {
+        const b = h("input", { type: "checkbox", id: `disability-${i}`, name: "disabilityStatus" });
+        b.checked = s.disability === o;
+        b.addEventListener("change", () => { s.disability = b.checked ? o : ""; boxes.forEach((x, j) => { if (j !== i) x.checked = false; }); });
+        fs.append(h("div", { class: "opt" }, b, h("label", { for: b.id }, o)));
+        return b;
+      });
+      required.push({ label: "Disability status", ok: () => !!s.disability });
+      return [h("section", {}, h("h3", {}, "Voluntary Self-Identification of Disability"),
+        field("name", "Name", true, text("selfIdentifiedDisabilityData--name", model(s, "name"), "name"), model(s, "name")),
+        field("dateSignedOn", "Date", true, dateParts("selfIdentifiedDisabilityData--dateSignedOn", model(s, "date"), ["Month", "Day", "Year"]), model(s, "date")),
+        h("div", { "data-automation-id": "formField-disabilityStatus" }, fs),
+      )];
+    },
+    () => [h("section", {}, h("h3", {}, "Review"), h("p", {}, "This is what the application's own state holds — not what the inputs happened to display."), h("pre", { id: "sim-state" }, JSON.stringify({ ...S, step: undefined }, null, 2)))],
+  ];
+
+  function render() {
+    closePopups();
+    required.length = 0;
+    document.getElementById("errors").replaceChildren();
+    document.getElementById("progress").replaceChildren(...STEPS.map((name, i) =>
+      h("div", { "data-automation-id": i === S.step ? "progressBarActiveStep" : i < S.step ? "progressBarCompletedStep" : "progressBarInactiveStep" },
+        h("div", { class: "sr" }, `${i === S.step ? "current " : ""}step ${i + 1} of ${STEPS.length}`), h("label", {}, name))));
+    document.getElementById("page").replaceChildren(
+      h("div", { class: "banner" }, "Practice form. It behaves like an enterprise applicant portal so you can try autofill safely. Nothing leaves this page."),
+      ...PAGES[S.step]());
+    document.querySelector("[data-automation-id='pageFooterBackButton']").hidden = S.step === 0;
+    document.querySelector("[data-automation-id='pageFooterNextButton']").textContent = S.step === STEPS.length - 1 ? "Submit" : "Save and Continue";
+    scrollTo(0, 0);
+  }
+
+  document.querySelector("[data-automation-id='pageFooterNextButton']").addEventListener("click", () => {
+    if (S.step === STEPS.length - 1) return submit();
+    const missing = required.filter((r) => !r.ok()).map((r) => r.label);
+    if (missing.length) {
+      document.getElementById("errors").replaceChildren(h("div", { "data-automation-id": "errorMessage", role: "alert" }, `Errors found — these required fields are empty: ${missing.join("; ")}`));
+      scrollTo(0, 0);
+      return;
+    }
+    S.step++; render();
+  });
+  // "Submitting" posts the application to the practice employer's inbox inside this app — nowhere else.
+  async function submit() {
+    const jobId = new URLSearchParams(location.search).get("job") || "practice:acme:pm-ai";
+    let recorded = false;
+    try {
+      const res = await fetch("/api/practice/submit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jobId, form: "workday", payload: { ...S, step: undefined } }) });
+      recorded = res.ok;
+    } catch { /* opened as a file or under a test hostname: nothing to record to */ }
+    window.__submitted = true;
+    document.querySelector(".foot").hidden = true;
+    document.getElementById("progress").replaceChildren();
+    document.getElementById("page").replaceChildren(h("section", { "data-automation-id": "confirmationPage" },
+      h("h3", {}, "Thank you for applying"),
+      h("p", {}, "Your application has been submitted to Acme (a practice employer)."),
+      h("p", {}, recorded ? h("a", { href: "/practice" }, "See exactly what Acme received") : "This copy of the form is not connected to the practice inbox, so nothing was recorded.")));
+    scrollTo(0, 0);
+  }
+  document.querySelector("[data-automation-id='pageFooterBackButton']").addEventListener("click", () => { S.step = Math.max(0, S.step - 1); render(); });
+  render();
+})();
+</script>
+</body>
+</html>

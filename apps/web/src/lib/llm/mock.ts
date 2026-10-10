@@ -1,0 +1,117 @@
+import { classifyField, SENSITIVE_KEYS, type Draft, type DraftQuestion, type Profile } from "@kestrel/shared";
+import { termsIn } from "../jobs/lexicon";
+import { estimateYears } from "../jobs/match";
+
+/**
+ * The stand-in drafter. It recognises the handful of question shapes that make
+ * up most employer forms and answers them from profile facts with fixed
+ * phrasing. It never invents a fact: when the profile cannot support an answer
+ * it says so and the question goes back to the candidate.
+ *
+ * It exists so the whole product works with no model configured; real drafting
+ * is the job of the Claude back-ends in index.ts.
+ */
+
+interface Ctx { profile: Profile; job: { title?: string; company?: string; description?: string } }
+
+const sentence = (s: string) => s.trim().replace(/[.;,\s]+$/, "");
+const lower1 = (s: string) => (s ? s[0].toLowerCase() + s.slice(1) : s);
+
+function facts({ profile, job }: Ctx) {
+  const cur = profile.experience.find((e) => e.current) ?? profile.experience[0];
+  const prev = profile.experience.find((e) => e !== cur);
+  const years = profile.extras.yearsExperience ?? estimateYears(profile);
+  const overlap = job.description ? termsIn(job.description).filter((t) => termsIn([profile.skills.join(", "), ...profile.experience.flatMap((e) => e.bullets)].join("\n")).includes(t)) : [];
+  const degrees = profile.education.map((e) => [e.degree, e.field && !e.degree.toLowerCase().includes(e.field.toLowerCase()) ? `in ${e.field}` : "", e.school ? `(${e.school})` : ""].filter(Boolean).join(" ")).filter(Boolean);
+  return { cur, prev, years, overlap, degrees, company: job.company || "your company", role: job.title || "this role" };
+}
+
+function text(q: DraftQuestion, ctx: Ctx): Draft {
+  const f = facts(ctx);
+  const l = q.label.toLowerCase();
+  const none = (note: string): Draft => ({ id: q.id, answer: "", grounded: false, note });
+  const ok = (answer: string): Draft => ({ id: q.id, answer: q.maxLength ? answer.slice(0, q.maxLength) : answer, grounded: true });
+  if (!f.cur) return none("Add your work history to your profile so answers can draw on it");
+
+  const proof = f.cur.bullets[0] ? sentence(f.cur.bullets[0]) : "";
+  const second = (f.prev?.bullets[0] ?? f.cur.bullets[1]) ? sentence(f.prev?.bullets[0] ?? f.cur.bullets[1]) : "";
+  const strengths = f.overlap.slice(0, 3).join(", ").toLowerCase();
+
+  if (/referr|who referred|employee referral/.test(l)) return none("Referral questions are yours to answer");
+  if (/pronounc/.test(l)) return none("Only you know this one");
+
+  if (/why (do you want|are you interested|.*excite|.*appl)|what (interests|excites|attracts|draws) you|why .{0,40}\?$|interest in (this|the) (role|position|company)|motivat/.test(l)) {
+    return ok([
+      `I am applying for ${f.role} because it is the work I have been doing and want to keep doing: as ${f.cur.title} at ${f.cur.company}, I ${lower1(proof || "own product outcomes end to end")}.`,
+      strengths ? `The posting's emphasis on ${strengths} matches where I have spent the last ${f.years || "several"} years.` : "",
+      f.degrees.length ? `My background — ${f.degrees.slice(0, 2).join(" and ")} — lets me work credibly with both engineering and the business, which is what this role at ${f.company} asks for.` : "",
+    ].filter(Boolean).join(" "));
+  }
+  if (/proud|accomplishment|achievement|favorite project|impact you|most (significant|challenging)|tell us (about|of) a (time|project)|describe a (time|project|situation|product)/.test(l)) {
+    if (!proof) return none("Add accomplishments to your current role so this can be answered from them");
+    return ok([
+      `At ${f.cur.company} I ${lower1(proof)}.`,
+      f.cur.bullets[1] ? `Alongside that, I ${lower1(sentence(f.cur.bullets[1]))}.` : "",
+      second && f.prev ? `Earlier, at ${f.prev.company}, I ${lower1(second)}.` : "",
+      "I am happy to walk through the decisions and trade-offs behind any of these.",
+    ].filter(Boolean).join(" "));
+  }
+  if (/about yourself|your background|summar(y|ize)|introduce yourself|cover ?letter|additional information|anything else/.test(l)) {
+    return ok([
+      `I am a ${f.cur.title.toLowerCase()} with ${f.years ? `${f.years} years` : "several years"} of experience, currently at ${f.cur.company}.`,
+      proof ? `Most recently I ${lower1(proof)}.` : "",
+      f.degrees.length ? `I hold ${f.degrees.slice(0, 2).join(" and ")}.` : "",
+      `I would welcome the chance to talk about ${f.role}${ctx.job.company ? ` at ${f.company}` : ""}.`,
+    ].filter(Boolean).join(" "));
+  }
+  if (/good at|strength|teach (the|our) team|superpower|best at/.test(l)) {
+    const skills = ctx.profile.skills.slice(0, 3);
+    if (!skills.length) return none("Add skills to your profile");
+    return ok(`My strongest areas are ${skills.join(", ").toLowerCase()}. ${proof ? `The clearest example is from ${f.cur.company}, where I ${lower1(proof)}.` : ""}`.trim());
+  }
+  if (/work on|features you would|what would you (build|change|improve)|first (30|60|90) days/.test(l)) return none("This one needs your own point of view on their product");
+  if (/years? of .*experience|how many years/.test(l)) return f.years ? ok(String(f.years)) : none("Add your years of experience to your profile");
+  if (/current (location|city)|where are you (located|based)|country are you based/.test(l)) {
+    const loc = [ctx.profile.basics.city, ctx.profile.basics.region, ctx.profile.basics.country].filter(Boolean).join(", ");
+    return loc ? ok(/country/.test(l) ? ctx.profile.basics.country || loc : loc) : none("Add your location to your profile");
+  }
+  if (/timezone|time zone/.test(l)) return none("Confirm your time zone yourself");
+  return none("The built-in drafter does not recognise this question — answer it once and Kestrel will remember it");
+}
+
+function choice(q: DraftQuestion, ctx: Ctx): Draft {
+  const opts = q.options ?? [];
+  const l = q.label.toLowerCase();
+  const f = facts(ctx);
+  const pick = (re: RegExp): Draft => {
+    const hit = opts.find((o) => re.test(o.trim()));
+    return hit ? { id: q.id, answer: hit, grounded: true } : { id: q.id, answer: "", grounded: false, note: "None of the options match what your profile says" };
+  };
+  const none = (note: string): Draft => ({ id: q.id, answer: "", grounded: false, note });
+
+  let m = /(\d{1,2})\+?\s*(?:or more )?years?/.exec(l);
+  if (m && /experience/.test(l) && f.years) return pick(f.years >= Number(m[1]) ? /^yes\b/i : /^no\b/i);
+  m = /(?:experience|proficien\w+|familiar\w*|worked) (?:with|in|using) ([a-z0-9+#/. -]{2,40})\??$/.exec(l);
+  if (m) {
+    const skill = m[1].trim();
+    const has = ctx.profile.skills.some((s) => s.toLowerCase().includes(skill) || skill.includes(s.toLowerCase()));
+    // Saying "no" to a skill the candidate may well have is as wrong as inventing one: only confirm, never deny.
+    return has ? pick(/^yes\b/i) : none(`Your profile does not list ${skill} — answer this yourself`);
+  }
+  if (/located in|based in|reside in|live in/.test(l) && ctx.profile.basics.country) {
+    const country = ctx.profile.basics.country.toLowerCase();
+    const us = /united states|\bus\b|\busa\b|u\.s\./.test(l);
+    if (us) return pick(/united states|usa|^us$/.test(country) ? /^yes\b/i : /^no\b/i);
+  }
+  return none("Answer this one yourself and Kestrel will remember it");
+}
+
+export function mockDraft(questions: DraftQuestion[], ctx: Ctx): Draft[] {
+  return questions.map((q) => {
+    // Belt and braces: the extension never sends these, and the server never answers them.
+    if (SENSITIVE_KEYS.has(classifyField({ label: q.label, choice: q.kind === "choice" }).key)) {
+      return { id: q.id, answer: "", grounded: false, note: "Eligibility and legal questions are never drafted" };
+    }
+    return q.kind === "choice" ? choice(q, ctx) : text(q, ctx);
+  });
+}

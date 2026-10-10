@@ -1,0 +1,123 @@
+<!doctype html>
+<!--
+  Practice application — one page, native HTML controls, like the forms most startups use.
+  Submitting posts to this app's practice-employer inbox (/api/practice/submit) and nowhere else.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Application for Technical Program Manager, Agents at Acme</title>
+<style>
+  :root { color-scheme: light; --ink:#1f2933; --line:#d5dbe1; --green:#0f7b55; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:#f6f7f9; }
+  main { max-width:680px; margin:0 auto; padding:28px 20px 80px; }
+  .banner { background:#fff8e1; border:1px solid #f0d58a; border-radius:8px; padding:10px 12px; font-size:13px; margin-bottom:18px; }
+  h1 { font-size:26px; margin:0 0 2px; } .where { color:#5b6770; margin:0 0 22px; }
+  form, .done { background:#fff; border:1px solid var(--line); border-radius:12px; padding:26px; }
+  h2 { font-size:17px; margin:26px 0 12px; padding-top:18px; border-top:1px solid var(--line); } h2:first-child { margin-top:0; padding-top:0; border-top:0; }
+  .field { margin-bottom:16px; } label, legend { display:block; font-weight:600; font-size:14px; margin-bottom:5px; padding:0; }
+  .req { color:#c0392b; margin-left:2px; }
+  input[type=text], input[type=email], input[type=tel], input[type=url], select, textarea { width:100%; padding:9px 11px; border:1px solid #9aa5b1; border-radius:6px; font:inherit; background:#fff; }
+  textarea { min-height:110px; } fieldset { border:0; margin:0 0 16px; padding:0; }
+  .opt { display:flex; gap:8px; align-items:flex-start; font-weight:400; margin:4px 0; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  button[type=submit] { background:var(--green); color:#fff; border:0; border-radius:8px; padding:12px 22px; font:600 15px inherit; cursor:pointer; margin-top:8px; }
+  .errors { color:#b42318; font-size:14px; margin:0 0 14px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="banner">Practice form hosted by Kestrel. Submissions go to the practice employer's inbox inside this app — never to a real company.</div>
+  <h1 id="job-title">Technical Program Manager, Agents</h1>
+  <p class="where"><span class="company-name">Acme</span> · <span id="job-location">Remote (US)</span></p>
+
+  <form id="application-form" novalidate>
+    <h2>Your details</h2>
+    <div class="row">
+      <div class="field"><label for="first_name">First Name<span class="req">*</span></label><input type="text" id="first_name" name="first_name" required autocomplete="given-name"></div>
+      <div class="field"><label for="last_name">Last Name<span class="req">*</span></label><input type="text" id="last_name" name="last_name" required autocomplete="family-name"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label for="email">Email<span class="req">*</span></label><input type="email" id="email" name="email" required></div>
+      <div class="field"><label for="phone">Phone</label><input type="tel" id="phone" name="phone"></div>
+    </div>
+    <div class="field"><label for="location">Location (City)<span class="req">*</span></label><input type="text" id="location" name="location" required></div>
+    <div class="field"><label for="resume">Resume/CV<span class="req">*</span></label><input type="file" id="resume" name="resume" accept=".pdf,.doc,.docx,.txt" required></div>
+    <div class="field"><label for="linkedin">LinkedIn Profile</label><input type="url" id="linkedin" name="linkedin"></div>
+
+    <h2>About the role</h2>
+    <div class="field"><label for="q_years">Years of product or program management experience<span class="req">*</span></label><input type="text" id="q_years" name="q_years" required></div>
+    <div class="field"><label for="q_why">Why do you want to work at Acme?<span class="req">*</span></label><textarea id="q_why" name="q_why" required></textarea></div>
+    <div class="field"><label for="q_proud">Tell us about a project you are proud of.<span class="req">*</span></label><textarea id="q_proud" name="q_proud" required></textarea></div>
+    <fieldset>
+      <legend>Do you have 5+ years of experience leading cross-functional work?<span class="req">*</span></legend>
+      <label class="opt"><input type="radio" name="q_cross" value="Yes" required> Yes</label>
+      <label class="opt"><input type="radio" name="q_cross" value="No"> No</label>
+    </fieldset>
+    <div class="field"><label for="q_source">How did you hear about us?</label>
+      <select id="q_source" name="q_source"><option value="">Select...</option><option>Company website</option><option>LinkedIn</option><option>Referral</option><option>Other</option></select></div>
+
+    <h2>Work eligibility</h2>
+    <div class="field"><label for="q_auth">Are you legally authorized to work in the United States?<span class="req">*</span></label>
+      <select id="q_auth" name="q_auth" required><option value="">Select...</option><option>Yes</option><option>No</option></select></div>
+    <div class="field"><label for="q_sponsor">Will you now or in the future require sponsorship for employment visa status?<span class="req">*</span></label>
+      <select id="q_sponsor" name="q_sponsor" required><option value="">Select...</option><option>Yes</option><option>No</option></select></div>
+
+    <h2>Voluntary self-identification</h2>
+    <div class="row">
+      <div class="field"><label for="gender">Gender</label><select id="gender" name="gender"><option value="">Select...</option><option>Male</option><option>Female</option><option>Non-binary</option><option>Decline to self-identify</option></select></div>
+      <div class="field"><label for="veteran_status">Veteran Status</label><select id="veteran_status" name="veteran_status"><option value="">Select...</option><option>I am not a protected veteran</option><option>I identify as one or more of the classifications of a protected veteran</option><option>I don't wish to answer</option></select></div>
+    </div>
+    <div class="field"><label for="disability">Disability Status</label><select id="disability" name="disability"><option value="">Select...</option><option>Yes, I have a disability, or have had one in the past</option><option>No, I do not have a disability and have not had one in the past</option><option>I do not want to answer</option></select></div>
+
+    <h2>Before you submit</h2>
+    <label class="opt"><input type="checkbox" id="confirm" name="confirm" required> I confirm that the information in this application is accurate.<span class="req">*</span></label>
+    <p class="errors" id="errors" role="alert" hidden></p>
+    <button type="submit" id="submit_app">Submit application</button>
+  </form>
+</main>
+<script>
+(() => {
+  const JOBS = {
+    "practice:acme:tpm": ["Technical Program Manager, Agents", "Remote (US)"],
+    "practice:acme:fde": ["Forward Deployed Engineer, Enterprise AI", "New York, NY"],
+  };
+  const jobId = new URLSearchParams(location.search).get("job") || "practice:acme:tpm";
+  const [title, where] = JOBS[jobId] || JOBS["practice:acme:tpm"];
+  document.getElementById("job-title").textContent = title;
+  document.getElementById("job-location").textContent = where;
+  document.title = `Job Application for ${title} at Acme`;
+
+  const form = document.getElementById("application-form");
+  const errors = document.getElementById("errors");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const missing = [];
+    for (const el of form.querySelectorAll("[required]")) {
+      const empty = el.type === "radio" ? !form.querySelector(`input[name="${el.name}"]:checked`) : el.type === "checkbox" ? !el.checked : el.type === "file" ? !el.files.length : !el.value.trim();
+      const label = (el.closest("fieldset")?.querySelector("legend") || form.querySelector(`label[for="${el.id}"]`) || el.closest("label"))?.textContent.replace("*", "").trim();
+      if (empty && label && !missing.includes(label)) missing.push(label);
+    }
+    if (missing.length) { errors.hidden = false; errors.textContent = `Please complete: ${missing.join("; ")}`; errors.scrollIntoView({ block: "center" }); return; }
+    errors.hidden = true;
+    const payload = {};
+    for (const [k, v] of new FormData(form)) payload[k] = v instanceof File ? `${v.name} (${v.size} bytes)` : v;
+    payload.confirm = form.confirm.checked;
+    let recorded = false;
+    try {
+      const res = await fetch("/api/practice/submit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jobId, form: "single-page", payload }) });
+      recorded = res.ok;
+    } catch { /* offline copy */ }
+    const done = document.createElement("div");
+    done.className = "done";
+    done.id = "application_confirmation";
+    done.innerHTML = `<h2>Thank you for applying!</h2><p>Your application has been received by Acme (a practice employer).</p>${recorded ? '<p><a href="/practice">See exactly what Acme received</a></p>' : "<p>This copy of the form is offline, so nothing was recorded.</p>"}`;
+    form.replaceWith(done);
+    scrollTo(0, 0);
+  });
+})();
+</script>
+</body>
+</html>
