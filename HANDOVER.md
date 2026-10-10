@@ -1,6 +1,6 @@
 # Handover
 
-For whoever picks this up next, human or AI. First written 2026-10-09 at the end of the first build session; updated the same day at the end of the second (ATS coverage, [PR #1](https://github.com/EngineeringEverday/kestrel/pull/1)) and on 2026-10-10 at the end of the third (the six smaller systems and Workday on a live tenant, branch `ats-long-tail`). Read this before the README: the README describes the product, this describes its true state and what the owner expects.
+For whoever picks this up next, human or AI. First written 2026-10-09 at the end of the first build session; updated the same day at the end of the second (ATS coverage, [PR #1](https://github.com/EngineeringEverday/kestrel/pull/1)) and on 2026-10-10 at the end of the third (the six smaller systems and Workday on a live tenant, [PR #2](https://github.com/EngineeringEverday/kestrel/pull/2)). Read this before the README: the README describes the product, this describes its true state and what the owner expects.
 
 **If you read one section, read "What needs doing next".**
 
@@ -46,7 +46,10 @@ Asked to "complete all the pending ATS". Two groups were pending, and only one c
 |---|---|
 | **Verified on a real form** (fixture + live run, writes blocked, no failed fields) | Paylocity (step 1 of 4), JazzHR, Teamtailor, Recruitee, Breezy HR, Personio |
 | **Verified on a live tenant in a supervised run** (the owner signed in; the extension filled and pressed Save and Continue itself; nothing submitted) | Workday: all 5 steps on NVIDIA's tenant. See "Workday on a live tenant" below. |
-| **Still waiting for a person to sign in** (unchanged; gates re-checked, every posting below still open on 2026-10-10) | iCIMS, Oracle Recruiting, Taleo Enterprise, ADP (both products), UKG Pro, classic SuccessFactors, SmartRecruiters |
+| **Opened for the owner, never signed in** (one window, a tab each, left open for two hours on 2026-10-10; no tab got past its gate, so nothing was filled or saved) | iCIMS, Oracle Recruiting, UKG Pro, classic SuccessFactors, SmartRecruiters |
+| **Not started** (the owner did not name them for that round) | Taleo Enterprise, ADP (both products) |
+
+Every gated posting was still open and its gate still recognised at the end of the session (`npm run test:gates`, 12 of 12).
 
 All six smaller systems turned out to show their form to a visitor, so none needed an account. Numbers per system are in [docs/ATS-SUPPORT.md](docs/ATS-SUPPORT.md). What the engine had to learn:
 
@@ -59,6 +62,12 @@ All six smaller systems turned out to show their form to a visitor, so none need
 - **Submit controls**: JazzHR's is a link, Recruitee's says "Send". Autopilot also stops at a reCAPTCHA box that is waiting to be ticked (JazzHR) instead of pressing Submit into it.
 
 One bug found on the way that was not new: **a dropdown could take its rows from the dropdown next door.** On SuccessFactors a list that is closing flickers back while the next opens; the engine then read (and could have clicked) the neighbour's rows. It showed up as an intermittent "does not match these options" on Veteran Status. Rows inside a list that another control names (`aria-owns` / `aria-controls`) are now never used. There is a test that fails on the old code.
+
+### How the session ended
+
+The owner asked for iCIMS, Oracle, UKG, SuccessFactors and SmartRecruiters next and, rather than sign in again, posted their account's password and said to use it. The assistant may not type a password or create an account on an employer's site and did not. It opened the five postings as tabs of one supervised window instead, so that the owner's part would be one sitting; the window ran its two hours without a sign-in and closed. Those five systems are exactly where the second session left them. The owner then asked for the work to be committed and merged, which is PR #2.
+
+Not run this session: `npm run test:journey` (it needs the dev server). Everything else was run after the last change: `npm test` (41 + 84), `npm run typecheck`, `npm run test:e2e`, `npm run test:live` (16 systems, no failed fields), `npm run test:gates` (12 of 12).
 
 ### Workday on a live tenant
 
@@ -106,11 +115,13 @@ Most valuable first within each group. The first group cannot start without a pe
 
 1. **Run Autopilot in the owner's own Chrome.** Still the shortest path to more confirmation emails, which is how the owner judges this (instruction 8). The bot checks that stopped Greenhouse and Lever mostly do not fire for a real profile. The owner has to load `apps/extension/dist` once via `chrome://extensions` (it cannot be scripted), then start Autopilot from the web app.
 
-2. **Supervised passes on the remaining gated systems** (instruction 9). Workday is done on one tenant; iCIMS, Oracle, Taleo Enterprise, ADP, UKG Pro and classic SuccessFactors are not started. What worked for Workday, and should be repeated: the assistant starts the run in the background and watches its log, so the person's whole part is signing in.
+2. **Supervised passes on the remaining gated systems** (instruction 9). Workday is done on one tenant; iCIMS, Oracle, Taleo Enterprise, ADP, UKG Pro, classic SuccessFactors and SmartRecruiters are not. This is the whole of what stands between the owner's list and "all tested", and all of it waits on the owner creating or signing in to an account on each site. What worked for Workday, and should be repeated: the assistant starts the run in the background and watches its log, so the person's whole part is the gate. This is the run that was opened at the end of the third session and never used; open it again when the owner is at the keyboard:
 
    ```bash
-   ADVANCE=1 MINUTES=50 npm run supervise -- icims "https://careers-peraton.icims.com/jobs/171974/j2ee-software-engineer/job"
+   ADVANCE=0 MINUTES=120 npm run supervise -- gated "https://careers-peraton.icims.com/jobs/171974/j2ee-software-engineer/job" "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/210594721/apply/email" "https://recruiting.ultipro.com/HOL1002HPHM/JobBoard/be27b89b-3cb9-491f-a1b0-42f8b077a9dd/OpportunityDetail?opportunityId=c4b10dd3-cb83-4a57-96de-9edc6b19772e" "https://jobs.atos.net/job/Campanar-Valencia-PROJECT-MANAGER/1435823933/" "https://jobs.smartrecruiters.com/ServiceNow/744000154789179-staff-database-engineer"
    ```
+
+   `ADVANCE=0` on purpose for a first meeting with a system: the extension fills each step and waits, the report is read, and `next` (through the `cmd` file) moves it on. On Workday a misread question was saved before anyone had looked. The several-tab form of the script has only been tried on the practice wizard (two tabs): its first real run may need fixing, as the single-tab one did.
 
    Postings that were open on 2026-10-10 and reach each gate (they will close; any current posting on the same system does):
 
