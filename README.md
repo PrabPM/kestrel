@@ -1,6 +1,6 @@
 # Kestrel
 
-A job-search copilot for any role. It reads openings straight from employers' applicant systems, ranks them against your profile, fills the application in your own browser (Workday included), and shows field by field what it entered. An opt-in Autopilot works through a queue and can submit for you.
+A job-search copilot for any role. It reads openings straight from employers' applicant systems (the ten largest among them: Workday, SAP SuccessFactors, Oracle, iCIMS, Greenhouse, Lever, Ashby, SmartRecruiters, ADP and UKG), ranks them against your profile, fills the application in your own browser, and shows field by field what it entered. An opt-in Autopilot works through a queue and can submit for you; where an employer's site wants an account first, it can make that account and sign in for you.
 
 Nothing about a particular career is built in. Which role families you follow, which titles you never want to see, how many years of experience is too many, and your standing answers to the questions every employer asks all live in **your profile**.
 
@@ -60,9 +60,10 @@ Rules the engine never breaks:
 - Work authorization, sponsorship, U.S. citizenship, age, self-identification and the standing answers (worked here before, relatives at the company, on-site, marketing messages) come only from values you set by hand. If your answer does not map onto the form's options, it stops and asks.
 - Pronouns and voluntary self-identification are sent exactly as you set them, including "prefer not to say"; left unset, they are flagged for you.
 - Acknowledgements a form will not proceed without (privacy notice read, information accurate, terms, a typed-name signature) are completed only if you turn that on in your profile.
-- Employers on your exclusion list are never shown, queued or opened.
-- Other countries' citizenship, criminal history, clearance, non-competes: never filled.
-- No CAPTCHA solving, no account creation, no LinkedIn or Indeed automation.
+- Employers on your exclusion list are never shown, queued or opened; the extension checks once more against the employer's name on the page before it types anything.
+- Legal questions with one plain meaning (a non-compete, a background check, a security clearance, "are you a U.S. person", a conviction, a conflict of interest) are answered only from an answer you set, and only where the question is asked in its usual form. Another country's citizenship, a date of birth, a government ID number, and any of those questions asked for details: never filled.
+- An account on an employer's site (Workday, iCIMS, Oracle, SuccessFactors, UKG, ADP) is created or signed in to only if you turn that on (Profile → Employer-site accounts), only on the pages candidates apply through, and never by trying a password twice. The password stays in the extension, in your browser; it is not part of your profile and never reaches the server.
+- No CAPTCHA solving, no "Sign in with Google", no reading your mailbox for a code, no LinkedIn or Indeed automation.
 
 ## Autopilot
 
@@ -70,26 +71,56 @@ Rules the engine never breaks:
 
 ## AI back-ends
 
-Drafting, resume parsing and tailoring go through one function with three back-ends, chosen by `KESTREL_LLM` (see `apps/web/.env.example`):
+Drafting, resume parsing and tailoring go through one function (`apps/web/src/lib/llm/index.ts`). What answers is a setting, per account:
 
-| Value | What it is |
-|---|---|
-| `anthropic` | Claude API through the official SDK. Default when `ANTHROPIC_API_KEY` is set. |
-| `claude-cli` | Shells out to a local `claude -p` (Claude Code). For a dev machine with no API key. |
-| `mock` | Built-in template drafter and rule-based resume reader. No network. Default when nothing is configured. |
+| Back-end | What it is | Who gets it |
+|---|---|---|
+| gateway | Any service that speaks the OpenAI chat-completions protocol. Presets for **OpenRouter** (`OPENROUTER_API_KEY`) and **OpenCode Zen** (`OPENCODE_API_KEY`); anything else with `KESTREL_LLM=openai-compatible` and a base URL (a local Ollama included). | **The owner's account only**: the sign-in emails in `KESTREL_OWNER_EMAIL`. |
+| `anthropic` | Claude API through the official SDK (`ANTHROPIC_API_KEY`). Metered. | Every account, under the plan limits. |
+| `claude-cli` | A local `claude -p`. For a dev machine. | The owner's account only. |
+| `mock` | Built-in template drafter and rule-based resume reader. No network. | Whoever has nothing else. |
 
-The mock answers the common question shapes ("why this role", "a project you are proud of", years of experience, located-in-country) from profile facts and declines everything else.
+**Which model** is not in the code. By default the gateway is asked what it lists as free today, and the largest few are tried in turn, then its own "any free model" router; a model that is busy or cannot hold the JSON shape is skipped for a while. When a promotion ends nothing needs changing. To pin models, list them in `KESTREL_LLM_MODELS`. Settings and the free-tier limits are in `apps/web/.env.example`.
+
+**Why owner only.** A gateway key is one person's allowance (OpenRouter's free tier is 50 requests a day), and a free endpoint may keep what it is sent. `backendFor(email)` is the one place that decides, and a caller that does not say who is asking never gets the gateway. Other accounts are meant to bring their own key; that is not built yet, and `backendFor` is where it plugs in.
+
+### Drafting from the candidate's own history
+
+A resume is too thin to answer "tell us about a time…". Under **History** a candidate adds what they would re-read before an interview: a story bank, project write-ups, a review. For each question Kestrel picks the story that fits and sends the model only those passages (`lib/llm/knowledge.ts`). The search is by shared words (BM25), runs on the server, costs nothing and needs no embedding model.
+
+It reads the document's own conventions:
+
+- **A finder** ("Story finder", "Which project for which question"): a table from kinds of question to stories. A matching row decides which story is used. A finder is a signpost and is never quoted.
+- **Cautions**: a line starting `CAUTION:` or `Your fact needed:`, a warning callout, or a section headed "Limits" / "What not to claim". They bind the chapter they sit in and go to the model as boundaries.
+- **Unsettled facts**: a section headed "Facts to reconcile", "Your facts needed" or "Check before saying". Nothing in it is ever evidence. Each row is matched to the stories it concerns, and a figure it disputes is taken out of any answer that states it, until the candidate settles it and removes the row.
+- **Work and personal projects are kept apart.** A document is one or the other. Work answers a question about experience; a personal project answers only when asked for one or when no work story fits, and is always labelled as a personal project.
+- **Ideas are not experience.** Passages under "How I would…", "Next bets" and the like are marked as proposals and answer only "what would you do" questions.
+
+What comes back is checked without trusting the model (`lib/llm/voice.ts`): dashes, list markers, openers and sign-offs are taken out; an answer that states a figure found nowhere in the candidate's record is dropped; a choice must be one of the form's own options. Eligibility and legal questions never reach a model. Contact details are stripped from every passage and a resume file is never sent to a free endpoint.
+
+Drafting runs in the background: the extension gets a ticket and asks again until the drafts are ready, so a slow free model does not stall the form.
+
+```bash
+npm run drafts -w @kestrel/web -- seed/owner "Tell us about a time you disagreed with a decision."            # draft with the configured model
+npm run drafts -w @kestrel/web -- seed/owner --prompt "…"                                                     # show what would be sent; call nothing
+npm run knowledge -w @kestrel/web -- <source.md> seed/owner/knowledge/<name>.md --title "…" --kind work      # import a document
+```
+
+The built-in drafter answers the common question shapes ("why this role", "a project you are proud of", years of experience in the candidate's own trade, located-in-country) from profile facts and declines everything else.
 
 ## Tests
 
 ```bash
-npm test               # unit: taxonomy, option matching, answer memory; engine against real form markup from 11 systems, and their sign-in / consent pages
-npm run test:e2e       # Workday: real Chromium + the built extension walk the practice wizard under a *.myworkdayjobs.com URL
+npm test               # unit: taxonomy, option matching, answer memory; engine against real form markup from 11 systems, and their sign-in / consent pages; model back-ends, who may use which, retrieval from a candidate's history, the draft route
+npm run test:e2e       # Workday: real Chromium + the built extension walk the practice wizard under a *.myworkdayjobs.com URL, then its account pages (create, sign in, refused, verify by email)
 npm run test:journey   # everything: sign-up → resume → live roles → ranking → connect → Autopilot → submit → tracker (needs `npm run dev` running)
 npm run test:live      # smoke test on live forms (Greenhouse, Lever, Ashby, Workable, Rippling, BambooHR, Dayforce, Jobvite, SuccessFactors, UKG Ready, Paylocity, JazzHR, Teamtailor, Recruitee, Breezy, Personio); every write request is aborted
 npm run test:gates     # on systems that hide the form behind a sign-in or bot check, confirms Kestrel recognises that page; types nothing
 npm run supervise -- <name> <url> [<url> …]   # a person signs in; the extension fills each step and the script records it; never submits
+npm run dryrun         # the whole journey at scale: discover → rank → Autopilot opens, fills and presses Submit on hundreds of real postings, every write aborted in the browser
 ```
+
+`npm run dryrun` reads every board of the ten largest systems, takes a couple of postings from each employer, and lets the built extension's Autopilot run them in submit mode with a fictional candidate, while the browser refuses to send anything. Its report (`apps/extension/e2e/captures/dryrun/<run>/report.md`) says how far each went and, for those that stopped, which question stopped them. `-- --help` is the header of `apps/extension/e2e/dryrun.ts`.
 
 For runs with a real, seeded profile on real forms — which upload the resume and type real details, but never press Submit — see `apps/extension/e2e/real.ts` (`feed`, `scan`, `fill`).
 
@@ -105,6 +136,7 @@ Not done yet, deliberately called out:
 - **Database.** Development uses embedded PGlite; set `DATABASE_URL` for real Postgres. Migrations run at boot, which is fine for one instance only.
 - **The Claude back-ends have not been exercised here** — no API key was available, and the local CLI on the build machine returned 403. They type-check against the SDK; run them once with a key before relying on them.
 - **Workday is verified on one live tenant** (all five steps, in a supervised run) and against a behavioural simulator. Tenants set their own questions and lists: do a supervised run on a second one before claiming Workday accuracy publicly.
+- **Creating and signing in to employer-site accounts has only been run on the practice form and on fixtures of the real sign-in pages.** No account has been made on a live site by this code. The first live proof has to be a person's own run in their own browser. One password is used on every employer's site: say so, and keep recommending one made for the purpose. It is stored unencrypted in the extension's local storage.
 - **On a multi-step form the extension presses Next itself** once a step has nothing left for the candidate, which saves that step on the employer's site. It never presses Submit outside Autopilot's submit mode. Say so plainly to users.
 - **Chrome Web Store.** Not packaged or submitted. The extension requests host access for ~30 ATS domains plus `activeTab`.
 - **The practice employer endpoints** (`/practice/*`, `/api/practice/submit`) are unauthenticated demo surfaces; gate or remove them in production.

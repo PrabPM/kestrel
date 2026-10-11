@@ -117,7 +117,12 @@ function uploaded(input: HTMLInputElement, name?: string): string {
   if (!box) return "";
   const item = box.querySelector("[data-automation-id='file-upload-item-name'], [class*='file-name' i], [class*='filename' i]");
   const shown = item ? text(item) : "";
-  if (name) return shown.toLowerCase().includes(name.toLowerCase()) || text(box).toLowerCase().includes(name.toLowerCase()) ? name : "";
+  if (name) {
+    const all = `${shown} ${text(box)}`.toLowerCase();
+    const want = name.toLowerCase();
+    // Long names are shortened on screen ("Maya_Raman_Resu...pdf"): the start of the name is receipt enough.
+    return all.includes(want) || (want.length > 14 && all.includes(want.slice(0, 12))) ? name : "";
+  }
   return shown;
 }
 
@@ -406,6 +411,8 @@ async function writeCombobox(f: Field, key: FieldKey, value: string): Promise<Wr
     opts = await waitFor(() => { const o = visibleOptions(input, stale); return o.length ? o : null; }, n === 0 ? 700 : 450) ?? [];
   }
   let idx = opts.length && opts.length <= 80 ? chooseIndex(key, value, opts, "") : -1;
+  // What the list offered before anything was typed into it: that, not what a search left, is what the caller is told.
+  const offered = opts.length <= 80 ? opts.map((o) => text(o)) : [];
 
   if (idx < 0) {
     typed = query(key, value);
@@ -426,7 +433,7 @@ async function writeCombobox(f: Field, key: FieldKey, value: string): Promise<Wr
     note(input, opts.length ? "no match" : "no options", opts);
     if (typed) { setNativeValue(input, ""); fire(input, "input"); }
     closePopup(input);
-    return fail(opts.length ? "No option matches your saved answer" : "The list did not load any options", true, opts.map((o) => text(o)));
+    return fail(opts.length || offered.length ? "No option matches your saved answer" : "The list did not load any options", true, offered.length ? offered : opts.map((o) => text(o)));
   }
   const chosen = text(opts[idx]);
   click(opts[idx]);
@@ -696,5 +703,6 @@ export async function writeFile(f: Field, file: File, bridge?: Bridge): Promise<
   // or the same file goes up twice.
   if (await waitFor(() => uploaded(input, file.name), 4000, 150)) return { ok: true, shown: file.name };
   if (bridge) await bridge.reactFiles(f.uid);
-  return input.files?.length || (await waitFor(() => uploaded(input, file.name), 3000, 150)) ? { ok: true, shown: file.name } : fail("The page did not accept the file");
+  // An upload can take its time on a slow line; the name appearing is the only receipt there is.
+  return input.files?.length || (await waitFor(() => uploaded(input, file.name), 9000, 200)) ? { ok: true, shown: file.name } : fail("The page did not accept the file");
 }

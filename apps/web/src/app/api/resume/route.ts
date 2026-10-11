@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { ProfileSchema, type Profile } from "@kestrel/shared";
 import { currentUser } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
-import { LlmError } from "@/lib/llm";
+import { LlmError, backendFor } from "@/lib/llm";
 import { heuristicParse, parseResume } from "@/lib/llm/tasks";
 import { classifyTitle } from "@/lib/jobs/roles";
 import { MAX_RESUME_BYTES, RESUME_TYPES, resumeText } from "@/lib/resume";
@@ -39,7 +39,7 @@ export async function POST(req: Request) {
   let parsed: Partial<Profile> = {};
   let via: "model" | "heuristic" | "none" = "none";
   if (text.trim().length > 80) {
-    try { ({ profile: parsed, via } = await parseResume(text)); }
+    try { ({ profile: parsed, via } = await parseResume(text, backendFor(user.email))); }
     catch (e) { if (!(e instanceof LlmError)) throw e; parsed = heuristicParse(text); via = "heuristic"; }
   }
   const profile = merge(user.profile, parsed);

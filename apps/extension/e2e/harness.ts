@@ -12,7 +12,8 @@ import { answers, profile } from "../test/profile";
  * stand-in for the Kestrel API. Tests drive the panel the way a person would.
  */
 
-export const PORT = 3999;
+/** KESTREL_E2E_PORT / KESTREL_E2E_DIST: a second copy of the suite can run beside a long one (a dry run holds the default port for an hour). */
+export const PORT = Number(process.env.KESTREL_E2E_PORT) || 3999;
 export const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 const MINI_PDF = Buffer.from(
@@ -23,13 +24,22 @@ export interface Recorded {
   saved: SaveAnswersRequest[];
   logged: LogApplicationRequest[];
   drafts: DraftRequest[];
+  /** Autopilot: postings waiting to be handed to the extension, and what it reported about each. */
+  queue: Array<{ id: string; url: string; title: string }>;
+  results: Array<{ id: string; state: string; reason: string; stop?: string }>;
 }
 
 export function startApi(): { server: Server; recorded: Recorded } {
-  const recorded: Recorded = { saved: [], logged: [], drafts: [] };
+  const recorded: Recorded = { saved: [], logged: [], drafts: [], queue: [], results: [] };
   // ACKNOWLEDGE=1: the fictional candidate has said, as a real one can under Profile → Standing answers,
   // that Kestrel may tick acknowledgements (a form's "I agree to the terms") for them.
-  const candidate = process.env.ACKNOWLEDGE === "1" ? { ...profile, standing: { ...profile.standing, acknowledge: "yes" as const } } : profile;
+  // ACCOUNT=1: …and, under Profile → Employer-site accounts, that it may create their account on an
+  // employer's site and sign in to it. (Only ever used against the practice form.)
+  const candidate = {
+    ...profile,
+    standing: process.env.ACKNOWLEDGE === "1" ? { ...profile.standing, acknowledge: "yes" as const } : profile.standing,
+    account: process.env.ACCOUNT === "1" ? { ...profile.account, signIn: "yes" as const } : profile.account,
+  };
   const boot: Bootstrap = {
     user: { email: profile.basics.email, name: "Maya Raman", plan: "free" },
     profile: candidate, answers,
@@ -55,7 +65,16 @@ export function startApi(): { server: Server; recorded: Recorded } {
           return send(200, { drafts: (body as DraftRequest).questions.map((q) => ({ id: q.id, answer: q.kind === "choice" ? "" : `DRAFT for: ${q.label}`, grounded: q.kind !== "choice" })), draftsLeft: 9 });
         case "/api/ext/answers": recorded.saved.push(body); return send(200, { saved: (body as SaveAnswersRequest).items.length });
         case "/api/ext/applications": recorded.logged.push(body); return send(200, { id: "app_1" });
-        default: return send(404, { error: "not found" });
+        case "/api/ext/autopilot/next": {
+          const next = recorded.queue.shift();
+          const settings = { mode: "review", dailyCap: 100, acceptConsent: true, autoDraft: true };
+          return send(200, next ? { run: { id: next.id, url: next.url, title: next.title, company: "Acme", jobId: next.id }, settings } : { run: null, reason: "Queue is empty", settings });
+        }
+        default: {
+          const run = /^\/api\/ext\/autopilot\/([\w-]+)$/.exec(url.pathname);
+          if (run) { recorded.results.push({ id: run[1], state: body.state, reason: body.reason ?? "", stop: body.stop }); return send(200, { ok: true }); }
+          return send(404, { error: "not found" });
+        }
       }
     });
   });
@@ -68,7 +87,7 @@ export function startApi(): { server: Server; recorded: Recorded } {
  * runs with it off, so no test presses Next (and saves a step on someone's site) unless it says so.
  */
 export async function launch(opts: { advance?: boolean } = {}): Promise<BrowserContext> {
-  const dist = here("../dist-e2e"); // built for the stand-in API on PORT; see the e2e:* scripts
+  const dist = process.env.KESTREL_E2E_DIST || here("../dist-e2e"); // built for the stand-in API on PORT; see the e2e:* scripts
   const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), "kestrel-e2e-")), {
     channel: "chromium", // full Chromium: its headless mode can load extensions
     headless: process.env.HEADED !== "1",

@@ -83,6 +83,11 @@ try {
   await page.getByPlaceholder("Your answer").fill("No");
   await page.getByRole("button", { name: "Save answer" }).click();
   await page.getByText("Have you previously worked for this company?").waitFor();
+  // Five years of work is not five years of leading cross-functional work: that is the candidate's to say, once.
+  await page.getByPlaceholder("The question, as an employer would ask it").fill("Do you have 5+ years of experience leading cross-functional work?");
+  await page.getByPlaceholder("Your answer").fill("Yes");
+  await page.getByRole("button", { name: "Save answer" }).click();
+  await page.getByText("Do you have 5+ years of experience leading cross-functional work?").waitFor();
 
   step("5. Connect the extension");
   await page.goto(`${APP}/app/extension`);

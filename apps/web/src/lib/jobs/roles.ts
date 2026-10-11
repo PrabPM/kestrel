@@ -125,13 +125,7 @@ export const LEVEL_LABELS = ["Entry", "Mid-level", "Senior", "Staff / Principal"
 /** Years of experience a level usually asks for — used to sanity-check fit, never to hide jobs. */
 export const LEVEL_YEARS: Array<[number, number]> = [[0, 2], [2, 5], [5, 9], [8, 14], [10, 20], [14, 40]];
 
-const companyKey = (s: string) => s.toLowerCase().replace(/\(.*?\)/g, " ").replace(/[.,]/g, " ").replace(/\b(inc|llc|ltd|corp|corporation|co|company|technologies|technology|labs|holdings|group)\b/g, " ").replace(/[^a-z0-9]+/g, "");
-
-/** A lookup for a person's excluded employers. "Gusto, Inc." and "gusto" are the same company. */
-export function companyExcluder(list: string[]): (company: string) => boolean {
-  const keys = new Set(list.map(companyKey).filter(Boolean));
-  return (company) => keys.size > 0 && keys.has(companyKey(company));
-}
+export { companyExcluder } from "@kestrel/shared";
 
 /** Whole-word, case-insensitive match of a person's "never show me these" title phrases. */
 export function titleExcluded(title: string, phrases: string[]): boolean {

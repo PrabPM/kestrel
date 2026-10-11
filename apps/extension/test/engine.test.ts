@@ -4,6 +4,7 @@ import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 import { runAutofill, type FillReport, type ReportItem } from "../src/engine";
 import { findAdvanceButton } from "../src/engine/advance";
+import { findApplyControl } from "../src/engine/open";
 import { answers, profile } from "./profile";
 
 const fixture = (name: string, url: string) =>
@@ -192,5 +193,36 @@ describe("finding the submit button", () => {
     expect(findAdvanceButton(next)).toMatchObject({ kind: "next" });
     const wd = page(`<button data-automation-id="pageFooterNextButton">Submit</button>`);
     expect(findAdvanceButton(wd)).toMatchObject({ kind: "submit" });
+  });
+});
+
+describe("opening the form from a posting", () => {
+  const page = (body: string, url = "https://acme.example.com/jobs/1") => new JSDOM(`<!doctype html><body>${body}</body>`, { url, pretendToBeVisual: true }).window.document;
+  // jsdom lays nothing out, so every element reports no box: give the ones under test a box.
+  const boxed = (doc: Document) => { for (const el of Array.from(doc.querySelectorAll<HTMLElement>("a, button, input"))) el.getClientRects = () => [{}] as unknown as DOMRectList; return doc; };
+
+  it("finds BambooHR's Apply button by its own hook", () => {
+    const doc = boxed(page(`<button data-bi-id="careers-site-apply-button">Apply for This Job</button>`, "https://acme.bamboohr.com/careers/61"));
+    expect(findApplyControl(doc, "bamboohr")?.textContent).toBe("Apply for This Job");
+  });
+
+  it("finds a plainly labelled Apply control on a site it does not know", () => {
+    const doc = boxed(page(`<a href="/about">About</a><a href="/jobs/1/apply">Apply now →</a>`));
+    expect(findApplyControl(doc, "generic")?.getAttribute("href")).toBe("/jobs/1/apply");
+  });
+
+  it("never takes a shortcut that hands the application to another service", () => {
+    const doc = boxed(page(`<a href="https://www.linkedin.com/apply?x=1">Apply</a><button class="indeed-apply-button">Apply now</button><a href="mailto:jobs@acme.example.com">Apply</a>`));
+    expect(findApplyControl(doc, "generic")).toBeNull();
+  });
+
+  it("never takes a form's own submit button", () => {
+    const doc = boxed(page(`<form><input name="first_name"><input name="email" type="email"><textarea name="why"></textarea><button type="submit">Apply</button></form>`));
+    expect(findApplyControl(doc, "generic")).toBeNull();
+  });
+
+  it("ignores controls that are hidden or switched off", () => {
+    const doc = boxed(page(`<button disabled>Apply</button><div hidden><button>Apply now</button></div>`));
+    expect(findApplyControl(doc, "generic")).toBeNull();
   });
 });

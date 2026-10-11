@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { ProfileSchema, SENSITIVE_KEYS, classifyField, type Draft, type DraftQuestion, type Profile } from "@kestrel/shared";
 import { termsIn } from "../jobs/lexicon";
-import { provider, structured } from "./index";
+import { backendFor, structured, type Backend } from "./index";
+import { KIND_LABEL, retrieve, tokens, withhold, type Doc, type Held } from "./knowledge";
 import { mockDraft } from "./mock";
+import { VOICE, humanize, unbacked } from "./voice";
 
 export interface JobContext { title?: string; company?: string; description?: string }
 
@@ -18,42 +20,104 @@ const profileBrief = (p: Profile) =>
 const DraftsSchema = z.object({
   drafts: z.array(z.object({
     id: z.string(),
-    answer: z.string().describe("The answer text, or for choice questions the exact text of one option. Empty when not grounded."),
-    grounded: z.boolean().describe("True only if every fact in the answer comes from the candidate profile."),
-    note: z.string().describe("When not grounded: one short sentence telling the candidate what is missing. Otherwise empty."),
+    answer: z.string().default("").describe("The answer text, or for choice questions the exact text of one option. Empty when not grounded."),
+    grounded: z.boolean().optional().describe("True only if every fact in the answer comes from the candidate's profile or history."),
+    note: z.string().optional().describe("When not grounded: one short sentence telling the candidate what is missing. Otherwise empty."),
   })),
 });
 
-const DRAFT_SYSTEM = `You draft answers to employer application questions for a job candidate, using their profile and the posting.
+const DRAFT_SYSTEM = `You answer the questions on a job application for a candidate, from their profile and their own history.
 
 Rules that override everything else:
-- Use only facts present in the candidate profile. Never invent employers, titles, dates, metrics, tools, degrees or opinions about the employer's product.
-- If the profile does not contain what a question needs, do not guess: return an empty answer with grounded=false and say what is missing.
+- Use only facts present in the candidate's profile and history. Never invent employers, titles, dates, metrics, tools, degrees, customers or opinions about the employer's product.
+- Each passage of history says what it is. "Work experience" is work for an employer. "Personal project" is the candidate's own build: never present it as work done for an employer, and say it was a personal project when you use it.
+- A passage marked PROPOSAL is an idea or a plan. Never present it as something the candidate did or shipped. Use it only when a question asks what they would do.
+- "Boundaries" are limits the candidate has set on what may be said, and they override the passages. Where one says a detail is not established or that the records disagree, leave that detail out even if a passage states it, and describe the work without it. Where one gives a wording ("Put it only this way: …"), use that wording for that detail.
+- For dates, job titles, employers and degrees the profile is the record. Where a passage differs from it, follow the profile or leave the detail out.
+- If the profile and history do not contain what a question needs, do not guess: return an empty answer with grounded=false and say in one sentence what is missing.
 - Never answer questions about work authorization, visa sponsorship, citizenship, demographics, disability, veteran status, criminal history, references or legal agreements. Return grounded=false for those.
-- For choice questions, the answer must be exactly one of the provided options, and only when the profile settles it.
+- For choice questions, the answer must be exactly one of the provided options, and only when the history settles it. Say yes to having an experience or a skill only when a passage shows it. Do not say no because nothing mentions it: return grounded=false instead. Say no only when the profile contradicts it outright (the question asks for ten years and the profile shows five).
 
-Style: first person, specific, plain. Lead with the outcome and the number when the profile has one. No flattery of the employer, no filler openings, no buzzwords. Two to five sentences unless a length limit says otherwise; respect maxLength in characters.`;
+${VOICE}`;
 
-export async function draftAnswers(questions: DraftQuestion[], profile: Profile, job: JobContext): Promise<Draft[]> {
+export interface DraftContext {
+  /** The candidate's own documents, searched for what each question needs. */
+  documents?: Doc[];
+  /** Answers the candidate has written themselves: the register to match, and facts in their own words. */
+  samples?: Array<{ question: string; answer: string }>;
+  /** The text of their resume. */
+  resume?: string;
+  /** Which model answers for this account (see backendFor). Left out, it is what anyone gets. */
+  backend?: Backend;
+}
+
+/** What goes to the model for one batch of questions: the passages chosen, what must not be said, and samples of the candidate's own writing. */
+export function draftPrompt(questions: DraftQuestion[], profile: Profile, job: JobContext, ctx: DraftContext = {}): { user: string; evidence: string; passages: number; held: Held[] } {
+  const docs: Doc[] = [...(ctx.documents ?? []), ...(ctx.resume?.trim() ? [{ id: "resume", title: "Resume", kind: "work" as const, text: ctx.resume }] : [])];
+  // Each question is searched for on its own; the role only tilts the choice between two equally good passages.
+  const found = retrieve(docs, questions.map((q) => q.label), { budget: 1900, context: job.title ?? "", ignore: job.company ?? "" });
+  const short = (label: string) => (label.length > 70 ? `${label.slice(0, 67)}…` : label);
+  const history = found.passages.map((p, i) => `[${i + 1}] ${KIND_LABEL[p.kind]}${p.proposed ? " · PROPOSAL (an idea the candidate set out, not something done)" : ""} · ${p.path}${found.asked[i]?.length ? `\nChosen for: ${found.asked[i].map((n) => `“${short(questions[n].label)}”`).join(", ")}` : ""}\n${p.text}`).join("\n\n");
+  // The candidate's own longer answers show how they write. The nearest two or three to these questions, never the whole set.
+  const pool = (ctx.samples ?? []).filter((a) => a.answer.trim().split(/\s+/).length >= 18);
+  const want = new Set(questions.flatMap((q) => tokens(q.label)));
+  const samples = pool.map((a) => ({ a, s: tokens(a.question).filter((t) => want.has(t)).length })).sort((x, y) => y.s - x.s).slice(0, 3).map(({ a }) => a);
+  const user = [
+    `<candidate_profile>\n${profileBrief(profile)}\n</candidate_profile>`,
+    history ? `<history>\nPassages from the candidate's own record, each chosen for the question it names. A question with no passage has nothing in the record: answer it from the profile, or not at all.\n\n${history}\n</history>` : "",
+    found.boundaries.length ? `<boundaries>\nLimits the candidate has set on what may be said about the passages above.\n\n${found.boundaries.map((c) => `- ${c}`).join("\n")}\n</boundaries>` : "",
+    samples.length ? `<candidate_writing>\nAnswers the candidate wrote themselves. Match how they write. Their content is theirs to reuse where a question asks the same thing.\n\n${samples.map((a) => `Q: ${a.question}\nA: ${a.answer}`).join("\n\n")}\n</candidate_writing>` : "",
+    `<job>\n${JSON.stringify({ title: job.title, company: job.company, description: (job.description || "").slice(0, 3500) })}\n</job>`,
+    `<questions>\n${JSON.stringify(questions)}\n</questions>`,
+    "Return one draft per question id.",
+  ].filter(Boolean).join("\n\n");
+  // Everything a figure in an answer may legitimately come from.
+  const evidence = [profileBrief(profile), ctx.resume ?? "", history, samples.map((a) => a.answer).join("\n"), job.title ?? "", job.description ?? "", questions.map((q) => `${q.label} ${(q.options ?? []).join(" ")}`).join("\n")].join("\n");
+  return { user, evidence, passages: found.passages.length, held: found.held };
+}
+
+export async function draftAnswers(questions: DraftQuestion[], profile: Profile, job: JobContext, ctx: DraftContext = {}): Promise<Draft[]> {
   // Sensitive questions never reach a model, whatever the caller sent.
   const safe = questions.filter((q) => !SENSITIVE_KEYS.has(classifyField({ label: q.label, choice: q.kind === "choice" }).key));
   const refused: Draft[] = questions.filter((q) => !safe.includes(q)).map((q) => ({ id: q.id, answer: "", grounded: false, note: "Eligibility and legal questions are never drafted" }));
   if (!safe.length) return refused;
-  if (provider() === "mock") return [...mockDraft(safe, { profile, job }), ...refused];
-
-  const out = await structured({
-    system: DRAFT_SYSTEM,
-    user: `<candidate_profile>\n${profileBrief(profile)}\n</candidate_profile>\n\n<job>\n${JSON.stringify({ title: job.title, company: job.company, description: (job.description || "").slice(0, 6000) })}\n</job>\n\n<questions>\n${JSON.stringify(safe)}\n</questions>\n\nReturn one draft per question id.`,
-    schema: DraftsSchema,
-    effort: "medium",
+  const backend = ctx.backend ?? backendFor(null);
+  // The built-in drafter's sentences are held to the same standard as a model's.
+  const builtIn = (): Draft[] => mockDraft(safe, { profile, job }).map((d) => {
+    const q = safe.find((x) => x.id === d.id);
+    return d.grounded && q?.kind === "text" ? { ...d, answer: humanize(d.answer, q.maxLength) } : d;
   });
+  if (backend.provider === "mock") return [...builtIn(), ...refused];
+
+  const { user, evidence, held } = draftPrompt(safe, profile, job, ctx);
+  let out: z.infer<typeof DraftsSchema>;
+  try {
+    out = await structured({ system: DRAFT_SYSTEM, user, schema: DraftsSchema, effort: "medium" }, backend);
+  } catch (e) {
+    // Free models are busy at times. The form still gets what the built-in drafter can do, rather than nothing.
+    if (backend.provider !== "gateway") throw e;
+    console.warn("[drafts]", e instanceof Error ? e.message : e);
+    return [...builtIn(), ...refused];
+  }
   const byId = new Map(out.drafts.map((d) => [d.id, d]));
   const drafts = safe.map((q): Draft => {
     const d = byId.get(q.id);
-    if (!d || !d.grounded || !d.answer.trim()) return { id: q.id, answer: "", grounded: false, note: d?.note || "Your profile does not cover this" };
-    // A choice answer that is not literally one of the options is treated as no answer.
-    if (q.kind === "choice" && !(q.options ?? []).includes(d.answer)) return { id: q.id, answer: "", grounded: false, note: "No option clearly follows from your profile" };
-    return { id: q.id, answer: q.maxLength ? d.answer.slice(0, q.maxLength) : d.answer, grounded: true };
+    const none = (note: string): Draft => ({ id: q.id, answer: "", grounded: false, note });
+    if (!d || d.grounded === false || !d.answer.trim()) return none(d?.note || "Your profile does not cover this");
+    if (q.kind === "choice") {
+      // The option itself, as the form spells it; an answer that is not one of them is no answer.
+      const said = d.answer.trim().toLowerCase().replace(/[.\s]+$/, "");
+      const option = (q.options ?? []).find((o) => o.trim().toLowerCase().replace(/[.\s]+$/, "") === said);
+      return option ? { id: q.id, answer: option, grounded: true } : none("No option clearly follows from your profile");
+    }
+    // A figure the candidate's own records disagree on is taken out, with the sentence that states it.
+    const kept = withhold(humanize(d.answer, q.maxLength), held);
+    const answer = kept.text;
+    if (!answer) return none(kept.removed.length ? `The draft leaned on a figure your own records disagree on (${kept.removed.slice(0, 3).join(", ")}). Settle it under Your history, or answer this one yourself.` : "Your profile does not cover this");
+    // A figure that is nowhere in the candidate's own record is not theirs to claim.
+    const loose = unbacked(answer, evidence);
+    if (loose.length) return none(`The draft stated a figure that is not in your history (${loose.slice(0, 3).join(", ")}), so it was dropped. Answer this one yourself.`);
+    return { id: q.id, answer, grounded: true };
   });
   return [...drafts, ...refused];
 }
@@ -76,13 +140,14 @@ const ParsedSchema = z.object({
   yearsExperience: z.number().describe("Whole years of professional experience; 0 if unclear"),
 });
 
-export async function parseResume(text: string): Promise<{ profile: Partial<Profile>; via: "model" | "heuristic" }> {
-  if (provider() !== "mock" && text.trim().length > 80) {
+export async function parseResume(text: string, backend: Backend = backendFor(null)): Promise<{ profile: Partial<Profile>; via: "model" | "heuristic" }> {
+  // A whole resume, contact details and all, is not something to hand a free endpoint: those may keep what they are sent.
+  if (backend.provider !== "mock" && backend.provider !== "gateway" && text.trim().length > 80) {
     const r = await structured({
       system: "Extract a structured profile from the resume text. Copy facts exactly as written; use an empty string (or empty list) for anything the resume does not state. Do not infer work authorization, demographics or anything else that is not written down. Most recent experience first. Keep each bullet as written.",
       user: `<resume>\n${text.slice(0, 30000)}\n</resume>`,
       schema: ParsedSchema,
-    });
+    }, backend);
     return { profile: toProfile(r), via: "model" };
   }
   return { profile: heuristicParse(text), via: "heuristic" };
@@ -198,7 +263,7 @@ export interface Tailored {
 
 const numbers = (s: string) => new Set((s.match(/\d+(?:[.,]\d+)?%?x?/g) ?? []).map((n) => n.replace(/,/g, "")));
 
-export async function tailorResume(profile: Profile, job: JobContext): Promise<Tailored> {
+export async function tailorResume(profile: Profile, job: JobContext, backend: Backend = backendFor(null)): Promise<Tailored> {
   const jd = `${job.title ?? ""}\n${job.description ?? ""}`;
   const wanted = termsIn(jd).filter((t) => t !== "MBA" && t !== "CS degree");
   const mine = new Set(termsIn([profile.basics.summary, profile.skills.join(", "), ...profile.experience.flatMap((e) => e.bullets)].join("\n")));
@@ -206,7 +271,7 @@ export async function tailorResume(profile: Profile, job: JobContext): Promise<T
   const missing = wanted.filter((t) => !mine.has(t));
   const rank = (s: string) => termsIn(s).filter((t) => wanted.includes(t)).length;
 
-  if (provider() === "mock") {
+  if (backend.provider === "mock") {
     // Without a model nothing is rewritten: we only reorder what is already true toward what the posting asks for.
     const cur = profile.experience[0];
     return {
@@ -226,7 +291,7 @@ Write bullets impact-first: outcome and number, then how. One line each, strong 
     user: `<profile>\n${profileBrief(profile)}\n</profile>\n\n<job>\n${JSON.stringify({ title: job.title, company: job.company, description: (job.description || "").slice(0, 8000) })}\n</job>`,
     schema: TailorSchema,
     effort: "medium",
-  });
+  }, backend);
 
   // Trust but verify: anything the model added that we can check mechanically is removed or flagged.
   const skillSet = new Set(profile.skills.map((s) => s.toLowerCase()));

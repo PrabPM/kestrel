@@ -1,6 +1,6 @@
 import {
   KEY_LABELS, MEMORY_AUTO, SENSITIVE_KEYS, bestMemoryMatch, classifyByOptions, classifyField, classifySectionField, displayValue,
-  parseYearMonth, pickLocationOption, resolveSectionValue, resolveValue,
+  parseYearMonth, pickLocationOption, resolveChoice, resolveSectionValue, resolveValue,
   type FieldKey, type FillStats, type Profile, type SavedAnswer,
 } from "@kestrel/shared";
 import { detectAts, type AtsId, type AtsInfo } from "./ats";
@@ -79,6 +79,15 @@ function looksLikeDialCodes(f: Field): boolean {
   return f.options.length >= 5 && f.options.filter((o) => /\+\d{1,4}\b/.test(o)).length / f.options.length > 0.8;
 }
 
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** A date asked for in pieces, each its own control ("Start date month", "End date year"): which piece is this one? */
+function datePart(f: Field): "month" | "year" | null {
+  const l = `${f.label} ${f.id}`.toLowerCase();
+  if (/\bmonth\b/.test(l) && !/\byear\b/.test(l)) return "month";
+  if (/\byear\b/.test(l) && !/\bmonth\b/.test(l)) return "year";
+  return null;
+}
+
 /** Does this text box expect a calendar date rather than words? */
 function wantsDate(f: Field): boolean {
   return f.inputType === "date" || f.inputType === "month" || /\b(mm|dd|yyyy)\b/i.test(f.el.getAttribute("placeholder") || "") || !!f.el.closest("[class*='datepicker' i], [class*='date-picker' i]");
@@ -101,7 +110,7 @@ function classify(f: Field, soleFile: boolean, ats: AtsId): { key: FieldKey; why
     const sk = classifySectionField(f.section.kind, f.label);
     if (sk) return { key: sk, index: f.section.index };
   }
-  const c = classifyField({ label: f.label, name: f.name, id: f.id, autocomplete: f.autocomplete, type: f.inputType, choice: CHOICE_KINDS.has(f.kind) || f.kind === "checkbox" || f.kind === "checkbox_group" });
+  const c = classifyField({ label: f.label, name: f.name, id: f.id, autocomplete: f.autocomplete, type: f.inputType, choice: CHOICE_KINDS.has(f.kind) || f.kind === "checkbox" || f.kind === "checkbox_group", options: f.options });
   if (CHOICE_KINDS.has(f.kind) && (c.key === "custom" || c.key === "phone" || c.key === "country") && looksLikeDialCodes(f)) return { key: "phone_country", index: 0 };
   if (f.section && PERSONAL_KEYS.has(c.key)) return { key: "custom", index: 0 };
   if (c.key === "custom" || c.key === "restricted" || c.key === "work_authorization" || c.key === "phone") {
@@ -235,6 +244,21 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
       if (!ym) return done("unanswered", { reason: "Date not in your profile" });
       return from(await writeDateParts(f, ym, bridge), "profile");
     }
+    // A date split over two controls (Greenhouse's education block): the month from a list, the year typed.
+    const part = (key === "edu_start" || key === "edu_end" || key === "exp_start" || key === "exp_end") ? datePart(f) : null;
+    if (part) {
+      const ym = parseYearMonth(resolved.value);
+      const want = part === "year" ? ym?.year : ym?.month;
+      if (!want) return done("unanswered", { reason: part === "month" ? "Your profile has only the year for this date — pick the month yourself" : "Date not in your profile" });
+      if (!CHOICE_KINDS.has(f.kind)) return from(await writeText(f, want, bridge), "profile");
+      const name = MONTHS[Number(want) - 1] ?? "";
+      for (const say of part === "month" ? [name, name.slice(0, 3), want, String(Number(want))] : [want]) {
+        const r = await writeChoice(f, "custom", say, bridge);
+        if (r.ok) return done("filled", { value: r.shown, source: "profile" });
+        if (!r.noMatch) return done("failed", { reason: r.reason });
+      }
+      return done("unanswered", { reason: "This list has no row for that date — pick it yourself" });
+    }
     // An address is typed, never picked: a box that suggests addresses as you type (Paylocity, Breezy,
     // Teamtailor) still takes the text, and the nearest suggestion to a real address is someone else's.
     if (key === "address" && (f.kind === "combobox" || f.kind === "text")) {
@@ -243,9 +267,16 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
       return from(await writeText(f, line, bridge), "profile");
     }
     if (CHOICE_KINDS.has(f.kind) || f.kind === "checkbox_group") {
-      // Several flavours of "yes" (already there / will relocate): the profile says which is true.
-      const which = (key === "onsite" || key === "relocate") && resolved.value === "yes" ? pickLocationOption(f.label, f.options, profile, input.jobLocation) : -1;
+      // Lists that put the profile's question in their own words (a work-authorization status, several
+      // flavours of "yes": already there / will relocate): the profile says which row is true.
+      let which = (key === "onsite" || key === "relocate") && resolved.value === "yes" ? pickLocationOption(f.label, f.options, profile, input.jobLocation) : -1;
+      if (which < 0 && f.options.length) which = resolveChoice(key, f.label, f.options, profile, { jobLocation: input.jobLocation });
       let r = which >= 0 ? await writeChoice(f, "custom", f.options[which], bridge) : await writeChoice(f, key, resolved.value, bridge);
+      // A list that only shows its rows once opened: the same reading, now that they are known.
+      if (!r.ok && r.noMatch && r.options?.length) {
+        const late = resolveChoice(key, f.label, r.options, profile, { jobLocation: input.jobLocation });
+        if (late >= 0) r = await writeChoice(f, "custom", r.options[late], bridge);
+      }
       // U.S. forms that ask "Ethnicity" and "Race" separately mean Hispanic-or-not by the first.
       if (!r.ok && r.noMatch && key === "race" && /ethnic/i.test(f.label) && !/\brace\b/i.test(f.label)) {
         const h = resolveValue("hispanic", profile);
@@ -291,6 +322,11 @@ async function custom(f: Field, item: ReportItem, input: EngineInput): Promise<R
   if (!hit) {
     item.status = "unanswered";
     if (item.key !== "custom") item.reason = "Not in your profile yet";
+    // A list that only shows its rows once opened: look, so that a drafted answer (and the candidate) can pick from them.
+    if (write && !item.options?.length && (f.kind === "combobox" || f.kind === "listbox_button")) {
+      const peek = await writeChoice(f, "custom", "\u0000", input.bridge).catch(() => null);
+      if (peek && !peek.ok && peek.options?.length && peek.options.length <= 60) item.options = peek.options;
+    }
     return item;
   }
   const answer = hit.item.answer;
@@ -425,11 +461,12 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
 }
 
 /** Insert one answer (an accepted suggestion or AI draft) into a previously reported field. */
-export async function applyAnswer(doc: Document, uidValue: string, answer: string, bridge?: Bridge): Promise<WriteResult> {
+export async function applyAnswer(doc: Document, uidValue: string, answer: string, bridge?: Bridge, key: FieldKey = "custom"): Promise<WriteResult> {
   const f = discoverFields(doc).find((x) => x.uid === uidValue);
   if (!f) return { ok: false, reason: "This field is no longer on the page" };
   if (f.kind === "checkbox_group") return writeCheckboxGroup(f, answer);
-  if (CHOICE_KINDS.has(f.kind)) return writeChoice(f, "custom", answer, bridge);
+  // `key` says what kind of answer this is, so the right row is found whatever the form calls it ("I agree" for a yes to an acknowledgement).
+  if (CHOICE_KINDS.has(f.kind)) return writeChoice(f, key, answer, bridge);
   if (f.kind === "checkbox") return writeCheckbox(f, /^(yes|checked|true)$/i.test(answer));
   return writeText(f, answer, bridge);
 }

@@ -1,4 +1,5 @@
-import { ConnectExtension } from "@/components/client";
+import Link from "next/link";
+import { ConnectExtension, JobSitePassword } from "@/components/client";
 import { requireUser } from "@/lib/auth";
 
 export const metadata = { title: "Extension" };
@@ -30,10 +31,17 @@ export default async function ExtensionPage() {
       </section>
 
       <section className="card p-6">
-        <h2 className="font-display text-2xl">3. Try it somewhere safe</h2>
+        <h2 className="font-display text-2xl">3. Accounts on employers' sites</h2>
+        <p className="mt-1 text-sm text-mute">Workday, iCIMS, Oracle, SuccessFactors, UKG and others only show their form to someone signed in to an account on that employer's site. If you have told Kestrel it may (<Link className="underline" href="/app/profile">Profile → Employer-site accounts</Link>), it registers you there the first time and signs in after that. The password it uses is kept by the extension in this browser, and is never sent to Kestrel.</p>
+        <div className="mt-4"><JobSitePassword /></div>
+      </section>
+
+      <section className="card p-6">
+        <h2 className="font-display text-2xl">4. Try it somewhere safe</h2>
         <p className="mt-1 text-sm text-mute">These are forms hosted by Kestrel that behave like real applicant systems. Nothing leaves this app, so you can see exactly what the extension does — including a submission — before using it on a real one.</p>
         <div className="mt-4 flex flex-wrap gap-2">
           <a className="btn" href="/practice/workday.html" target="_blank" rel="noreferrer">Multi-step practice application</a>
+          <a className="btn" href="/practice/workday.html?account=1" target="_blank" rel="noreferrer">…with an account page in front</a>
           <a className="btn" href="/practice/apply.html?job=practice:acme:tpm" target="_blank" rel="noreferrer">One-page practice application</a>
           <a className="btn btn-ghost" href="/practice">What the practice employer received</a>
         </div>
@@ -44,6 +52,7 @@ export default async function ExtensionPage() {
         <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm">
           <li>It runs automatically only on applicant-system sites (Workday, Greenhouse, Lever, Ashby and similar) and on this app. Anywhere else it does nothing until you click its toolbar button.</li>
           <li>It fills fields; in Autopilot's submit mode it also presses Next and Submit. It does not read your email, browsing history or other tabs.</li>
+          <li>It signs in to an employer's site only if you allowed that, only with the password you saved here, and never tries a password twice. It never answers a CAPTCHA.</li>
           <li>Eligibility and self-identification answers are sent only to a form that asks for them, and only the values you set.</li>
         </ul>
       </section>

@@ -126,6 +126,16 @@ export function resolveValue(key: FieldKey, p: Profile): Resolved {
     case "sponsorship": return v(p.eligibility.needsSponsorship);
     case "over_18": return v(p.eligibility.over18);
     case "us_citizen": return v(p.eligibility.usCitizen);
+    // A citizen is a U.S. person; nothing else about a candidate settles it.
+    case "us_person": return v(p.eligibility.usPerson ?? (p.eligibility.usCitizen === "yes" ? "yes" : null));
+    case "clearance": return v(p.eligibility.holdsClearance);
+    case "citizenship": return v(p.eligibility.citizenship);
+    case "non_compete": return v(p.standing.nonCompete);
+    case "background_check": return v(p.standing.backgroundCheck);
+    case "conviction": return v(p.standing.conviction);
+    case "conflict_of_interest": return v(p.standing.conflictOfInterest);
+    case "lgbtq": return v(p.demographics.lgbtq);
+    case "transgender": return v(p.demographics.transgender);
     // Only ever "yes": declining an acknowledgement is not something to do on someone's behalf.
     case "acknowledgement": return v(p.standing.acknowledge === "yes" ? "yes" : "");
     case "previous_employee": return v(p.standing.previouslyEmployed);
@@ -178,15 +188,24 @@ export function parseYearMonth(s: string): { year: string; month: string; day?: 
 function yesNoIndex(value: string, options: string[]): number {
   const yes: number[] = [];
   const no: number[] = [];
+  const other = { yes: [] as number[], no: [] as number[] };
   options.forEach((o, i) => {
     const n = norm(o);
     if (!n || DECLINE.test(n)) return; // blank placeholder rows are not answers
     if (/^(yes|y|true)\b/.test(n)) yes.push(i);
     else if (/^(no|n|false)\b/.test(n)) no.push(i);
-    else if (NEGATED.test(n)) no.push(i);
-    else yes.push(i);
+    else if (NEGATED.test(n)) other.no.push(i);
+    else other.yes.push(i);
   });
-  const pool = value === "yes" ? yes : no;
+  // Rows that say yes or no outright come first. A list with none ("I am authorized" / "I am not authorized")
+  // is read by its wording instead; beside a real Yes and No, a third row ("Complicated", "Not sure") is neither.
+  let pool = value === "yes" ? yes : no;
+  if (!yes.length && !no.length) pool = value === "yes" ? other.yes : other.no;
+  if (pool.length > 1) {
+    // "Yes" beside "Yes, but I may need flexibility": the plain one is the unqualified answer.
+    const bare = pool.filter((i) => /^(yes|no|y|n|true|false)[.!]?$/.test(norm(options[i])));
+    if (bare.length === 1) return bare[0];
+  }
   // Exactly one candidate, or we refuse: an ambiguous yes/no is not ours to pick.
   return pool.length === 1 ? pool[0] : -1;
 }
@@ -243,7 +262,7 @@ const DEGREE_PATTERNS: Array<[RegExp, RegExp]> = [
  * when they fall in the same family.
  */
 const SOURCE_FAMILIES: RegExp[] = [
-  /careers? ?(site|page|website|portal)|(company|corporate|employer|our|organi[sz]ation'?s?) (careers? )?(web ?)?(site|page)|^(web ?site|company web ?page)$/i,
+  /carr?eer'?s? ?(site|page|website|portal)|(company|corporate|employer|our|organi[sz]ation'?s?) (carr?eer'?s? )?(web ?)?(site|page)|^(web ?site|company web ?page)$/i,
   /linked ?in/i,
   /\bindeed\b/i,
   /glassdoor/i,
@@ -264,10 +283,17 @@ function sourceIndex(value: string, options: string[], employer = ""): number {
   // Two rows of the same family ("Employee Referral", "Friend or Family Member") is the form being finer than the answer: ask.
   if (hits.length) return hits.length === 1 ? hits[0] : -1;
   // "The company's careers page" is also the row that simply names the employer or its site ("ACME.COM").
-  if (family === SOURCE_FAMILIES[0] && employer) {
-    const words = employer.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !COMPANY_NOISE.test(w) && !/^\d+$/.test(w));
-    const own = options.map((o, i) => (o && words.some((w) => o.toLowerCase().includes(w)) ? i : -1)).filter((i) => i >= 0);
-    if (own.length === 1) return own[0];
+  if (family === SOURCE_FAMILIES[0]) {
+    // "Acme website", "Acme's careers page", "acme.com": the employer's own site, named after the employer.
+    const site = options.map((o, i) => (o && /\b(web ?site|web ?page|carr?eer'?s? ?(page|site))\b/i.test(o) && !/job (board|site)|linkedin|indeed|glassdoor/i.test(o) ? i : -1)).filter((i) => i >= 0);
+    if (site.length === 1) return site[0];
+    if (employer) {
+      const words = employer.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !COMPANY_NOISE.test(w) && !/^\d+$/.test(w));
+      const own = options.map((o, i) => (o && words.some((w) => o.toLowerCase().includes(w)) ? i : -1)).filter((i) => i >= 0);
+      if (own.length === 1) return own[0];
+      const ownSite = own.filter((i) => site.includes(i));
+      if (ownSite.length === 1) return ownSite[0];
+    }
   }
   return -1;
 }
@@ -326,7 +352,7 @@ export function matchOption(key: FieldKey, value: string, options: string[], con
 
   if (key === "acknowledgement") {
     // The affirmative option: "Yes", "I agree", "I acknowledge", "Accept". Never the refusal.
-    const hits = options.map((o, i) => (/^(yes|i (agree|acknowledge|consent|accept|confirm|understand|certify)|agree|accept|acknowledge|confirm)\b/i.test(o.trim()) && !/\b(do not|don'?t|not)\b/i.test(o) ? i : -1)).filter((i) => i >= 0);
+    const hits = options.map((o, i) => (/^(yes|i (agree|acknowledge|consent|accept|confirm|understand|certify|attest|have read|do)|agree[ds]?|accept(ed|s)?|acknowledged?|confirm(ed)?|consent|understood)\b/i.test(o.trim()) && !/\b(do not|don'?t|not|decline|disagree)\b/i.test(o) ? i : -1)).filter((i) => i >= 0);
     return hits.length === 1 ? hits[0] : -1;
   }
 
@@ -351,7 +377,11 @@ export function matchOption(key: FieldKey, value: string, options: string[], con
     const ns = options.map((o) => o.trim().toLowerCase());
     let i = ns.indexOf(full.toLowerCase());
     if (i < 0 && code) i = ns.indexOf(code.toLowerCase());
-    return i >= 0 ? i : fuzzyIndex(full, options);
+    if (i >= 0) return i;
+    // The name with a country or a code around it: "(US) California", "California (CA)", "US - California".
+    const whole = new RegExp(`(^|[\\s(,/-])${full.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[\\s),/-])`);
+    const named = ns.map((o, n) => (whole.test(o) && o.length <= full.length + 14 ? n : -1)).filter((n) => n >= 0);
+    return named.length === 1 ? named[0] : fuzzyIndex(full, options);
   }
 
   if (key === "country") {
@@ -389,10 +419,137 @@ export function matchOption(key: FieldKey, value: string, options: string[], con
 
   if (key === "how_heard") {
     const exact = fuzzyIndex(value, options);
-    return exact >= 0 ? exact : sourceIndex(value, options, context.employer);
+    if (exact >= 0) return exact;
+    const family = sourceIndex(value, options, context.employer);
+    if (family >= 0) return family;
+    // No row for where the candidate found the role: "Other" says so truthfully, and is the row meant for it.
+    const other = options.map((o, i) => (/^other\b/i.test(o.trim()) ? i : -1)).filter((i) => i >= 0);
+    return other.length === 1 ? other[0] : -1;
   }
 
+  if (key === "notice_period") return noticeIndex(value, options);
+
   return fuzzyIndex(value, options);
+}
+
+/** "2 weeks", "30 days", "1 month", "immediately" → days. */
+function noticeDays(s: string): number | null {
+  const t = s.toLowerCase();
+  if (/immediate|right away|none|no notice|asap|\b0\b/.test(t)) return 0;
+  const m = /(\d+(?:\.\d+)?)\s*(day|week|month)/.exec(t);
+  if (!m) return null;
+  return Math.round(Number(m[1]) * (m[2] === "day" ? 1 : m[2] === "week" ? 7 : 30));
+}
+
+/** A notice period against a list of ranges: "0 to 1 month | 2 months | 3+ months", "Immediate | Within 30 days | 30 - 60 Days". */
+function noticeIndex(value: string, options: string[]): number {
+  const exact = fuzzyIndex(value, options);
+  if (exact >= 0) return exact;
+  const days = noticeDays(value);
+  if (days == null) return -1;
+  const unit = (u: string) => (u.startsWith("day") ? 1 : u.startsWith("week") ? 7 : 30);
+  const hits = options.map((o, i) => {
+    const t = o.toLowerCase();
+    if (!t.trim()) return -1;
+    if (/immediate|right away|no notice|available now/.test(t)) return days === 0 ? i : -1;
+    let m = /(\d+)\s*(?:-|–|to)\s*(\d+)\s*(day|week|month)/.exec(t);
+    if (m) return days >= Number(m[1]) * unit(m[3]) && days <= Number(m[2]) * unit(m[3]) ? i : -1;
+    m = /(?:within|less than|under|up to|<)\s*(\d+)\s*(day|week|month)/.exec(t);
+    if (m) return days <= Number(m[1]) * unit(m[2]) ? i : -1;
+    m = /(\d+)\s*\+\s*(day|week|month)|(?:more than|over|>)\s*(\d+)\s*(day|week|month)/.exec(t);
+    if (m) return days >= Number(m[1] ?? m[3]) * unit(m[2] ?? m[4]) ? i : -1;
+    m = /^(\d+)\s*(day|week|month)s?$/.exec(t.trim());
+    if (m) return Math.abs(days - Number(m[1]) * unit(m[2])) <= 3 ? i : -1;
+    return -1;
+  }).filter((i) => i >= 0);
+  // Ranges that touch ("0 to 1 month", "Within 30 days") can both hold: the first is the tighter one.
+  return hits.length ? hits[0] : -1;
+}
+
+const COUNTRY_WORDS: Array<[RegExp, RegExp]> = [
+  [/united states|^usa?$|u\.s\.?a?\.?$|america/i, /\b(united states|u\.?s\.?a?\.?|america)\b/i],
+  [/canada/i, /\bcanada\b/i],
+  [/united kingdom|^uk$|great britain|england/i, /\b(united kingdom|u\.?k\.?|great britain|england|britain)\b/i],
+  [/germany|deutschland/i, /\b(germany|deutschland)\b/i],
+  [/india/i, /\bindia\b/i],
+  [/australia/i, /\baustralia\b/i],
+  [/ireland/i, /\bireland\b/i],
+  [/france/i, /\bfrance\b/i],
+  [/netherlands/i, /\b(netherlands|holland)\b/i],
+  [/singapore/i, /\bsingapore\b/i],
+];
+const ANY_COUNTRY = /\b(united states|u\.?s\.?a?\.?|america|canada|mexico|united kingdom|u\.?k\.?|england|ireland|germany|france|spain|italy|netherlands|poland|portugal|sweden|india|singapore|australia|japan|china|brazil|israel|emea|europe|european union|eu\b|apac|latam)\b/i;
+
+/**
+ * Lists that ask one of the profile's questions in their own words, where "yes" and "no" are not on
+ * offer: a work-authorization status, "do you live here or will you move?", "are you based in the US
+ * or Canada?". Each answer follows from what the candidate set, and only when exactly one row is
+ * consistent with it. Returns -1 otherwise: the candidate is asked.
+ */
+export function resolveChoice(key: FieldKey, question: string, options: string[], p: Profile, ctx: { jobLocation?: string } = {}): number {
+  const o = options.map((x) => (NO_CHOICE.test(x.trim()) ? "" : x.toLowerCase().replace(/[’‘]/g, "'")));
+  const only = (keep: (x: string, i: number) => boolean) => { const hits = o.map((x, i) => (x && keep(x, i) ? i : -1)).filter((i) => i >= 0); return hits.length === 1 ? hits[0] : -1; };
+  const q = question.toLowerCase();
+  const here = (p.basics.country || "").trim();
+  const mine = COUNTRY_WORDS.find(([own]) => own.test(here))?.[1] ?? null;
+  const usRole = /united states|\bu\.?s\.?a?\b|america/i.test(`${q} ${ctx.jobLocation ?? ""}`) || (!ANY_COUNTRY.test(`${q} ${ctx.jobLocation ?? ""}`.replace(/\bu\.?s\.?a?\b/gi, "")) && !!mine && /united states/i.test(here));
+
+  if (key === "work_authorization" || key === "sponsorship") {
+    // A plain Yes and No mean opposite things under these two questions: they are answered from the
+    // profile's own yes or no for that question, never read as statements here.
+    if (o.some((x) => /^(yes|no|y|n|true|false)[.!]?$/.test(x.trim()))) return -1;
+    const auth = p.eligibility.authorizedToWork;
+    const spons = p.eligibility.needsSponsorship;
+    if (auth !== "yes" || spons !== "no" || !mine) return -1; // anything else is a finer story than the profile tells
+    const NEEDS = /(need|require|requires)\w*.{0,40}sponsor|sponsorship (now|in the future)|seeking (work )?authori[sz]ation|not (currently )?(authori[sz]ed|eligible|legally)|do not (currently )?have|don't (currently )?have|i (am not|do not|don't)\b.{0,30}(authori[sz]|right to work|eligible)|visa (is )?(tied|dependent|expir)|temporary|student visa|\bopt\b|\bh-?1b\b|\btn\b|only for (my )?current employer|current employer|transfer required|^no\b|doesn't apply|does not apply|n\/a|not applicable|outside (of )?the/;
+    // A row that names a country other than the candidate's own, alone or beside it ("Canada & the United States").
+    const OTHER_COUNTRY = (x: string) => ANY_COUNTRY.test(x.replace(new RegExp(mine.source, "gi"), " ")) || /another country|other countr|not listed|elsewhere/.test(x);
+    // "…and won't need sponsorship" says the opposite of the words it contains.
+    const NO_NEED = /(won't|will not|do not|don't|does not|doesn't|never|not|no|without)( currently| now| ever)? (need|require|requiring|needing)\w*( \w+){0,3} sponsor\w*|(no|without) (visa )?sponsorship( (is )?(needed|required))?/g;
+    const free = (x: string) => !NEEDS.test(x.replace(NO_NEED, " ")) && !OTHER_COUNTRY(x) && !/both countries|in both/.test(x);
+    // A question about the right to work somewhere else is not one the profile answers.
+    if (!mine.test(q) && OTHER_COUNTRY(q)) return -1;
+    // Rows that only a citizen or permanent resident can pick are for those who said they are one.
+    const citizenOnly = (x: string) => /\bcitizen|nationality|permanent (resident|residen|basis)|green card|passport/.test(x);
+    const pool = o.map((x, i) => (x && free(x) ? i : -1)).filter((i) => i >= 0);
+    if (pool.length === 1) return citizenOnly(o[pool[0]]) && !(p.eligibility.usCitizen === "yes" && usRole) ? -1 : pool[0];
+    if (pool.length > 1 && p.eligibility.usCitizen === "yes" && usRole) {
+      const citizen = pool.filter((i) => citizenOnly(o[i]));
+      if (citizen.length === 1) return citizen[0];
+      // "Authorized for any employer" beside narrower rows.
+      const any = pool.filter((i) => /any employer|no restriction|without (restriction|sponsorship)|unrestricted|won't need|will not need|do not (need|require)|don't (need|require)/.test(o[i]));
+      if (any.length === 1) return any[0];
+    }
+    return -1;
+  }
+
+  if (key === "location" || key === "country") {
+    // "Are you based in the US or Canada?" / "Do you currently reside in the country where this position is located?"
+    if (!isYesNoList(o)) return -1;
+    if (!mine) return -1;
+    const named = ANY_COUNTRY.test(q);
+    if (named) return yesNoIndex(mine.test(q) ? "yes" : "no", options);
+    return -1;
+  }
+
+  if (key === "onsite" || key === "relocate") {
+    const which = pickLocationOption(question, options, p, ctx.jobLocation);
+    if (which >= 0) return which;
+    // "Yes | No | I already live there": the third row is for those who do.
+    const home = [p.basics.city, p.basics.region].filter(Boolean).map((s) => s.toLowerCase());
+    const livesThere = home.some((h) => h.length > 2 && `${q} ${(ctx.jobLocation ?? "").toLowerCase()}`.includes(h));
+    const already = only((x) => /already (live|located|based|in)\b|i('m| am) (already|currently) (in|based|located)|currently (live|located|based)/.test(x) && !/\bnot\b/.test(x));
+    if (livesThere && already >= 0) return already;
+    const stance = key === "onsite" ? p.standing.worksOnsite : p.extras.willingToRelocate;
+    if (stance === "yes" || stance === "no") return yesNoIndex(stance, options.map((x, i) => (i === already ? "" : x)));
+    return -1;
+  }
+  return -1;
+}
+
+function isYesNoList(o: string[]): boolean {
+  const real = o.filter(Boolean);
+  return real.length >= 2 && real.length <= 4 && real.some((x) => /^(yes|y|true)\b/.test(x)) && real.some((x) => /^(no|n|false)\b/.test(x));
 }
 
 /**

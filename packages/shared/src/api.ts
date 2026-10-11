@@ -54,6 +54,10 @@ export interface Draft {
 export interface DraftResponse {
   drafts: Draft[];
   draftsLeft: number | null;
+  /** The drafts are still being written: ask again with this ticket (GET /api/ext/draft?id=…). */
+  pending?: string;
+  /** What wrote them: "mock", "anthropic", or the gateway and model ("openrouter:google/gemma-…"). */
+  via?: string;
 }
 
 export interface FillStats {

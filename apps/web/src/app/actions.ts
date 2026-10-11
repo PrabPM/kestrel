@@ -10,9 +10,10 @@ import { getDb, schema } from "@/lib/db";
 import { DEFAULT_AUTOPILOT, type AutopilotSettings } from "@/lib/db/schema";
 import { ingest } from "@/lib/jobs/ingest";
 import { FAMILY_IDS, companyExcluder } from "@/lib/jobs/roles";
-import { LlmError } from "@/lib/llm";
+import { LlmError, backendFor } from "@/lib/llm";
 import { tailorResume, type Tailored } from "@/lib/llm/tasks";
 import { remaining, spend } from "@/lib/plans";
+import { MAX_RESUME_BYTES, resumeText } from "@/lib/resume";
 import { feed, jobById } from "@/lib/queries";
 
 export interface FormState { error?: string; ok?: string }
@@ -111,6 +112,40 @@ export async function deleteAnswer(form: FormData): Promise<void> {
   const db = await getDb();
   await db.delete(schema.answers).where(and(eq(schema.answers.id, String(form.get("id"))), eq(schema.answers.userId, user.id)));
   revalidatePath("/app/answers");
+}
+
+// ---- the candidate's own history ----------------------------------------------
+
+const DOC_KINDS = ["work", "project", "writing", "other"] as const;
+const DOC_MAX = 400_000; // characters: a long story bank is about a quarter of this
+
+export async function saveDocument(form: FormData): Promise<void> {
+  const user = await requireUser();
+  const id = String(form.get("id") || "");
+  const title = String(form.get("title") || "").trim().slice(0, 120);
+  const kind = DOC_KINDS.find((k) => k === form.get("kind")) ?? "other";
+  let body = String(form.get("text") || "");
+  const file = form.get("file");
+  if (file instanceof File && file.size > 0 && file.size <= MAX_RESUME_BYTES) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    // A PDF is read for its text; anything else is taken to be text already.
+    body = /pdf$/i.test(file.type) || /\.pdf$/i.test(file.name) ? await resumeText(bytes, "application/pdf").catch(() => "") : new TextDecoder().decode(bytes);
+  }
+  body = body.replace(/\r/g, "").trim().slice(0, DOC_MAX);
+  if (!title || !body) return;
+  const words = body.split(/\s+/).length;
+  const db = await getDb();
+  if (id) await db.update(schema.documents).set({ title, kind, text: body, words, updatedAt: new Date() }).where(and(eq(schema.documents.id, id), eq(schema.documents.userId, user.id)));
+  else await db.insert(schema.documents).values({ userId: user.id, title, kind, text: body, words })
+    .onConflictDoUpdate({ target: [schema.documents.userId, schema.documents.title], set: { kind, text: body, words, updatedAt: new Date() } });
+  revalidatePath("/app/history");
+}
+
+export async function deleteDocument(form: FormData): Promise<void> {
+  const user = await requireUser();
+  const db = await getDb();
+  await db.delete(schema.documents).where(and(eq(schema.documents.id, String(form.get("id"))), eq(schema.documents.userId, user.id)));
+  revalidatePath("/app/history");
 }
 
 // ---- tracker ------------------------------------------------------------------
@@ -225,7 +260,7 @@ export async function tailor(_: TailorState, form: FormData): Promise<TailorStat
   const left = await remaining(user, "tailor");
   if (left !== null && left <= 0) return { error: "You have used this week's free tailored resumes. Upgrade to Pro for unlimited." };
   try {
-    const result = await tailorResume(user.profile, { title: hit.job.title, company: hit.job.company, description: hit.job.description });
+    const result = await tailorResume(user.profile, { title: hit.job.title, company: hit.job.company, description: hit.job.description }, backendFor(user.email));
     if (result.via === "model") await spend(user, "tailor");
     return { result, left: left === null ? null : result.via === "model" ? left - 1 : left };
   } catch (e) {
