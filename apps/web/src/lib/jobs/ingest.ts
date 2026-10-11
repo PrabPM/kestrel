@@ -72,7 +72,8 @@ async function run(): Promise<IngestResult> {
       }
     }
   };
-  await Promise.all(Array.from({ length: 6 }, worker));
+  // Hundreds of boards, most of them a single quick request: twelve at a time keeps a refresh to a few minutes.
+  await Promise.all(Array.from({ length: 12 }, worker));
   return { boards: tasks.length, failed, kept, retired, ms: Date.now() - t0 };
 }
 

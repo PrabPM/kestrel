@@ -38,6 +38,18 @@ async function render() {
     el("button", "Fill this page", "primary", () => void fillHere()),
     el("button", "Open dashboard", "", () => void send({ type: "openApp", path: "/app" })),
     el("p", "Kestrel opens by itself on supported application pages. Use “Fill this page” anywhere else.", "mute"),
+  );
+  // The password for accounts on employers' sites: kept in this browser, never sent to Kestrel.
+  const acct = await send({ type: "account:status" });
+  const saved = acct.ok && acct.data.saved;
+  const box = document.createElement("input");
+  Object.assign(box, { type: "password", autocomplete: "new-password", placeholder: saved ? "Replace the saved password" : "Job-site password" });
+  box.setAttribute("data-testid", "account-password");
+  const note = el("p", saved ? `A job-site password is saved in this browser${acct.ok && acct.data.sites ? ` (used on ${acct.data.sites} site${acct.data.sites === 1 ? "" : "s"})` : ""}.` : "No job-site password saved. Kestrel needs one to sign in to employers' sites for you.", "mute");
+  app.append(
+    el("h2", "Employer-site accounts"), note, box,
+    el("button", saved ? "Replace" : "Save in this browser", "", async () => { if (!box.value) return; await send({ type: "account:set", password: box.value }); void render(); }),
+    ...(saved ? [el("button", "Remove saved password", "link", async () => { await send({ type: "account:clear" }); void render(); })] : []),
     el("button", "Disconnect", "link", async () => { await send({ type: "disconnect" }); void render(); }),
   );
 }

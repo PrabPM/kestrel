@@ -15,6 +15,13 @@
       "when": 1791580311474,
       "tag": "0001_awesome_echo",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1791687051137,
+      "tag": "0002_yellow_the_executioner",
+      "breakpoints": true
     }
   ]
 }

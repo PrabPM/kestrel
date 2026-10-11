@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ProfileSchema, pickLocationOption } from "../src";
+import { ProfileSchema, SENSITIVE_KEYS, isYesNoQuestion, pickLocationOption, resolveChoice, resolveValue } from "../src";
 import { MEMORY_AUTO, bestMemoryMatch, classifyByOptions, classifyField, classifySectionField, matchOption, normalizeQuestion, parseYearMonth, questionSimilarity, sectionKind } from "../src";
 
 const key = (label: string, extra: Partial<Parameters<typeof classifyField>[0]> = {}) => classifyField({ label, ...extra }).key;
@@ -29,11 +29,26 @@ describe("field taxonomy", () => {
   });
 
   it("never treats legal, identity or consent questions as fillable", () => {
-    for (const q of [
-      "Are you a Singapore citizen?", "Social Security Number", "Date of birth", "Have you ever been convicted of a felony?",
-      "Are you subject to a non-compete or other restrictive covenant?", "I consider myself a member of the LGBTQ+ community",
-      "Do you hold an active security clearance?",
-    ]) expect(key(q, { choice: true }), q).toBe("restricted");
+    for (const q of ["Are you a Singapore citizen?", "Social Security Number", "Date of birth", "Please list any criminal convictions and explain each", "Please confirm that you are not subject to a non-compete agreement"]) {
+      expect(key(q, { choice: true }), q).toBe("restricted");
+    }
+    // Legal questions with one plain meaning have a place in the profile. They are sensitive, and a candidate
+    // who has not set an answer has none: nothing is entered, whatever else the profile says.
+    const blank = ProfileSchema.parse({ eligibility: { authorizedToWork: "yes", usCitizen: "no" }, demographics: { gender: "female" } });
+    for (const [q, want] of [
+      ["Have you ever been convicted of a felony?", "conviction"], ["Are you subject to a non-compete or other restrictive covenant?", "non_compete"],
+      ["I consider myself a member of the LGBTQ+ community", "lgbtq"], ["Do you hold an active security clearance?", "clearance"],
+      ["Are you a U.S. person (citizen, permanent resident, refugee or asylee)?", "us_person"], ["If offered employment, are you willing to submit to a background check?", "background_check"],
+      ["Do you have a conflict of interest?", "conflict_of_interest"], ["Do you identify as transgender?", "transgender"], ["Country of citizenship", "citizenship"],
+    ] as const) {
+      expect(key(q, { choice: true }), q).toBe(want);
+      expect(SENSITIVE_KEYS.has(want), q).toBe(true);
+      expect(resolveValue(want, blank).kind, q).not.toBe("value");
+    }
+    // …and one who has set them gets exactly what they set.
+    const set = ProfileSchema.parse({ eligibility: { usCitizen: "yes", holdsClearance: "no", citizenship: "United States" }, standing: { nonCompete: "no", backgroundCheck: "yes", conviction: "no", conflictOfInterest: "no" }, demographics: { lgbtq: "decline", transgender: "no" } });
+    expect((["us_person", "clearance", "citizenship", "non_compete", "background_check", "conviction", "conflict_of_interest", "lgbtq", "transgender"] as const).map((k) => { const r = resolveValue(k, set); return r.kind === "value" ? r.value : r.kind; }))
+      .toEqual(["yes", "no", "United States", "no", "yes", "no", "no", "decline", "no"]);
     // Acknowledgements are their own class: filled only when the profile says Kestrel may.
     for (const q of ["I have read, understand and accept the content of the Privacy Notice", "Acknowledge/Confirm", "I understand that next steps will be sent via email and I have marked the sender address above as safe."]) {
       expect(key(q, { choice: true }), q).toBe("acknowledgement");
@@ -315,5 +330,90 @@ describe("sponsorship asked without the word", () => {
     expect(k("Do you need the company's help to maintain your work authorization?")).toBe("sponsorship");
     expect(k("Are you legally authorized to work in the country where this position is located?")).toBe("work_authorization");
     expect(k("Do you have the right to work in the UK?")).toBe("work_authorization");
+  });
+});
+
+describe("questions answered from what a list offers", () => {
+  const citizen = ProfileSchema.parse({ basics: { city: "San Francisco", region: "California", country: "United States" }, eligibility: { authorizedToWork: "yes", needsSponsorship: "no", usCitizen: "yes" }, standing: { worksOnsite: "yes" }, extras: { willingToRelocate: "yes", noticePeriod: "2 weeks", howHeard: "Company careers page" } });
+  const visa = ProfileSchema.parse({ basics: { country: "United States" }, eligibility: { authorizedToWork: "yes", needsSponsorship: "yes" } });
+  const noCitizenship = ProfileSchema.parse({ basics: { country: "United States" }, eligibility: { authorizedToWork: "yes", needsSponsorship: "no" } });
+
+  it("tells a yes-or-no question from one that asks for a place, a school or an address", () => {
+    for (const q of ["In the past 5 years, have you been employed by any government body (federal, state or local)?", "Do you need a Work VISA to work in the country where this job is located?", "To your knowledge, were you referred to this position by a senior leader at a client school?", "Are you able to work from our offices in Redwood City three days a week?"]) {
+      expect(isYesNoQuestion(q), q).toBe(true);
+      expect(["state", "country", "school", "city"], q).not.toContain(classifyField({ label: q, choice: true }).key);
+    }
+    expect(classifyField({ label: "Do you need a Work VISA to work in the country where this job is located?", choice: true }).key).toBe("sponsorship");
+    expect(classifyField({ label: "Are you able to work from our offices in Redwood City three days a week?", choice: true }).key).toBe("onsite");
+    // The same words asked as "which…" are the profile's own fields.
+    expect(classifyField({ label: "Which country do you currently reside in?", choice: true }).key).toBe("country");
+    expect(classifyField({ label: "Which state or province do you currently live in?", choice: true }).key).toBe("state");
+    // What the control offers settles it where the wording does not.
+    expect(classifyField({ label: "In which country do you currently work?", choice: true, options: ["Afghanistan", "Albania", "Algeria", "United States"] }).key).toBe("country");
+    expect(classifyField({ label: "Are you currently employed by a client, partner, or competitor of Addepar?", choice: true, options: ["Yes", "No", "Not sure"] }).key).not.toBe("previous_employee");
+  });
+
+  it("picks the one work-authorization row that is true of the candidate, and none when two could be", () => {
+    const q = "Are you legally authorised to work full-time in the country where this job is based?";
+    expect(resolveChoice("work_authorization", q, ["Yes, no restriction.", "Yes, but I will need sponsorship in the future.", "No, I need sponsorship now."], citizen)).toBe(0);
+    expect(resolveChoice("work_authorization", "Work Authorization", ["I am authorized to work for any employer in the country in which this position is based.", "I require, or in the future will require, Waymo's sponsorship to obtain work authorization (e.g. H-1B, TN, etc.)"], citizen)).toBe(0);
+    expect(resolveChoice("work_authorization", "U.S. Work Authorization Status", ["Can work for any employer", "Can work for current employer", "Seeking work authorization"], citizen)).toBe(0);
+    expect(resolveChoice("work_authorization", "Are you eligible to work in the United States or Germany?", ["Yes, eligible to work in the US", "Yes, eligible to work in Germany", "Yes, eligible to work in both countries", "No, I will need sponsorship", "Doesn't apply - I'm applying from outside of the US to work remotely"], citizen)).toBe(0);
+    expect(resolveChoice("work_authorization", "What countries are you legally authorized to work in without restriction?", ["Canada", "United States", "Canada & the United States", "Another country not listed"], citizen)).toBe(1);
+    expect(resolveChoice("sponsorship", "Do you now or in the future require visa sponsorship to continue working in the United States or Germany?", ["I am eligible to work and won't need sponsorship", "Yes, will need sponsorship in the US", "Yes, will need sponsorship in Germany", "Doesn't apply - I'm applying from outside of the US to work remotely"], citizen)).toBe(0);
+    // "Citizen or permanent resident" is only for someone who said they are a citizen, applying where they are one.
+    const rows = ["Citizen or permanent resident where this role is listed", "Citizen of a country with an unlimited right to work where this role is listed", "Valid visa with permission to work with any employer where this role is listed", "I do not currently have the right to work"];
+    expect(resolveChoice("work_authorization", "What is the source of your right to work where this role is listed?", rows, noCitizenship)).toBe(-1);
+    // A status in another country, or a candidate whose story is finer than yes and no, is asked.
+    expect(resolveChoice("work_authorization", "What is your current work authorization status in Germany?", ["I am an EU/EEA or German citizen (no work permit required)", "I hold a valid, unrestricted residence permit or Blue Card", "I hold a work permit tied to my current employer (transfer required)"], citizen)).toBe(-1);
+    expect(resolveChoice("work_authorization", q, ["Yes, no restriction.", "Yes, but I will need sponsorship in the future.", "No, I need sponsorship now."], visa)).toBe(-1);
+  });
+
+  it("answers where the candidate is, and whether they will move, from the profile", () => {
+    expect(resolveChoice("location", "Are you based in US or Canada?", ["Yes", "No"], citizen)).toBe(0);
+    expect(resolveChoice("location", "Are you currently based in Germany?", ["Yes", "No"], citizen)).toBe(1);
+    expect(resolveChoice("location", "Are you based in Montreal?", ["Yes", "No"], citizen)).toBe(-1);
+    expect(resolveChoice("relocate", "Are you willing to relocate to Munich?", ["Yes", "No", "I already live in the Munich area"], citizen)).toBe(0);
+    expect(resolveChoice("relocate", "Are you willing to relocate to San Francisco?", ["Yes", "No", "I already live in the San Francisco area"], citizen)).toBe(2);
+    expect(resolveChoice("relocate", "Do you currently live in, or plan to relocate to, the specified location?", ["Yes, I live here", "Yes, I plan to relocate", "No"], citizen, { jobLocation: "New York, NY" })).toBe(1);
+    expect(resolveChoice("onsite", "Are you able to be in the office 3 days per week?", ["Yes", "No", "Yes but I may require flexibility"], citizen)).toBe(0);
+  });
+
+  it("matches a notice period to the range that holds it, a state to its row, and a source to the employer's own site", () => {
+    expect(matchOption("notice_period", "2 weeks", ["0 to 1 month", "2 months", "3+ months"])).toBe(0);
+    expect(matchOption("notice_period", "2 weeks", ["Immediate Joiner", "Within 30 days", "30 - 60 Days", "60 - 90 Days"])).toBe(1);
+    expect(matchOption("state", "California", ["(US) California"])).toBe(0);
+    expect(matchOption("state", "California", ["US - California (San Francisco Metro)", "US - California (San Francisco Non-Metro)"])).toBe(-1);
+    expect(matchOption("how_heard", "Company careers page", ["Agency or Non-Fluidstack Recruiter", "Fluidstack Recruiter", "Fluidstack Website", "Job Board (Indeed, Glassdoor, etc.)", "LinkedIn", "Other"], { employer: "Fluidstack" })).toBe(2);
+    expect(matchOption("how_heard", "Company careers page", ["NoFluffJobs", "LinkedIn", "Conference", "Company carreer page", "Search engine"])).toBe(3);
+    expect(matchOption("how_heard", "Company careers page", ["Zoox Ads / Social Media", "LinkedIn", "Recruiter Outreach", "Employee Referral", "Other"])).toBe(4);
+    expect(matchOption("work_authorization", "yes", ["Yes", "No", "Complicated - would want to discuss."])).toBe(0);
+  });
+
+  it("never reads a plain Yes or No as a statement: under 'do you need sponsorship?' they mean the opposite", () => {
+    for (const k of ["sponsorship", "work_authorization"] as const) {
+      expect(resolveChoice(k, "Will you now or in the future require sponsorship for employment visa status?", ["Yes", "No"], citizen)).toBe(-1);
+      expect(resolveChoice(k, "Are you legally authorized to work in the United States?", ["Yes", "No", "Not sure"], citizen)).toBe(-1);
+    }
+    expect(matchOption("sponsorship", "no", ["Yes", "No"])).toBe(1);
+    expect(matchOption("work_authorization", "yes", ["Yes", "No"])).toBe(0);
+    expect(classifyField({ label: "Please confirm your work authorization status. If “Other,” please provide details.", choice: true }).key).not.toBe("acknowledgement");
+    expect(classifyField({ label: "Please confirm you've reviewed the salary information in the job posting.", choice: true }).key).toBe("acknowledgement");
+  });
+});
+
+describe("the same field asked in other words", () => {
+  it("reads them as the profile's own", () => {
+    const key = (label: string, choice = false) => classifyField({ label, choice }).key;
+    expect(key("Zipcode")).toBe("postal_code");
+    expect(key("Post Code")).toBe("postal_code");
+    expect(key("What is the first line of your address?")).toBe("address");
+    expect(key("Please provide the name of your current (or most recent) company")).toBe("current_company");
+    expect(key("Where did you first hear about this job?", true)).toBe("how_heard");
+    expect(key("When is the earliest you would want to start working with us?")).toBe("start_date");
+    expect(key("For this job, you will need to be 18 years of age. Do you meet this requirement?", true)).toBe("over_18");
+    expect(key("It's ok to text me updates on my application.", true)).toBe("marketing_consent");
+    expect(key("Are you able to commit to being onsite 2 days per week at our headquarters in Charlestown, MA?", true)).toBe("onsite");
+    expect(key("This role requires being onsite 4 days per week (Tuesday–Friday). Are you comfortable with this?", true)).toBe("onsite");
   });
 });

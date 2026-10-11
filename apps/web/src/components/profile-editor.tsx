@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import type { Profile } from "@kestrel/shared";
 import { saveProfile } from "@/app/actions";
-import { Basics, Demographics, EducationList, Eligibility, ExperienceList, Field, ResumeUpload, Standing, csv } from "./profile-fields";
+import { Basics, Demographics, EducationList, Eligibility, ExperienceList, Field, JobSiteAccount, ResumeUpload, Standing, csv } from "./profile-fields";
 
 export function ProfileEditor({ initial, resumeName }: { initial: Profile; resumeName: string | null }) {
   const [p, setP] = useState<Profile>(initial);
@@ -58,6 +58,7 @@ export function ProfileEditor({ initial, resumeName }: { initial: Profile; resum
       ))}
       {Section("Eligibility", "Asked on almost every form. Kestrel uses exactly what you set here and never infers it.", <Eligibility p={p} set={set} />)}
       {Section("Standing answers", "Questions nearly every employer asks. Kestrel replays exactly what you set and asks you when you have not.", <Standing p={p} set={set} />)}
+      {Section("Employer-site accounts", "Many employers only show their form to someone signed in to an account on their own site. Kestrel can make that account and sign in for you.", <JobSiteAccount p={p} set={set} />)}
       {Section("Voluntary self-identification", "Optional questions US employers ask for reporting. Set what you want sent; leave blank to answer each time yourself.", <Demographics p={p} set={set} />)}
 
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper/95 backdrop-blur">

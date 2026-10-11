@@ -1172,6 +1172,11 @@
       "currentCompany": "Georgia Tech",
       "currentTitle": "Graduate Assistant"
     },
+    "account": {
+      "signIn": "yes",
+      "email": "",
+      "username": "ahluwaliaps8"
+    },
     "demographics": {
       "gender": "decline",
       "race": "decline",
@@ -1182,5 +1187,6 @@
   },
   "answers": [],
   "_note_handsoff": "2026-10-09: owner asked for acknowledgement, self-identification and pronoun fields to be filled hands-off. No values for pronouns or self-identification were given, so they are set to 'decline' (the only answer that asserts nothing); change them here or under Profile.",
-  "_note_blocklist": "954 employers imported from config/blocklist.seed.json in jobright-autopilot (its 'allowed' exceptions removed)."
+  "_note_blocklist": "954 employers imported from config/blocklist.seed.json in jobright-autopilot (its 'allowed' exceptions removed).",
+  "_note_account": "Kestrel creates and signs in to accounts on employers' sites for this profile (owner's instruction, 2026-10-10), registering with the profile email and, where a site wants one, this user name. The password is not here and must never be: the owner types it once into the extension (toolbar button, or Profile → Employer-site accounts), which keeps it in their browser only."
 }

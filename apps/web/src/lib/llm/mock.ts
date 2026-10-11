@@ -26,6 +26,30 @@ function facts({ profile, job }: Ctx) {
   return { cur, prev, years, overlap, degrees, company: job.company || "your company", role: job.title || "this role" };
 }
 
+/**
+ * What a years-of-experience question is about, when it names something: "…experience with Snowflake" is about
+ * Snowflake, "years of product management experience" about product management. Empty when it asks about experience at large.
+ */
+export function yearsSubject(label: string): string {
+  const l = label.toLowerCase();
+  const after = /experience\s+(?:do you have\s+|have you had\s+)?(?:with|in|using|as an?|as|doing|managing|building|leading|working (?:with|in|on|as))\s+([^?.,;(]+)/.exec(l)?.[1];
+  const before = /years?\s+of\s+(?:hands[- ]on\s+|direct\s+|proven\s+)?([a-z][^?.,;(]*?)\s+experience/.exec(l)?.[1];
+  const general = /^(professional|relevant|work|working|total|overall|full[- ]time|industry|related|prior|post[- ]graduate|paid|combined)$/;
+  return (after ?? (before && !general.test(before.trim()) ? before : "") ?? "").trim();
+}
+
+/** Is that subject the candidate's own line of work, going by the titles they have held? Only then do total years answer it. */
+function ownField(subject: string, { profile }: Ctx): boolean {
+  const filler = new Set("a an the this that similar related role roles field position capacity environment setting or and of in".split(" "));
+  const titles = [profile.basics.headline, ...profile.experience.map((e) => e.title)].join(" ").toLowerCase().split(/[^a-z0-9+#]+/).filter(Boolean);
+  // "management" and "manager", "analytics" and "analyst": the same trade.
+  const held = (w: string) => titles.some((t) => t === w || (w.length >= 5 && t.length >= 5 && t.slice(0, 5) === w.slice(0, 5)));
+  // "product or program management" asks for either: "product management" will do. The last word is shared by both.
+  const options = subject.split(/\s+or\s+|\s*\/\s*/).map((o) => o.split(/[^a-z0-9+#]+/).filter((w) => w && !filler.has(w))).filter((o) => o.length);
+  const tail = options[options.length - 1]?.slice(1) ?? [];
+  return options.some((o, i) => [...o, ...(i < options.length - 1 && o.length === 1 ? tail : [])].every(held));
+}
+
 function text(q: DraftQuestion, ctx: Ctx): Draft {
   const f = facts(ctx);
   const l = q.label.toLowerCase();
@@ -44,7 +68,7 @@ function text(q: DraftQuestion, ctx: Ctx): Draft {
     return ok([
       `I am applying for ${f.role} because it is the work I have been doing and want to keep doing: as ${f.cur.title} at ${f.cur.company}, I ${lower1(proof || "own product outcomes end to end")}.`,
       strengths ? `The posting's emphasis on ${strengths} matches where I have spent the last ${f.years || "several"} years.` : "",
-      f.degrees.length ? `My background — ${f.degrees.slice(0, 2).join(" and ")} — lets me work credibly with both engineering and the business, which is what this role at ${f.company} asks for.` : "",
+      f.degrees.length ? `My ${f.degrees.slice(0, 2).join(" and ")} lets me work with both engineering and the business, which is what this role at ${f.company} asks for.` : "",
     ].filter(Boolean).join(" "));
   }
   if (/proud|accomplishment|achievement|favorite project|impact you|most (significant|challenging)|tell us (about|of) a (time|project)|describe a (time|project|situation|product)/.test(l)) {
@@ -53,7 +77,6 @@ function text(q: DraftQuestion, ctx: Ctx): Draft {
       `At ${f.cur.company} I ${lower1(proof)}.`,
       f.cur.bullets[1] ? `Alongside that, I ${lower1(sentence(f.cur.bullets[1]))}.` : "",
       second && f.prev ? `Earlier, at ${f.prev.company}, I ${lower1(second)}.` : "",
-      "I am happy to walk through the decisions and trade-offs behind any of these.",
     ].filter(Boolean).join(" "));
   }
   if (/about yourself|your background|summar(y|ize)|introduce yourself|cover ?letter|additional information|anything else/.test(l)) {
@@ -70,7 +93,13 @@ function text(q: DraftQuestion, ctx: Ctx): Draft {
     return ok(`My strongest areas are ${skills.join(", ").toLowerCase()}. ${proof ? `The clearest example is from ${f.cur.company}, where I ${lower1(proof)}.` : ""}`.trim());
   }
   if (/work on|features you would|what would you (build|change|improve)|first (30|60|90) days/.test(l)) return none("This one needs your own point of view on their product");
-  if (/years? of .*experience|how many years/.test(l)) return f.years ? ok(String(f.years)) : none("Add your years of experience to your profile");
+  if (/years? of .*experience|how many years/.test(l)) {
+    // Total years answer a question about experience at large, or about the candidate's own trade. They do not
+    // answer "years with Snowflake": the profile does not say, and a guess here is a false statement on a form.
+    const subject = yearsSubject(l);
+    if (subject && !ownField(subject, ctx)) return none(`Your profile does not say how many years you have with ${subject}. Answer it once and Kestrel will remember it`);
+    return f.years ? ok(String(f.years)) : none("Add your years of experience to your profile");
+  }
   if (/current (location|city)|where are you (located|based)|country are you based/.test(l)) {
     const loc = [ctx.profile.basics.city, ctx.profile.basics.region, ctx.profile.basics.country].filter(Boolean).join(", ");
     return loc ? ok(/country/.test(l) ? ctx.profile.basics.country || loc : loc) : none("Add your location to your profile");
@@ -90,7 +119,12 @@ function choice(q: DraftQuestion, ctx: Ctx): Draft {
   const none = (note: string): Draft => ({ id: q.id, answer: "", grounded: false, note });
 
   let m = /(\d{1,2})\+?\s*(?:or more )?years?/.exec(l);
-  if (m && /experience/.test(l) && f.years) return pick(f.years >= Number(m[1]) ? /^yes\b/i : /^no\b/i);
+  if (m && /experience/.test(l) && f.years) {
+    // "5+ years with Kubernetes" is not settled by five years of work in general.
+    const subject = yearsSubject(l);
+    if (subject && !ownField(subject, ctx)) return none(`Your profile does not say how long you have worked with ${subject}. Answer this yourself`);
+    return pick(f.years >= Number(m[1]) ? /^yes\b/i : /^no\b/i);
+  }
   m = /(?:experience|proficien\w+|familiar\w*|worked) (?:with|in|using) ([a-z0-9+#/. -]{2,40})\??$/.exec(l);
   if (m) {
     const skill = m[1].trim();

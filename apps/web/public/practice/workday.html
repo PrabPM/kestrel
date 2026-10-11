@@ -13,6 +13,10 @@
 
   Uses: the extension's end-to-end tests, and a safe place for new users to try autofill.
   Append ?strict=1 to make text inputs ignore synthetic events (exercises the page-world bridge).
+  Append ?account=1 to put the account pages in front of the form, as most employers do:
+    ?account=1        "Create Account" first, with a link to "Sign In" (accounts made here are kept in this browser only)
+    ?account=chooser  the "Sign in with Google / LinkedIn / email" page first
+    ?account=verify   creating the account ends at "verify your email" instead of the form
 -->
 <html lang="en">
 <head>
@@ -53,6 +57,14 @@
   [role=option] { padding:7px 12px; cursor:pointer; } [role=option]:hover { background:#e6f0fa; }
   [data-automation-id="file-upload-drop-zone"] { border:2px dashed #8a96a3; border-radius:6px; padding:18px; text-align:center; background:#fafbfc; }
   [data-automation-id="errorMessage"] { color:#b42318; font-size:13px; margin:0 0 12px; }
+  [data-automation-id="signInContent"] { max-width:420px; margin:0 auto; }
+  [data-automation-id="signInContent"] input[type=text], [data-automation-id="signInContent"] input[type=password] { width:100%; padding:8px 10px; border:1px solid #8a96a3; border-radius:4px; font:inherit; }
+  .acct-submit { position:relative; margin:14px 0 10px; }
+  .acct-submit button { width:100%; font:inherit; padding:9px 18px; border-radius:18px; border:1px solid var(--blue); background:var(--blue); color:#fff; pointer-events:none; }
+  [data-automation-id="click_filter"] { position:absolute; inset:0; cursor:pointer; }
+  .acct-link { font:inherit; border:0; background:none; color:var(--blue); cursor:pointer; padding:4px 0; display:block; }
+  .acct-alt { display:block; width:100%; font:inherit; padding:9px 18px; border-radius:18px; border:1px solid var(--line); background:#fff; margin:0 0 8px; cursor:pointer; }
+  .trap { position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }
   .foot { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--line); padding:12px 24px; display:flex; justify-content:flex-end; gap:10px; }
   .foot button, .add { font:inherit; padding:8px 18px; border-radius:18px; border:1px solid var(--blue); background:#fff; color:var(--blue); cursor:pointer; }
   .foot button[data-automation-id="pageFooterNextButton"] { background:var(--blue); color:#fff; }
@@ -404,7 +416,86 @@
     scrollTo(0, 0);
   }
   document.querySelector("[data-automation-id='pageFooterBackButton']").addEventListener("click", () => { S.step = Math.max(0, S.step - 1); render(); });
-  render();
+
+  // ---- the account pages (?account=…) -------------------------------------------------------------
+  // What a tool has to get right here: the email route on the chooser, the transparent layer over each
+  // submit button (the button itself takes no click), the box "for robots only", and one try per password.
+  const ACCOUNT = new URLSearchParams(location.search).get("account");
+  const A = window.__account = { created: 0, signedIn: 0, refused: 0, robot: false, email: "", page: "" };
+  const KEY = "kestrel-practice-accounts";
+  const stored = () => { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { return {}; } };
+  // Not the password: a fingerprint of it, enough to tell a right one from a wrong one in a practice form.
+  const print = (pw) => { let x = 7; for (const c of pw) x = (x * 31 + c.charCodeAt(0)) >>> 0; return `${pw.length}:${x}`; };
+  const strong = (pw) => pw.length >= 8 && /[a-z]/.test(pw) && /[A-Z]/.test(pw) && /\d/.test(pw) && /[^A-Za-z0-9]/.test(pw);
+
+  function account(which, error) {
+    A.page = which;
+    const m = { email: "", password: "", verify: "", agreed: false, robot: "" };
+    const secret = (id, key, aid) => { const el = controlled(h("input", { type: "password", id, "data-automation-id": aid, autocomplete: which === "create" ? "new-password" : "current-password" }), model(m, key)); return el; };
+    const submit = (label, aid, go) => {
+      const layer = h("div", { role: "button", tabindex: "0", "aria-label": label, "data-automation-id": "click_filter" });
+      layer.addEventListener("click", go);
+      return h("div", { class: "acct-submit" }, layer, h("button", { type: "submit", "data-automation-id": aid }, label));
+    };
+    const link = (label, aid, go) => { const b = h("button", { type: "button", class: "acct-link", "data-automation-id": aid }, label); b.addEventListener("click", go); return b; };
+    const trap = () => h("div", { class: "trap" }, h("label", { for: "robots" }, "Enter website. This input is for robots only, do not enter if you're human."), controlled(h("input", { type: "text", id: "robots", name: "website", "data-automation-id": "beecatcher", tabindex: "-1", autocomplete: "off" }), model(m, "robot")));
+    const fail = (msg) => { A.refused++; account(which, msg); };
+    const through = () => { document.querySelector(".foot").hidden = false; document.getElementById("progress").hidden = false; A.page = ""; render(); };
+    const kids = [h("h3", {}, which === "create" ? "Create Account" : which === "verify" ? "Verify your email" : "Sign In")];
+    if (error) kids.push(h("div", { "data-automation-id": "errorMessage", role: "alert" }, error));
+
+    if (which === "chooser") {
+      const g = h("button", { type: "button", class: "acct-alt", "data-automation-id": "GoogleSignInButton", "aria-label": "Sign in with Google" }, "Sign in with Google");
+      const l = h("button", { type: "button", class: "acct-alt", "data-automation-id": "LinkedInSignInButton", "aria-label": "Sign in with LinkedIn" }, "Sign in with LinkedIn");
+      for (const b of [g, l]) b.addEventListener("click", () => { A.robot = true; account("chooser", "This practice form has no Google or LinkedIn sign-in."); });
+      const e = h("button", { type: "button", class: "acct-alt", "data-automation-id": "SignInWithEmailButton" }, "Sign in with email");
+      e.addEventListener("click", () => account("signin"));
+      kids.push(g, l, e);
+    } else if (which === "verify") {
+      kids.push(h("p", {}, "We have sent a verification email to the address you gave. Follow the link in it to activate your account, then sign in."));
+    } else {
+      kids.push(field("email", "Email Address", true, controlled(h("input", { type: "text", id: "input-email", "data-automation-id": "email", autocomplete: "email" }), model(m, "email"))));
+      kids.push(field("password", "Password", true, secret("input-password", "password", "password")));
+      if (which === "create") {
+        kids.push(field("verifyPassword", "Verify New Password", true, secret("input-verify", "verify", "verifyPassword")));
+        const box = h("input", { type: "checkbox", id: "input-terms", "data-automation-id": "createAccountCheckbox" });
+        box.addEventListener("change", () => { m.agreed = box.checked; });
+        kids.push(h("div", { class: "opt" }, box, h("label", { for: "input-terms" }, "I acknowledge and agree to Acme's Candidate Privacy Notice")));
+      }
+      kids.push(trap());
+      kids.push(which === "create"
+        ? submit("Create Account", "createAccountSubmitButton", () => {
+            if (m.robot) { A.robot = true; return fail("Something went wrong. Please try again."); }
+            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m.email)) return fail("Enter a valid email address.");
+            if (!strong(m.password)) return fail("Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number and a special character.");
+            if (m.password !== m.verify) return fail("The passwords do not match.");
+            if (!m.agreed) return fail("You must agree to the Candidate Privacy Notice to continue.");
+            const all = stored();
+            if (all[m.email.toLowerCase()]) return fail("An account with this email address already exists. Sign in instead.");
+            all[m.email.toLowerCase()] = print(m.password);
+            localStorage.setItem(KEY, JSON.stringify(all));
+            A.created++; A.email = m.email;
+            return ACCOUNT === "verify" ? account("verify") : through();
+          })
+        : submit("Sign In", "signInSubmitButton", () => {
+            if (m.robot) { A.robot = true; return fail("Something went wrong. Please try again."); }
+            const have = stored()[m.email.toLowerCase()];
+            if (!have || have !== print(m.password)) return fail("ERROR: Invalid Username/Password. Your account will get locked upon 5 consecutive failed login attempts.");
+            A.signedIn++; A.email = m.email;
+            through();
+          }));
+      kids.push(which === "create" ? link("Sign In", "signInLink", () => account("signin")) : link("Create Account", "createAccountLink", () => account("create")));
+      kids.push(link("Forgot your password?", "forgotPasswordLink", () => account(which, "This practice form cannot reset a password.")));
+    }
+    required.length = 0;
+    closePopups();
+    document.querySelector(".foot").hidden = true;
+    document.getElementById("progress").hidden = true;
+    document.getElementById("errors").replaceChildren();
+    document.getElementById("page").replaceChildren(h("div", { class: "banner" }, "Practice sign-in. Accounts made here exist in this browser only; nothing is sent anywhere."), h("section", { "data-automation-id": "signInContent" }, ...kids));
+  }
+
+  if (ACCOUNT) account(ACCOUNT === "chooser" ? "chooser" : "create"); else render();
 })();
 </script>
 </body>

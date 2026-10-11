@@ -30,10 +30,10 @@ export function AutoSelect({ name, value, options }: { name: string; value: stri
 // ---- talking to the extension ---------------------------------------------------
 // The extension's bridge script (content script on this origin) relays window messages.
 
-type ExtMessage = { source?: string; type?: string; version?: string; connected?: boolean; email?: string; ok?: boolean; error?: string; running?: boolean; note?: string };
+type ExtMessage = { source?: string; type?: string; version?: string; connected?: boolean; email?: string; ok?: boolean; error?: string; running?: boolean; note?: string; saved?: boolean; sites?: number };
 
 function useExtension() {
-  const [ext, setExt] = useState<{ installed: boolean; connected: boolean; email?: string; running: boolean; note?: string }>({ installed: false, connected: false, running: false });
+  const [ext, setExt] = useState<{ installed: boolean; connected: boolean; email?: string; running: boolean; note?: string; password?: boolean; sites?: number }>({ installed: false, connected: false, running: false });
   const listeners = useRef(new Set<(m: ExtMessage) => void>());
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
@@ -43,6 +43,7 @@ function useExtension() {
       if (m.type === "ready" || m.type === "status") setExt((e) => ({ ...e, installed: true, connected: m.connected ?? e.connected, email: m.email ?? e.email }));
       if (m.type === "connected" && m.ok) setExt((e) => ({ ...e, installed: true, connected: true, email: m.email }));
       if (m.type === "autopilot") setExt((e) => ({ ...e, installed: true, running: !!m.running, note: m.note }));
+      if (m.type === "account") setExt((e) => ({ ...e, installed: true, password: !!m.saved, sites: m.sites ?? 0 }));
       listeners.current.forEach((l) => l(m));
     };
     window.addEventListener("message", onMessage);
@@ -79,6 +80,41 @@ export function ConnectExtension() {
       <button className={`btn ${ext.connected ? "" : "btn-primary"}`} disabled={state.busy} onClick={connect} data-testid="ext-connect">{state.busy ? "Connecting…" : ext.connected ? "Reconnect" : "Connect this browser"}</button>
       {ext.connected ? <button className="btn btn-ghost" onClick={() => send({ type: "disconnect" })}>Disconnect</button> : null}
       {state.error ? <p role="alert" className="w-full text-sm text-rust-dark">{state.error}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * The password for the account Kestrel makes on employers' own sites. It is typed here and handed
+ * straight to the extension in this browser: it is not part of the profile and is never sent to the server.
+ */
+export function JobSitePassword() {
+  const { ext, send, once } = useExtension();
+  const [value, setValue] = useState("");
+  const [state, setState] = useState<{ busy?: boolean; error?: string; done?: string }>({});
+  async function save(password: string) {
+    setState({ busy: true });
+    send({ type: "account:set", password });
+    const res = await once("account");
+    setValue("");
+    setState(res ? (res.error ? { error: res.error } : { done: password ? "Saved in this browser." : "Removed from this browser." }) : { error: "The extension did not answer. Reload this page after installing it." });
+  }
+  if (!ext.installed) return <p className="chip chip-amber">Install and connect the extension first: the password is kept there, in your browser, and nowhere else.</p>;
+  const weak = value.length > 0 && !(value.length >= 8 && /[a-z]/.test(value) && /[A-Z]/.test(value) && /\d/.test(value) && /[^A-Za-z0-9]/.test(value));
+  return (
+    <div className="max-w-md space-y-2">
+      <label className="block">
+        <span className="label">Job-site password {ext.password ? <span className="chip chip-moss ml-2" data-testid="account-saved">Saved in this browser{ext.sites ? ` · used on ${ext.sites} site${ext.sites === 1 ? "" : "s"}` : ""}</span> : <span className="chip chip-amber ml-2">Not set</span>}</span>
+        <input className="input" type="password" autoComplete="new-password" value={value} placeholder={ext.password ? "Type a new one to replace it" : "At least 8 characters"} onChange={(e) => { setState({}); setValue(e.target.value); }} data-testid="account-password" />
+      </label>
+      {weak ? <p className="text-xs text-rust-dark">Most employer sites want 8 or more characters with upper and lower case, a number and a symbol.</p> : null}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="btn btn-sm btn-dark" disabled={!value || state.busy} onClick={() => save(value)} data-testid="account-save">{state.busy ? "Saving…" : "Save in this browser"}</button>
+        {ext.password ? <button type="button" className="btn btn-sm btn-ghost" disabled={state.busy} onClick={() => save("")}>Remove</button> : null}
+        {state.done ? <span className="text-sm text-moss">{state.done}</span> : null}
+        {state.error ? <span role="alert" className="text-sm text-rust-dark">{state.error}</span> : null}
+      </div>
+      <p className="text-xs text-mute">Use a password made for this, not one you use anywhere else: every employer site you apply through gets an account with it.</p>
     </div>
   );
 }

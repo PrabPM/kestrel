@@ -361,8 +361,18 @@ function isRequired(el: HTMLElement, label: string, wrapper?: Element | null): b
 
 const BLOCK_ID = /^(education(?:History)?|workHistory|workExperience|employment(?:History)?|experience)[-_](\d+)$/i;
 
+/** Greenhouse numbers the controls of its education and employment blocks and names nothing else: "school--0", "start-month--1"; "company-name-0", "start-date-month-0". */
+const GREENHOUSE_EDU = /^(school|degree|discipline|start-(month|year)|end-(month|year))--(\d+)$/;
+const GREENHOUSE_JOB = /^(company-name|title|start-date-(?:month|year)|end-date-(?:month|year)|current-role)-(\d+)$/;
+
 /** Headings that mark repeating blocks, e.g. Workday's "Work Experience 2" group. */
 function sectionOf(el: HTMLElement, cache: Map<Element, Field["section"]>): Field["section"] {
+  // (A checkbox carries its option's number as well: "current-role-0_1".)
+  const ident = (el.id || "").replace(/_\d+$/, "") || el.getAttribute("name") || "";
+  const gh = GREENHOUSE_EDU.exec(ident);
+  if (gh) return { kind: "education", index: Number(gh[4]), heading: `Education ${Number(gh[4]) + 1}` };
+  const job = GREENHOUSE_JOB.exec(ident);
+  if (job) return { kind: "experience", index: Number(job[2]), heading: `Work experience ${Number(job[2]) + 1}` };
   for (let n: HTMLElement | null = el.parentElement; n; n = n.parentElement) {
     if (cache.has(n)) return cache.get(n)!;
     const auto = n.getAttribute("data-automation-id") || "";

@@ -17,6 +17,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <NavLink href="/app/autopilot">Autopilot</NavLink>
             <NavLink href="/app/tracker">Tracker</NavLink>
             <NavLink href="/app/answers">Answers</NavLink>
+            <NavLink href="/app/history">History</NavLink>
             <NavLink href="/app/profile">Profile</NavLink>
             <NavLink href="/app/extension">Extension</NavLink>
           </nav>

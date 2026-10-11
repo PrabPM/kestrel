@@ -95,6 +95,15 @@ export const ProfileSchema = z.object({
       over18: YesNo.nullable().default(null),
       /** Answers "Are you a U.S. citizen?" only. Other countries' citizenship questions are never filled. */
       usCitizen: YesNo.nullable().default(null),
+      /**
+       * Export-control questions ("Are you a U.S. person: a citizen, permanent resident, refugee or asylee?").
+       * Left unset, a candidate who said they are a U.S. citizen is taken to be one; nobody else is.
+       */
+      usPerson: YesNo.nullable().default(null),
+      /** "Do you currently hold an active security clearance?" */
+      holdsClearance: YesNo.nullable().default(null),
+      /** The country to give when a form asks for citizenship or nationality outright. Blank = ask me. */
+      citizenship: z.string().default(""),
     })
     .prefault({}),
   /**
@@ -115,6 +124,29 @@ export const ProfileSchema = z.object({
       acknowledge: YesNo.nullable().default(null),
       /** Name to give when asked who referred you; "NA" (or similar) also answers "were you referred?" with No. */
       referredBy: z.string().default(""),
+      /** "Are you bound by a non-compete, non-solicitation or similar agreement?" */
+      nonCompete: YesNo.nullable().default(null),
+      /** "If offered the job, will you consent to a background check (and drug screen)?" */
+      backgroundCheck: YesNo.nullable().default(null),
+      /** "Have you ever been convicted of a crime?" Asked less often than it used to be; never inferred. */
+      conviction: YesNo.nullable().default(null),
+      /** "Do you have a conflict of interest: a financial interest in, or close tie to, a client or competitor?" */
+      conflictOfInterest: YesNo.nullable().default(null),
+    })
+    .prefault({}),
+  /**
+   * The account employers' own sites ask for before they show their form (Workday, iCIMS, Oracle,
+   * SuccessFactors, UKG…). With `signIn` set to yes, Kestrel creates that account and signs in to it,
+   * instead of stopping at the page and waiting for the candidate. Only what names the account is kept
+   * here. Its password never reaches Kestrel's servers: the extension holds it, in the candidate's browser.
+   */
+  account: z
+    .object({
+      signIn: YesNo.nullable().default(null),
+      /** The email to register with; blank means the profile's own. */
+      email: z.string().default(""),
+      /** For the few sites that ask for a user name instead of an email. */
+      username: z.string().default(""),
     })
     .prefault({}),
   demographics: z
@@ -124,6 +156,9 @@ export const ProfileSchema = z.object({
       hispanic: YesNoDecline.nullable().default(null),
       veteran: YesNoDecline.nullable().default(null),
       disability: YesNoDecline.nullable().default(null),
+      /** "Do you identify as LGBTQ+?" and, declined, any question about sexual orientation. */
+      lgbtq: YesNoDecline.nullable().default(null),
+      transgender: YesNoDecline.nullable().default(null),
     })
     .prefault({}),
   extras: z

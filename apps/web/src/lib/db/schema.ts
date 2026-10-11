@@ -1,5 +1,6 @@
 import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import type { FillStats, Profile } from "@kestrel/shared";
+import type { Source } from "../jobs/sources";
 
 const id = () => text("id").primaryKey().$defaultFn(() => crypto.randomUUID());
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -72,10 +73,27 @@ export const answers = pgTable("answers", {
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex("answers_user_normalized_company").on(t.userId, t.normalized, t.company)]);
 
+/**
+ * The candidate's own record, in their own words: a story bank, project write-ups, a performance review,
+ * anything they would draw on to answer "tell us about a time…". Searched, passage by passage, when an
+ * answer is drafted (lib/llm/knowledge.ts). `kind` is what a passage is introduced as to the model:
+ * work done for an employer and a side project must never be confused.
+ */
+export const documents = pgTable("documents", {
+  id: id(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  kind: text("kind").$type<"work" | "project" | "writing" | "other">().notNull().default("other"),
+  text: text("text").notNull(),
+  words: integer("words").notNull().default(0),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex("documents_user_title").on(t.userId, t.title)]);
+
 export const jobs = pgTable("jobs", {
   /** `${source}:${board}:${externalId}` */
   id: text("id").primaryKey(),
-  source: text("source").$type<"greenhouse" | "lever" | "ashby" | "practice">().notNull(),
+  source: text("source").$type<Source | "practice">().notNull(),
   board: text("board").notNull(),
   company: text("company").notNull(),
   title: text("title").notNull(),

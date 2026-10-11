@@ -4,6 +4,7 @@ import { JSDOM } from "jsdom";
 import { beforeAll, describe, expect, it } from "vitest";
 import { currentStep, detectAts, detectGate, runAutofill, type FillReport, type ReportItem } from "../src/engine";
 import { findAdvanceButton } from "../src/engine/advance";
+import { ProfileSchema } from "@kestrel/shared";
 import { answers, profile } from "./profile";
 
 /**
@@ -675,5 +676,34 @@ describe("finding the question", () => {
     expect(input(doc, "#h").value).toBe("");
     expect(input(doc, "[name='honey-pot']").value).toBe("");
     expect(r.items).toHaveLength(2);
+  });
+});
+
+describe("Greenhouse: the education block (real form markup)", () => {
+  const load = () => new JSDOM(readFileSync(fileURLToPath(new URL("./fixtures/greenhouse-education.html", import.meta.url)), "utf8"), { url: "https://job-boards.greenhouse.io/embed/job_app?for=acme&token=1", pretendToBeVisual: true }).window.document;
+  const dated = ProfileSchema.parse({ ...profile, education: [{ ...profile.education[0], startDate: "2017-09", endDate: "2019-06" }, profile.education[1]], extras: { ...profile.extras, earliestStart: "2026-11-16" } });
+
+  it("reads the block's dates as the degree's, never as the day the candidate can start work", async () => {
+    const r = await runAutofill({ doc: load(), profile: dated, answers, company: "Acme", write: false });
+    const by = (label: RegExp) => r.items.find((i) => label.test(i.label))!;
+    expect(by(/^School/)).toMatchObject({ key: "edu_school", suggestion: "Stanford University" });
+    expect(by(/^Degree/)).toMatchObject({ key: "edu_degree" });
+    expect(by(/^Discipline/)).toMatchObject({ key: "edu_field", suggestion: "Business Administration" });
+    for (const label of [/^Start date month/, /^Start date year/]) expect(by(label)).toMatchObject({ key: "edu_start", section: "Education 1" });
+    for (const label of [/^End date month/, /^End date year/]) expect(by(label)).toMatchObject({ key: "edu_end", section: "Education 1" });
+    // The availability date in the profile is 2026: none of it may appear in the education block.
+    for (const i of r.items.filter((x) => x.section === "Education 1")) expect(`${i.suggestion ?? ""} ${i.value ?? ""}`).not.toContain("2026");
+  });
+
+  it("types the year into its own box", async () => {
+    const doc = load();
+    // Only the two year boxes: the lists beside them need the page's own script to open, which a fixture does not have.
+    const years = [doc.getElementById("start-year--0")!, doc.getElementById("end-year--0")!];
+    for (const y of years) {
+      const r = await runAutofill({ doc, root: y.parentElement!, profile: dated, answers, company: "Acme" });
+      expect(r.items).toHaveLength(1);
+      expect(r.items[0]).toMatchObject({ status: "filled", section: "Education 1" });
+    }
+    expect(years.map((y) => (y as HTMLInputElement).value)).toEqual(["2017", "2019"]);
   });
 });

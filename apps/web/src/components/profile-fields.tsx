@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Plus, Trash2, Upload } from "lucide-react";
 import type { Profile } from "@kestrel/shared";
+import { JobSitePassword } from "./client";
 
 export type SetProfile = (fn: (p: Profile) => Profile) => void;
 
@@ -104,6 +105,11 @@ export function Eligibility({ p, set }: { p: Profile; set: SetProfile }) {
       <Choice label="Are you at least 18 years old?" value={p.eligibility.over18} options={YN} onChange={e("over18")} />
       <Choice label="Are you a U.S. citizen?" value={p.eligibility.usCitizen} options={YN} onChange={e("usCitizen")}
         hint="Used only for questions about U.S. citizenship. Questions about any other country's citizenship are always left to you." />
+      <Choice label="Are you a “U.S. person” for export-control purposes?" value={p.eligibility.usPerson} options={YN} onChange={e("usPerson")}
+        hint="A U.S. citizen, lawful permanent resident, refugee or asylee. Defence, aerospace and chip employers ask this. Leave it unset and a U.S. citizen is taken to be one; nobody else is." />
+      <Choice label="Do you currently hold an active U.S. security clearance?" value={p.eligibility.holdsClearance} options={YN} onChange={e("holdsClearance")} />
+      <div className="max-w-sm"><Field label="Country of citizenship" value={p.eligibility.citizenship} onChange={e("citizenship")} placeholder="United States"
+        hint="Given only when a form asks for your citizenship or nationality outright. Leave blank to answer it yourself each time." /></div>
     </div>
   );
 }
@@ -120,6 +126,39 @@ export function Standing({ p, set }: { p: Profile; set: SetProfile }) {
       <Choice label="May Kestrel tick the acknowledgements a form will not proceed without?" value={p.standing.acknowledge} options={[["yes", "Yes, tick them for me"], ["no", "No, leave them to me"]]} onChange={s("acknowledge")}
         hint="Covers boxes such as “I have read the privacy notice”, “the information I gave is accurate”, terms and agreements shown on the form, and typing your name as a signature. Questions of fact — non-competes, criminal history, another country's citizenship — are never answered for you either way." />
       <div className="max-w-sm"><Field label="Referred by" value={p.standing.referredBy} onChange={s("referredBy")} placeholder="NA" hint="A name, or NA if you are usually not referred." /></div>
+      <div className="border-t border-line pt-5">
+        <p className="mb-1 font-semibold">Legal questions</p>
+        <p className="mb-4 text-xs text-mute">Many large employers will not take an application without these. Kestrel enters exactly what you set, only where the question is asked plainly, and leaves anything worded differently, or asking for details, to you. Leave a line unset and you are asked each time.</p>
+        <div className="space-y-5">
+          <Choice label="Are you bound by a non-compete, non-solicitation or similar agreement?" value={p.standing.nonCompete} options={YN} onChange={s("nonCompete")} />
+          <Choice label="If offered the job, will you consent to a background check and drug screen?" value={p.standing.backgroundCheck} options={YN} onChange={s("backgroundCheck")} />
+          <Choice label="Do you have a conflict of interest: a financial interest in, or close tie to, an employer's client or competitor?" value={p.standing.conflictOfInterest} options={YN} onChange={s("conflictOfInterest")} />
+          <Choice label="Have you ever been convicted of a crime?" value={p.standing.conviction} options={YN} onChange={s("conviction")}
+            hint="Some places do not allow employers to ask this before an offer. Where a form asks for details as well, it is always left to you." />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The account employers' own sites ask for before their form: whether Kestrel makes it, and under what name. */
+export function JobSiteAccount({ p, set }: { p: Profile; set: SetProfile }) {
+  const a = <K extends keyof Profile["account"]>(k: K) => (v: Profile["account"][K]) => set((x) => ({ ...x, account: { ...x.account, [k]: v } }));
+  return (
+    <div className="space-y-5">
+      <Choice label="May Kestrel create your account on an employer's site, and sign in to it, when the site asks for one?" value={p.account.signIn}
+        options={[["yes", "Yes, do it for me"], ["no", "No, I will sign in myself"]]} onChange={a("signIn")}
+        hint="Workday, iCIMS, Oracle, SuccessFactors, UKG and others keep each application behind an account on that employer's site. With this on, Kestrel registers you there the first time and signs in after that, then carries on to the form. It never answers a CAPTCHA and never uses “Sign in with Google”; where a site emails a code or a link first, it stops and tells you." />
+      {p.account.signIn === "yes" ? (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Email to register with" value={p.account.email} onChange={a("email")} placeholder={p.basics.email || "Your profile email"} hint="Leave blank to use your profile email." />
+            <Field label="User name" value={p.account.username} onChange={a("username")} placeholder="For sites that ask for one" hint="A few older sites want a user name as well as an email." />
+          </div>
+          <JobSitePassword />
+          {p.standing.acknowledge !== "yes" ? <p className="chip chip-amber">Creating an account means ticking the site's terms box. Allow acknowledgements under Standing answers, or Kestrel will stop there.</p> : null}
+        </>
+      ) : null}
     </div>
   );
 }
@@ -137,6 +176,9 @@ export function Demographics({ p, set }: { p: Profile; set: SetProfile }) {
       <Choice label="Hispanic or Latino?" value={p.demographics.hispanic} options={YND} onChange={d("hispanic")} />
       <Choice label="Protected veteran?" value={p.demographics.veteran} options={YND} onChange={d("veteran")} />
       <Choice label="Do you have a disability?" value={p.demographics.disability} options={YND} onChange={d("disability")} />
+      <Choice label="Do you identify as LGBTQ+?" value={p.demographics.lgbtq} options={YND} onChange={d("lgbtq")}
+        hint="“Prefer not to say” also declines any question about sexual orientation. A question that asks you to pick an orientation is answered only that way." />
+      <Choice label="Do you identify as transgender?" value={p.demographics.transgender} options={YND} onChange={d("transgender")} />
     </div>
   );
 }

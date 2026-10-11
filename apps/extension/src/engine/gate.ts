@@ -9,11 +9,11 @@ export type GateKind = "sign_in" | "email" | "consent" | "bot_check" | "password
 export interface Gate { kind: GateKind; message: string }
 
 const MESSAGES: Record<GateKind, string> = {
-  sign_in: "Sign in to this employer's site (or create your account there), then press Try again. Kestrel never types passwords.",
-  email: "This site confirms who you are before it shows the form. Do that step yourself, then press Try again.",
+  sign_in: "Sign in to this employer's site (or create your account there), then press Try again. Kestrel does this for you if you allow it under Profile → Employer-site accounts.",
+  email: "This site confirms who you are before it shows the form. Do that step yourself, then press Try again, or let Kestrel do it under Profile → Employer-site accounts.",
   consent: "This site asks you to accept its privacy notice first. Read and accept it yourself, then press Try again.",
   bot_check: "This site is checking that you are a person. Complete the check yourself, then press Try again.",
-  password: "This form also creates your account on the employer's site: choose the password yourself, then submit. Kestrel never fills passwords.",
+  password: "This form also creates your account on the employer's site: choose the password yourself, then submit. Kestrel fills it only if you allow that under Profile → Employer-site accounts.",
 };
 
 /** Hooks seen on each system's own gate page (see docs/ATS-SUPPORT.md for where each was captured). */
@@ -27,6 +27,8 @@ const KNOWN: Array<{ ats?: AtsId; kind: GateKind; sel: string }> = [
   { ats: "taleo", kind: "email", sel: "form#dialogTemplate-dialogForm [id$='dialogForm-email']" },
   { ats: "successfactors", kind: "sign_in", sel: "#loginFlowRequired[value='true']" },
   { ats: "adp", kind: "email", sel: ".guest-login-container, [name='loginView'] #guestEmail, cx-login-page" },
+  // ADP Workforce Now: after Apply, some employers show a privacy notice with "Consent & Continue" before the identity step.
+  { ats: "adp", kind: "consent", sel: "sdf-button[aria-label*='Consent & Continue' i], sdf-button[aria-label*='Consent and Continue' i]" },
   { ats: "jobvite", kind: "consent", sel: "form[name='consentForm'], [ng-controller='JVConsentForm']" },
   { ats: "dayforce", kind: "consent", sel: "[test-id='client-privacy-policy-modal']" },
 ];

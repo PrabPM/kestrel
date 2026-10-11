@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import type { Profile } from "@kestrel/shared";
 import { finishOnboarding } from "@/app/actions";
-import { Basics, Demographics, Eligibility, Field, ResumeUpload, Standing, csv } from "./profile-fields";
+import { Basics, Demographics, Eligibility, Field, JobSiteAccount, ResumeUpload, Standing, csv } from "./profile-fields";
 
 interface FamilyOption { id: string; label: string; blurb: string }
 
@@ -71,7 +71,8 @@ export function Onboarding({ initial, families, picked }: { initial: Profile; fa
           <div className="max-w-xs border-t border-line pt-6"><Field label="Earliest you could start" value={p.extras.earliestStart} onChange={(v) => set((x) => ({ ...x, extras: { ...x.extras, earliestStart: v } }))} placeholder="Two weeks after an offer" /></div>
         </div>
       ) })}
-      {Step({ n: 5, title: "Pronouns and voluntary self-identification", sub: "Optional questions many employers ask. Pick what you want sent — “Prefer not to say” makes Kestrel decline for you — or leave a line blank to answer it yourself on each form.", children: <Demographics p={p} set={set} /> })}
+      {Step({ n: 5, title: "Accounts on employers' sites", sub: "Workday and most other large applicant systems only show their form to someone signed in to that employer's site. Say yes and Kestrel registers you there and signs in itself, so an application runs from start to finish without you.", children: <JobSiteAccount p={p} set={set} /> })}
+      {Step({ n: 6, title: "Pronouns and voluntary self-identification", sub: "Optional questions many employers ask. Pick what you want sent — “Prefer not to say” makes Kestrel decline for you — or leave a line blank to answer it yourself on each form.", children: <Demographics p={p} set={set} /> })}
 
       {error ? <p role="alert" className="rounded-xl bg-rust-soft px-4 py-3 text-sm text-rust-dark">{error}</p> : null}
       <div className="flex items-center justify-end gap-4 pb-10">

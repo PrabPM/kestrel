@@ -19,6 +19,8 @@ interface Seed {
   families?: string[];
   answers?: Array<{ question: string; answer: string; company?: string; kind?: "text" | "choice" }>;
   resume?: { filename: string; mime: string; base64: string };
+  /** The candidate's own record (story bank, project write-ups): see lib/llm/knowledge.ts. */
+  documents?: Array<{ title: string; kind?: "work" | "project" | "writing" | "other"; text: string }>;
 }
 
 export async function POST(req: Request) {
@@ -58,5 +60,16 @@ export async function POST(req: Request) {
       .onConflictDoUpdate({ target: [schema.answers.userId, schema.answers.normalized, schema.answers.company], set: { answer: a.answer.trim(), question: a.question.trim(), updatedAt: new Date() } });
     answers++;
   }
-  return NextResponse.json({ ok: true, userId: user.id, email, families, answers, resume: !!body.resume });
+  let documents = 0;
+  for (const d of body.documents ?? []) {
+    const text = String(d.text || "").replace(/\r/g, "").trim();
+    const title = String(d.title || "").trim().slice(0, 120);
+    if (!title || !text) continue;
+    const kind = (["work", "project", "writing", "other"] as const).find((k) => k === d.kind) ?? "other";
+    const words = text.split(/\s+/).length;
+    await db.insert(schema.documents).values({ userId: user.id, title, kind, text, words })
+      .onConflictDoUpdate({ target: [schema.documents.userId, schema.documents.title], set: { kind, text, words, updatedAt: new Date() } });
+    documents++;
+  }
+  return NextResponse.json({ ok: true, userId: user.id, email, families, answers, documents, resume: !!body.resume });
 }
