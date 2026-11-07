@@ -1,6 +1,7 @@
 import { and, eq, or } from "drizzle-orm";
 import type { FillStats } from "@kestrel/shared";
 import { getDb, schema } from "./db";
+import { learnFromUrls } from "./jobs/discovery";
 
 interface LogInput {
   userId: string;
@@ -19,6 +20,8 @@ interface LogInput {
 export async function logApplication(input: LogInput): Promise<string> {
   const db = await getDb();
   const url = input.url.split("#")[0];
+  // An employer board Kestrel did not know yet is now known: its other postings join the feed on the next refresh.
+  void learnFromUrls([url]).catch(() => {});
   let jobId = input.jobId ?? null;
   if (!jobId) {
     const [job] = await db.select({ id: schema.jobs.id }).from(schema.jobs).where(or(eq(schema.jobs.applyUrl, url), eq(schema.jobs.url, url))).limit(1);

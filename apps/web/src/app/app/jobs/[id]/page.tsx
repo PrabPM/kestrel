@@ -4,6 +4,7 @@ import { ArrowLeft, ExternalLink } from "lucide-react";
 import { queueJob } from "@/app/actions";
 import { TailorPanel } from "@/components/tailor";
 import { FitBadge, ago } from "@/components/ui";
+import { RateJob } from "@/components/rate";
 import { requireUser } from "@/lib/auth";
 import { LEVEL_LABELS, familyById } from "@/lib/jobs/roles";
 import { jobById } from "@/lib/queries";
@@ -31,6 +32,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           </div>
           <div className="flex flex-col items-end gap-2">
             <FitBadge band={fit.band} score={fit.score} />
+            <RateJob jobId={job.id} vote={hit.vote} />
             <div className="flex gap-2">
               <form action={queueJob}><input type="hidden" name="jobId" value={job.id} /><button className="btn btn-primary">Queue for Autopilot</button></form>
               <a className="btn" href={job.applyUrl} target="_blank" rel="noreferrer">Open application <ExternalLink className="size-4" /></a>

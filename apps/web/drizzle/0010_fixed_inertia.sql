@@ -1,0 +1,3 @@
+ALTER TABLE "users" ALTER COLUMN "autopilot" SET DEFAULT '{"mode":"auto","hybridMin":75,"dailyCap":10,"acceptConsent":false,"autoDraft":true,"agent":true,"schedule":{"enabled":false,"time":"09:00","count":10},"guard":{"perCompany":3,"companyDays":30,"minFit":55,"reapplyDays":180}}'::jsonb;--> statement-breakpoint
+CREATE INDEX "jobs_url" ON "jobs" USING btree ("url");--> statement-breakpoint
+CREATE INDEX "jobs_apply_url" ON "jobs" USING btree ("apply_url");

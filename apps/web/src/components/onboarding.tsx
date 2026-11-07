@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import type { Profile } from "@kestrel/shared";
 import { finishOnboarding } from "@/app/actions";
-import { Basics, Demographics, Eligibility, Field, JobSiteAccount, ResumeUpload, Standing, csv } from "./profile-fields";
+import { Basics, Demographics, Eligibility, Field, JobSiteAccount, ResumeUpload, SalaryFields, Standing, csv } from "./profile-fields";
 
 interface FamilyOption { id: string; label: string; blurb: string }
 
@@ -62,6 +62,7 @@ export function Onboarding({ initial, families, picked }: { initial: Profile; fa
             <Field label="Titles you would take" value={titles} onChange={setTitles} placeholder="e.g. Data Analyst, Senior Data Analyst" hint="Comma-separated." />
             <Field label="Where" value={locations} onChange={setLocations} placeholder="San Francisco, New York, Remote" hint="Comma-separated. Include “Remote” if you would work remotely." />
           </div>
+          <div className="mt-5 grid gap-4 sm:grid-cols-2"><SalaryFields p={p} set={set} /></div>
         </>
       ) })}
       {Step({ n: 4, title: "Answers Kestrel will never guess", sub: "Employers ask these on almost every form, and a wrong answer can cost you the job or worse. Set them once; anything you leave blank you will be asked each time.", children: (

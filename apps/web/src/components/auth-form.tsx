@@ -22,6 +22,7 @@ export function AuthForm({ mode, action }: { mode: "login" | "signup"; action: (
         <input className="input" id="password" name="password" type="password" autoComplete={signup ? "new-password" : "current-password"} minLength={8} required />
       </div>
       {state.error ? <p role="alert" className="rounded-lg bg-rust-soft px-3 py-2 text-sm text-rust-dark">{state.error}</p> : null}
+      {!signup ? <p className="text-right text-sm"><Link className="text-mute underline" href="/forgot">Forgot your password?</Link></p> : null}
       <button className="btn btn-primary btn-lg w-full" disabled={pending}>{pending ? "One moment…" : signup ? "Create account" : "Sign in"}</button>
       <p className="text-center text-sm text-mute">
         {signup ? <>Already have an account? <Link className="font-semibold text-ink underline" href="/login">Sign in</Link></> : <>New here? <Link className="font-semibold text-ink underline" href="/signup">Create an account</Link></>}

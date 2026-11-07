@@ -95,6 +95,20 @@ export function Basics({ p, set }: { p: Profile; set: SetProfile }) {
   );
 }
 
+/** The pay the candidate is after, per year. Forms that ask per month or per hour are answered from it. */
+export function SalaryFields({ p, set }: { p: Profile; set: SetProfile }) {
+  const num = (v: string) => { const n = Number(v.replace(/[^\d.]/g, "")); return v.trim() === "" || !Number.isFinite(n) ? null : Math.round(n); };
+  const x = (k: "salaryMin" | "salaryMax") => (v: string) => set((s) => ({ ...s, extras: { ...s.extras, [k]: num(v) } }));
+  return (
+    <div className="grid gap-4 sm:col-span-2 sm:grid-cols-3">
+      <Field label="Salary expectation, from (per year)" value={p.extras.salaryMin?.toString() ?? ""} onChange={x("salaryMin")} placeholder="150000" />
+      <Field label="to (per year)" value={p.extras.salaryMax?.toString() ?? ""} onChange={x("salaryMax")} placeholder="200000" />
+      <Field label="Currency" value={p.extras.salaryCurrency} onChange={(v) => set((s) => ({ ...s, extras: { ...s.extras, salaryCurrency: v.trim().toUpperCase().slice(0, 3) } }))} placeholder="USD"
+        hint="Forms that ask per month or per hour get it worked out; a form asking in another currency is left to you." />
+    </div>
+  );
+}
+
 export function Eligibility({ p, set }: { p: Profile; set: SetProfile }) {
   const e = <K extends keyof Profile["eligibility"]>(k: K) => (v: Profile["eligibility"][K]) => set((x) => ({ ...x, eligibility: { ...x.eligibility, [k]: v } }));
   return (
@@ -108,6 +122,7 @@ export function Eligibility({ p, set }: { p: Profile; set: SetProfile }) {
       <Choice label="Are you a “U.S. person” for export-control purposes?" value={p.eligibility.usPerson} options={YN} onChange={e("usPerson")}
         hint="A U.S. citizen, lawful permanent resident, refugee or asylee. Defence, aerospace and chip employers ask this. Leave it unset and a U.S. citizen is taken to be one; nobody else is." />
       <Choice label="Do you currently hold an active U.S. security clearance?" value={p.eligibility.holdsClearance} options={YN} onChange={e("holdsClearance")} />
+      <Choice label="Are you willing to obtain a security clearance?" value={p.eligibility.clearanceWilling} options={YN} onChange={e("clearanceWilling")} />
       <div className="max-w-sm"><Field label="Country of citizenship" value={p.eligibility.citizenship} onChange={e("citizenship")} placeholder="United States"
         hint="Given only when a form asks for your citizenship or nationality outright. Leave blank to answer it yourself each time." /></div>
     </div>
@@ -122,6 +137,12 @@ export function Standing({ p, set }: { p: Profile; set: SetProfile }) {
         hint="Set this to the answer that is true for almost every application; change it on the form for the exceptions." />
       <Choice label="Do you have relatives working at the company?" value={p.standing.relatedToEmployee} options={YN} onChange={s("relatedToEmployee")} />
       <Choice label="Are you willing to work on site or hybrid?" value={p.standing.worksOnsite} options={YN} onChange={s("worksOnsite")} />
+      <Choice label="Are you willing to work remotely?" value={p.standing.worksRemote} options={YN} onChange={s("worksRemote")} />
+      <Choice label="Are you willing to relocate for a role?" value={p.extras.willingToRelocate} options={YN}
+        onChange={(v) => set((x) => ({ ...x, extras: { ...x.extras, willingToRelocate: v } }))} />
+      <Choice label="Will you require relocation assistance?" value={p.extras.needsRelocationAssistance} options={YN}
+        onChange={(v) => set((x) => ({ ...x, extras: { ...x.extras, needsRelocationAssistance: v } }))}
+        hint="Asked apart from being willing to move. Many employers screen out candidates who need a relocation package, so say No unless you do." />
       <Choice label="Do you agree to recruiting texts, job alerts and marketing messages?" value={p.standing.acceptsMarketing} options={YN} onChange={s("acceptsMarketing")} />
       <Choice label="May Kestrel tick the acknowledgements a form will not proceed without?" value={p.standing.acknowledge} options={[["yes", "Yes, tick them for me"], ["no", "No, leave them to me"]]} onChange={s("acknowledge")}
         hint="Covers boxes such as “I have read the privacy notice”, “the information I gave is accurate”, terms and agreements shown on the form, and typing your name as a signature. Questions of fact — non-competes, criminal history, another country's citizenship — are never answered for you either way." />
@@ -133,6 +154,7 @@ export function Standing({ p, set }: { p: Profile; set: SetProfile }) {
           <Choice label="Are you bound by a non-compete, non-solicitation or similar agreement?" value={p.standing.nonCompete} options={YN} onChange={s("nonCompete")} />
           <Choice label="If offered the job, will you consent to a background check and drug screen?" value={p.standing.backgroundCheck} options={YN} onChange={s("backgroundCheck")} />
           <Choice label="Do you have a conflict of interest: a financial interest in, or close tie to, an employer's client or competitor?" value={p.standing.conflictOfInterest} options={YN} onChange={s("conflictOfInterest")} />
+          <Choice label="Have you been employed by the federal, state or local government (or as a public official) in the last 5 years?" value={p.standing.governmentEmployee} options={YN} onChange={s("governmentEmployee")} />
           <Choice label="Have you ever been convicted of a crime?" value={p.standing.conviction} options={YN} onChange={s("conviction")}
             hint="Some places do not allow employers to ask this before an offer. Where a form asks for details as well, it is always left to you." />
         </div>
@@ -179,6 +201,13 @@ export function Demographics({ p, set }: { p: Profile; set: SetProfile }) {
       <Choice label="Do you identify as LGBTQ+?" value={p.demographics.lgbtq} options={YND} onChange={d("lgbtq")}
         hint="“Prefer not to say” also declines any question about sexual orientation. A question that asks you to pick an orientation is answered only that way." />
       <Choice label="Do you identify as transgender?" value={p.demographics.transgender} options={YND} onChange={d("transgender")} />
+      <Choice label="Sexual orientation" value={p.demographics.orientation}
+        options={[["heterosexual", "Heterosexual / straight"], ["gay_lesbian", "Gay or lesbian"], ["bisexual", "Bisexual"], ["queer", "Queer"], ["asexual", "Asexual"], ["other", "Other"], ["decline", "Prefer not to say"]]}
+        onChange={d("orientation")} hint="Some voluntary surveys ask this directly. Unset, it follows your LGBTQ+ answer." />
+      <Field label="Age (for surveys that ask an age range)" value={p.demographics.age == null ? "" : String(p.demographics.age)}
+        placeholder="e.g. 32"
+        onChange={(t) => set((x) => ({ ...x, demographics: { ...x.demographics, age: /^\s*\d{1,3}\s*$/.test(t) ? Number(t) : null } }))}
+        hint="Only the band the form asks for is ever chosen from it. Leave empty to decline." />
     </div>
   );
 }

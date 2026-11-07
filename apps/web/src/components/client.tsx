@@ -18,6 +18,54 @@ export function Pending({ children, busy, className = "btn" }: { children: React
   return <button className={className} disabled={pending}>{pending ? busy : children}</button>;
 }
 
+/**
+ * Where reading the employer boards (and looking for new ones) has got. Follows a run that is under way
+ * and reloads the page's data when it ends.
+ */
+export function BoardStatus() {
+  const router = useRouter();
+  const [st, setSt] = useState<{ ingest: { running: boolean; done: number; total: number; finishedAt?: number }; discovery: { running: boolean; note: string; finishedAt?: number }; rating?: { running: boolean; done: number; total: number; error?: string; finishedAt?: number; available: boolean; model: string }; boards: { total: number; live: number; bySource: Record<string, number> } } | null>(null);
+  const wasRunning = useRef(false);
+  const seenFinish = useRef<string | null>(null);
+  const drawnAt = useRef(0);
+  useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      try {
+        const r = await fetch("/api/jobs/status", { cache: "no-store" });
+        if (r.ok && !stop) {
+          const s = await r.json();
+          setSt(s);
+          const running = s.ingest.running || s.discovery.running || !!s.rating?.running;
+          // A run that ended since the page was drawn (even one too quick to be seen running) means new data.
+          const finish = `${s.ingest.finishedAt ?? ""}|${s.discovery.finishedAt ?? ""}|${s.rating?.finishedAt ?? ""}`;
+          // While boards are read, roles land board by board: redraw now and then rather than only at the end.
+          const ended = (wasRunning.current && !running) || (seenFinish.current !== null && finish !== seenFinish.current);
+          if (ended || ((s.ingest.running || s.rating?.running) && Date.now() - drawnAt.current > 20_000)) { router.refresh(); drawnAt.current = Date.now(); }
+          seenFinish.current = finish;
+          wasRunning.current = running;
+        }
+      } catch { /* the next tick tries again */ }
+      if (!stop) setTimeout(tick, wasRunning.current ? 2500 : 15000);
+    };
+    drawnAt.current = Date.now();
+    void tick();
+    return () => { stop = true; };
+  }, [router]);
+  if (!st) return null;
+  const platforms = Object.keys(st.boards.bySource).length;
+  return (
+    <p className="mt-1 text-xs text-mute" data-testid="board-status">
+      {st.boards.total.toLocaleString()} employer boards known on {platforms} platforms ({st.boards.live.toLocaleString()} with openings at the last read)
+      {st.ingest.running ? <span className="font-semibold text-ink"> · Reading boards: {st.ingest.done.toLocaleString()} of {st.ingest.total.toLocaleString()}</span> : null}
+      {st.discovery.running ? <span className="font-semibold text-ink"> · Looking for more employers…</span> : st.discovery.note ? <span> · Last search: {st.discovery.note}</span> : null}
+      {st.rating?.running ? <span className="font-semibold text-ink" data-testid="rating-status"> · AI rating ({st.rating.model}): {st.rating.done} of {st.rating.total}</span>
+        : st.rating?.error ? <span className="text-rust-dark" data-testid="rating-status"> · AI rating stopped: {st.rating.error}</span>
+        : st.rating && !st.rating.available ? <span> · AI rating off (no working model key)</span> : null}
+    </p>
+  );
+}
+
 /** A <select> that submits its form on change. */
 export function AutoSelect({ name, value, options }: { name: string; value: string; options: Array<[string, string]> }) {
   return (
@@ -30,7 +78,7 @@ export function AutoSelect({ name, value, options }: { name: string; value: stri
 // ---- talking to the extension ---------------------------------------------------
 // The extension's bridge script (content script on this origin) relays window messages.
 
-type ExtMessage = { source?: string; type?: string; version?: string; connected?: boolean; email?: string; ok?: boolean; error?: string; running?: boolean; note?: string; saved?: boolean; sites?: number };
+type ExtMessage = { source?: string; type?: string; version?: string; connected?: boolean; email?: string; ok?: boolean; error?: string; running?: boolean; note?: string; saved?: boolean; sites?: number; on?: boolean; found?: number; lastScan?: number; lastError?: string; gmail?: boolean; gmailEmail?: string; progress?: string };
 
 function useExtension() {
   const [ext, setExt] = useState<{ installed: boolean; connected: boolean; email?: string; running: boolean; note?: string; password?: boolean; sites?: number }>({ installed: false, connected: false, running: false });
@@ -59,6 +107,44 @@ function useExtension() {
     listeners.current.add(l);
   });
   return { ext, send, once };
+}
+
+/** Reading employers' replies in Gmail, in this browser (the extension's outcomes.ts). */
+export function GmailReplies() {
+  const { ext, send, once } = useExtension();
+  const [st, setSt] = useState<ExtMessage | null>(null);
+  const [busy, setBusy] = useState(false);
+  const router = useRouter();
+  useEffect(() => {
+    if (!ext.installed) return;
+    send({ type: "outcomes", action: "status" });
+    // An extension from before reply tracking does not answer: say so rather than wait forever.
+    void once("outcomes").then((r) => setSt(r ?? { type: "outcomes", lastError: "The extension did not answer. It may be an older version: reload Kestrel at chrome://extensions, then this page." }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ext.installed]);
+  async function act(action: "on" | "off" | "scan") {
+    setBusy(true);
+    send({ type: "outcomes", action });
+    const r = await once("outcomes", 120_000);
+    setSt(r);
+    setBusy(false);
+    router.refresh();
+  }
+  if (!ext.installed) return <p className="text-sm text-mute">Install and connect the Kestrel extension to read replies in Gmail.</p>;
+  if (!st) return <p className="text-sm text-mute">Asking the extension…</p>;
+  if (st.on === undefined && st.lastError) return <p className="text-sm text-rust-dark" data-testid="replies-error">{st.lastError}</p>;
+  if (!st.gmail) return <p className="text-sm text-mute">Connect Gmail from the Kestrel toolbar button first (the same access that reads verification codes).</p>;
+  return (
+    <div className="space-y-2 text-sm" data-testid="gmail-replies">
+      <p>{st.on ? <span className="chip chip-moss">On</span> : <span className="chip">Off</span>} Reading {st.gmailEmail ?? "your Gmail"} every 30 minutes.{st.lastScan ? ` Last look ${new Date(st.lastScan).toLocaleString()}; ${st.found ?? 0} replies found so far.` : ""}</p>
+      {st.progress ? <p className="text-mute" data-testid="replies-progress">First look under way: {st.progress} messages read. It carries on where it stopped.</p> : null}
+      {st.lastError ? <p className="text-rust-dark" data-testid="replies-last-error">{st.lastError}</p> : null}
+      <div className="flex flex-wrap gap-2">
+        {st.on ? <><button className="btn btn-sm" disabled={busy} onClick={() => act("scan")} data-testid="replies-scan">{busy ? "Looking…" : "Look now"}</button><button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act("off")}>Turn off</button></>
+          : <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act("on")} data-testid="replies-on">{busy ? "Reading the last 60 days…" : "Turn on"}</button>}
+      </div>
+    </div>
+  );
 }
 
 export function ConnectExtension() {

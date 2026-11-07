@@ -1,4 +1,6 @@
-import type { Bootstrap, DraftRequest, DraftResponse, LogApplicationRequest, SaveAnswersRequest } from "@kestrel/shared";
+import type { AgentStepRequest, AgentStepResponse, Bootstrap, DraftRequest, DraftResponse, LogApplicationRequest, SaveAnswersRequest } from "@kestrel/shared";
+import type { Verification } from "./engine/mail";
+import type { MailCheck, MailStatus } from "./gmail";
 
 /** Messages handled by the service worker. Content scripts never talk to the API directly. */
 export type Request =
@@ -8,6 +10,8 @@ export type Request =
   | { type: "bootstrap"; force?: boolean }
   | { type: "resume" }
   | { type: "draft"; payload: DraftRequest }
+  /** One step of the application agent: the page as it is, and what happened to the last step's actions. */
+  | { type: "agent:step"; payload: AgentStepRequest }
   | { type: "saveAnswers"; payload: SaveAnswersRequest }
   | { type: "logApplication"; payload: LogApplicationRequest }
   | { type: "openApp"; path?: string }
@@ -16,6 +20,13 @@ export type Request =
   | { type: "autopilot:status" }
   /** A tab asks whether Autopilot opened it, and if so what to do. */
   | { type: "autopilot:hello" }
+  /** Wake me in `ms`: timers in a background tab are throttled, the service worker's are not. */
+  | { type: "wait"; ms: number }
+  /** Autopilot's tab asks to be shown (on) while it retries a control that only works on a drawn page, then gives the window back (off). */
+  | { type: "autopilot:front"; on: boolean }
+  | { type: "dev:reload" }
+  | { type: "trace:add"; entry: Record<string, unknown> }
+  | { type: "dev:trace"; action: "on" | "off" | "read" | "clear" }
   /** The tab is about to press Submit. */
   | { type: "autopilot:pressed"; at: number }
   /** The job-site password: kept in this browser only. `account:secret` answers application pages alone. */
@@ -27,9 +38,46 @@ export type Request =
   | { type: "account:known" }
   /** An application form is showing in this tab: whatever sign-in was tried on the way here worked. */
   | { type: "account:through" }
-  | { type: "autopilot:result"; payload: AutopilotResult };
+  | { type: "account:forget" }
+  | { type: "autopilot:result"; payload: AutopilotResult }
+  /** Gmail, read-only, for verification emails. Connect, disconnect and the client ID: from the popup or the app only. */
+  | { type: "mail:status" }
+  | { type: "mail:connect" }
+  | { type: "mail:disconnect" }
+  | { type: "mail:clientId"; clientId: string }
+  /** Popup only: read the mailbox's recent verification messages and say what would be used. Acts on nothing. */
+  | { type: "mail:check" }
+  /** An account page waiting for an emailed link or code asks for it. Answered for applicant-system pages only. */
+  | { type: "mail:find"; since: number; want?: "link" | "code"; used: string[]; names: string[]; window?: number }
+  /**
+   * getEmailOtp: the newest code email for this application (owner's older extension's rules, engine/otp.ts).
+   * Company names are required; messages before `baselineTimestamp` - 60 s and ids in `ignoreMessageIds` are skipped.
+   */
+  | { type: "otp:get"; companyHints: string[]; ignoreMessageIds: string[]; baselineTimestamp: number }
+  /** Reading employers' replies in Gmail (outcomes.ts). Turning it on or off: from the popup or the app only. */
+  | { type: "outcomes:status" }
+  | { type: "outcomes:set"; on: boolean }
+  | { type: "outcomes:scan" };
 
-export interface AutopilotSettings { mode: "review" | "auto"; dailyCap: number; acceptConsent: boolean; autoDraft: boolean }
+export interface OutcomeState { on: boolean; lastScan?: number; found: number; lastError?: string; /** "120 of 300" while a long first look is under way, or after one stopped partway. */ progress?: string }
+
+/** What the mailbox had for the page that asked. */
+/** What getEmailOtp answers. `off`: Kestrel may not or cannot read the mailbox (the reason says why); polling stops. */
+export type OtpResult =
+  | { otp: string; messageId: string; seenMessageIds: string[] }
+  | { otp: null; reason: string; seenMessageIds: string[]; off?: boolean };
+
+export type MailFind =
+  | { status: "found"; v: Verification }
+  | { status: "waiting" }
+  /** Kestrel may not read mail for this page, or cannot: `reason` is the sentence for the candidate. */
+  | { status: "off"; reason: string };
+
+/**
+ * The rules for one application. `mode` is already decided for it: in hybrid mode the server sends "auto"
+ * when the posting's fit score clears the candidate's line and "review" (with `holdReason`) when it does not.
+ */
+export interface AutopilotSettings { mode: "review" | "auto" | "hybrid"; dailyCap: number; acceptConsent: boolean; autoDraft: boolean; holdReason?: string; score?: number | null; /** The application agent is on for this run, and available. */ agent?: boolean }
 export interface AutopilotJob { run: { id: string; url: string; title: string; company: string; jobId: string }; settings: AutopilotSettings }
 /**
  * Where a run ended, as a word a program can act on (`reason` is the sentence for the candidate).
@@ -51,6 +99,21 @@ export interface AutopilotResult {
   /** The posting's own Apply control was pressed to bring up the form. */
   opened?: boolean;
   receipt?: { ats: string; stats: unknown; items: Array<{ label: string; status: string; value?: string; source?: string; reason?: string; key?: string; kind?: string; required?: boolean; options?: string[] }> };
+  /**
+   * When a run did not go through: the form as Kestrel saw it, with nothing the candidate entered (no values,
+   * no URL query), so whoever fixes the driver for this site can see what tripped it.
+   */
+  capture?: FormCapture;
+}
+export interface FormCapture {
+  ats: string;
+  url: string;
+  title: string;
+  step: string | null;
+  errors: string;
+  buttons: string[];
+  fields: Array<{ label: string; kind: string; key: string; required: boolean; status: string; reason?: string; options?: string[]; section?: string }>;
+  extension: string;
 }
 export interface AutopilotStatus { running: boolean; note: string }
 
@@ -78,6 +141,7 @@ export interface ResponseMap {
   bootstrap: Bootstrap;
   resume: ResumeFile | null;
   draft: DraftResponse;
+  "agent:step": AgentStepResponse;
   saveAnswers: { saved: number };
   logApplication: { id: string };
   openApp: null;
@@ -85,6 +149,11 @@ export interface ResponseMap {
   "autopilot:stop": AutopilotStatus;
   "autopilot:status": AutopilotStatus;
   "autopilot:hello": AutopilotJob | null;
+  wait: null;
+  "autopilot:front": boolean;
+  "dev:reload": boolean;
+  "trace:add": null;
+  "dev:trace": { on: boolean; entries: unknown[] };
   "autopilot:pressed": null;
   "account:status": AccountStatus;
   "account:set": AccountStatus;
@@ -92,7 +161,18 @@ export interface ResponseMap {
   "account:secret": { password: string; known: boolean } | null;
   "account:known": null;
   "account:through": null;
+  "account:forget": null;
   "autopilot:result": null;
+  "mail:status": MailStatus;
+  "mail:connect": MailStatus;
+  "mail:disconnect": MailStatus;
+  "mail:clientId": MailStatus;
+  "mail:check": MailCheck;
+  "mail:find": MailFind;
+  "otp:get": OtpResult;
+  "outcomes:status": OutcomeState;
+  "outcomes:set": OutcomeState;
+  "outcomes:scan": OutcomeState;
 }
 
 export function send<R extends Request>(req: R): Promise<Response<ResponseMap[R["type"]]>> {
@@ -103,8 +183,9 @@ export function send<R extends Request>(req: R): Promise<Response<ResponseMap[R[
         resolve(err ? { ok: false, error: err.message || "Extension unavailable" } : res);
       });
     } catch (e) {
-      // "Extension context invalidated" after an update: the page needs a reload.
-      resolve({ ok: false, error: e instanceof Error ? e.message : String(e) });
+      // "Extension context invalidated" after an update: the page needs a reload. Say so in words a person can act on.
+      const m = e instanceof Error ? e.message : String(e);
+      resolve({ ok: false, error: /context invalidated/i.test(m) ? "Kestrel was just updated. Reload this page to use it." : m });
     }
   });
 }

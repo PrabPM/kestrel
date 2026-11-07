@@ -65,9 +65,25 @@ Rules the engine never breaks:
 - An account on an employer's site (Workday, iCIMS, Oracle, SuccessFactors, UKG, ADP) is created or signed in to only if you turn that on (Profile → Employer-site accounts), only on the pages candidates apply through, and never by trying a password twice. The password stays in the extension, in your browser; it is not part of your profile and never reaches the server.
 - No CAPTCHA solving, no "Sign in with Google", no reading your mailbox for a code, no LinkedIn or Indeed automation.
 
+## Reading verification emails
+
+Workday emails a link ("Verify your candidate account", `…myworkdayjobs.com/<site>/activate/<token>/`) before a new account works; Oracle Recruiting emails a code ("Confirm your identity using this code: 123456") before it shows its form. With the candidate's Gmail connected, Kestrel reads that message and carries on: it opens Workday's link in the same tab and signs in, or types Oracle's code (one box or one box per digit). Without it, it stops and says so, as before.
+
+What it may take from the mailbox (`apps/extension/src/engine/mail.ts`, tested on real messages in `test/fixtures/mail`): only messages that arrived after it asked the site to send one (30 minutes at most); a link only when it points back at the very site the candidate is on, and is an activation/verification address; a code only from a message that says it is one, preferring the one that links back to that site. Never a password reset or a security alert, never the same message twice, never a mailbox other than the address the application uses, and never Greenhouse's code at Submit (that is its check for automated submissions, and stays the candidate's). Read-only (`gmail.readonly`); nothing from the mailbox goes to Kestrel's servers.
+
+**One-time setup (Google Cloud Console, a few minutes):**
+
+1. APIs & Services → Library → enable the **Gmail API**.
+2. OAuth consent screen: External, add your Gmail address as a test user, add the scope `…/auth/gmail.readonly`.
+3. Credentials → Create credentials → OAuth client ID → **Web application**. Authorised redirect URI: `https://ogeldcjbmpipiofdmkphpniammndafoh.chromiumapp.org/` (the extension's ID is fixed by the `key` in `build.mjs`). No client secret is used.
+4. Put the client ID in `apps/web/.env.local` as `KESTREL_GOOGLE_CLIENT_ID=…` and rebuild the extension, or paste it into the toolbar popup.
+5. Toolbar popup → **Connect Gmail** → choose the account you apply with.
+
+The token Google returns lives in the browser's session storage and is renewed without a prompt while you stay signed in to Google. **Disconnect Gmail** in the popup revokes it.
+
 ## Autopilot
 
-`Roles → Queue for Autopilot`, then start it from the Autopilot page. The service worker takes one queued application at a time, opens it in a background tab, and the content script fills it, drafts short answers from your profile, walks multi-step forms, and then either leaves the tab for you (**review** mode, default) or presses Submit (**auto** mode) when no required question is open. Anything that needs you — a legal question, a sign-in wall, a CAPTCHA, a validation error — stops the run with the tab left open and filled. Every run stores a receipt of what was entered and where each value came from.
+`Roles → Queue for Autopilot`, then start it from the Autopilot page. The service worker takes one queued application at a time, opens it in a background tab, and the content script fills it, drafts short answers from your profile, walks multi-step forms, and then either leaves the tab for you (**review** mode, default), presses Submit (**auto** mode) when no required question is open, or does that only when the posting's fit score is at or above a line you set (**hybrid** mode; below the line it is filled and waits, with the score shown). Anything that needs you — a legal question, a sign-in wall, a CAPTCHA, a validation error — stops the run with the tab left open and filled. Every run stores a receipt of what was entered and where each value came from.
 
 ## AI back-ends
 
@@ -143,3 +159,32 @@ Not done yet, deliberately called out:
 - **Legal review** of the automation terms of each ATS, of privacy obligations for the sensitive data stored here, and of the Autopilot submit mode.
 
 Product reasoning lives in [docs/STRATEGY.md](docs/STRATEGY.md); the market research behind it in [docs/market-research.md](docs/market-research.md).
+
+## Employer boards, schedule and ratings
+
+- **Boards by platform, no caps.** Kestrel reads every employer board it knows on the platforms it supports — Workday, iCIMS, Greenhouse, Lever, Ashby, Oracle, SuccessFactors, ADP, UKG, SmartRecruiters, Workable, Rippling, Jobvite, BambooHR, Recruitee, Breezy, JazzHR, Teamtailor, Personio — with no limit on boards or postings. New boards come from public new-grad and intern listings, the Common Crawl URL index (resumable, one request every 1.5 s), and every posting you apply to or save. A board that fails three times in a row is set aside and tried again after a week. Roles → "Find more employers" runs discovery now; "Refresh from employer boards" reads every board now. The server also does both by itself (`apps/web/src/lib/scheduler.ts`). `GET /api/jobs/status` reports progress.
+- **Daily schedule.** Autopilot → "Run every day by itself": at the set time the extension asks the app, which queues your best new matches (good fit or better, no flags) and starts Autopilot. Chrome must be open; if it is closed at that time, the run starts the next time Chrome opens that day.
+- **AI rating.** With a model key (Haiku 5.5 at medium effort by default), Kestrel has the model read the postings the rules rank highest and score each 0–100 with one line of why. The feed blends it in (65% model, 35% rules), shows "AI rated N" on the card, and rates again when the profile changes. It runs in the background within a daily allowance (`KESTREL_RATE_DAILY`, default 1,500) and from Roles → "Rate with AI". Contact details and demographics are never sent.
+- **Learning from ratings.** Thumbs up or down on any role; applying counts as a mild up, an interview or offer as a strong one. After three signals, the companies, role families, levels, title words and skills you rate up or down move a role's fit score by up to 15 points, and the card says why. A role rated down leaves the feed. "Forget my ratings" on Roles starts over.
+
+## The application agent
+
+`apps/web/src/lib/agent/`. A model completes what the built-in filler leaves on each page of an application. It runs on the server with tools that read the candidate's record (`get_profile`, `search_history`, `find_saved_answer`) and tools that act on the page (`fill`, `check`, `leave_for_candidate`, `finish`). The extension carries the page actions out and reports what the page shows (`POST /api/ext/agent`, polled like drafts). Every page action is vetted on the server first: sensitive questions are refused, choices must be one of the options, acknowledgements need the candidate's consent rule, and prose may not state a figure the model was not shown in the record. The model is told why each refusal happened and tries again or leaves the field. It never submits; Autopilot's mode (review, hybrid, auto) still decides that. The built-in drafter runs after it on anything still open.
+
+- **Providers:** `providers.ts` speaks two wire formats: Claude's Messages API, and OpenAI-compatible chat completions (DeepSeek, OpenRouter, OpenAI, Ollama, vLLM, Groq…). Presets and variables are in `.env.example`, "Application agent". Each provider's assistant message is replayed as returned, so thinking blocks and DeepSeek's `reasoning_content` survive tool round trips.
+- **Who:** the owner's account only, until `KESTREL_AGENT_FOR=all`.
+- **Try it:** `/app/agent` runs it on a sample application and shows each tool call. Autopilot → "Let the AI agent finish…" turns it on for runs.
+- **Tests:** `apps/web/test/agent.test.ts` runs the same scripted conversation through both wire formats. `npm run e2e:journey` covers it end to end against a scripted model: start `node apps/extension/e2e/fake-model.mjs 4555`, then start the dev server with `KESTREL_AGENT=openai-compatible KESTREL_AGENT_BASE_URL=http://localhost:4555/v1 KESTREL_AGENT_MODEL=scripted KESTREL_AGENT_FOR=all`.
+
+## Outcomes, reliability, guardrails, API, hosting
+
+- **What employers said** (Insights): employers' replies are classified (confirmation, assessment, interview, offer, rejection) and matched to their application, and the tracker moves on its own. You get the interview rate overall and by Autopilot versus by hand. Two ways in:
+  - Gmail, read in the browser, with only verdicts sent to the server.
+  - Forwarding to a Kestrel address, with no Google scope at all.
+
+  See `docs/mail.md` and `docs/google-verification.md`.
+- **Reliability** (Insights): success rate by applicant system, why runs stopped, the fields drivers could not write, and a downloadable capture of each failing form. The capture holds structure only, never answers (`lib/reliability.ts`).
+- **Reputation rules** (Autopilot page): at most N applications per employer per period, never the same role twice within a window, and a minimum fit score. They are checked when queuing and again when a run opens (`lib/guardrails.ts`).
+- **API, command line, MCP server**: tokens on the Connect page, `/api/v1`, and `packages/cli` (`kestrel …` and `kestrel mcp`). See `docs/api.md`.
+- **Hosting**: `Dockerfile`, `docs/hosting.md`, `docs/chrome-web-store.md`.
+

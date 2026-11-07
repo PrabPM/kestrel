@@ -295,7 +295,9 @@ function groupLabel(members: HTMLElement[]): string {
   }
   const anc = commonAncestor(members);
   // Members share one container: look inside it first (label and options are siblings), then above it.
-  const inside = Array.from(anc.querySelectorAll(LABELISH)).filter((c) => !optionEls.some((o) => o.contains(c) || c.contains(o)));
+  // Nor the text of another option in the same list that is not a member (Lever's unnamed "Custom" box).
+  const otherOption = (c: Element) => !!c.closest("label")?.querySelector("input[type='checkbox'], input[type='radio']");
+  const inside = Array.from(anc.querySelectorAll(LABELISH)).filter((c) => !optionEls.some((o) => o.contains(c) || c.contains(o)) && !otherOption(c));
   for (const c of inside) {
     const t = ownText(c, optionEls);
     if (t && t.length <= 400) return cleanLabel(t);
@@ -396,7 +398,7 @@ function sectionOf(el: HTMLElement, cache: Map<Element, Field["section"]>): Fiel
       return sec;
     }
     if (heading) {
-      const kind = sectionKind(heading);
+      const kind = sectionKind(heading) ?? workdayBlockKind(n);
       if (kind) {
         const m = /(\d+)\s*$/.exec(heading);
         let index = m ? Number(m[1]) - 1 : -1;
@@ -411,6 +413,17 @@ function sectionOf(el: HTMLElement, cache: Map<Element, Field["section"]>): Fiel
       }
     }
   }
+  return null;
+}
+
+/**
+ * Workday tenants rename their blocks ("Where have you worked? 1", "Schools Attended 1"), but a block is
+ * still a group labelled "…-N-panel", and the controls inside keep their ids ("workExperience-9--jobTitle").
+ */
+function workdayBlockKind(n: HTMLElement): SectionKind | null {
+  if (!/-\d+-panel$/.test(n.getAttribute("aria-labelledby") || "")) return null;
+  if (n.querySelector("[id^='workExperience-']")) return "experience";
+  if (n.querySelector("[id^='education-']")) return "education";
   return null;
 }
 
@@ -452,6 +465,24 @@ function dialogScope(root: ParentNode): ParentNode {
   if (root.nodeType !== 9 /* DOCUMENT */) return root;
   const dialogs = deepQueryAll(root, "[role='dialog'], [aria-modal='true']").filter((d) => !inOwnUi(d) && !isHidden(d) && !d.matches(COOKIE_UI) && !d.closest(COOKIE_UI) && d.querySelectorAll(CONTROLS).length >= 2);
   return dialogs.length ? dialogs[dialogs.length - 1] : root;
+}
+
+/**
+ * The heading of the section a shadow-DOM control sits in, read outside its components: up through every
+ * component boundary, taking the first heading-like element there (<h3>, <legend>, or a design-system title
+ * such as SmartRecruiters' <spl-typography-title>).
+ */
+function hostHeading(el: HTMLElement): string {
+  const up = (n: Element): Element | null => n.parentElement ?? ((n.getRootNode() as ShadowRoot).host ?? null);
+  const headingLike = (x: Element) => /^(H[1-5]|LEGEND|LABEL)$/.test(x.tagName) || /TITLE|HEADING|HEADER/.test(x.tagName) || /\b[\w-]*(title|heading)\b/i.test(typeof x.className === "string" ? x.className : "");
+  let host: Element | null = (el.getRootNode() as ShadowRoot).host ?? null;
+  if (!host) return "";
+  for (let p = up(host), d = 0; p && d < 8; p = up(p), d++) {
+    const h = Array.from(p.querySelectorAll("*")).find((x) => headingLike(x) && !x.contains(host!) && text(x).length > 1 && text(x).length < 60);
+    if (h) return cleanLabel(text(h));
+    host = p;
+  }
+  return "";
 }
 
 export function discoverFields(root: ParentNode): Field[] {
@@ -550,6 +581,9 @@ export function discoverFields(root: ParentNode): Field[] {
     const t = members[0].type.toLowerCase();
     if (t === "checkbox" && members.length === 1) {
       const el = members[0];
+      // An unnamed box in the same list as a named group is that group's "Custom" / "Other" switch
+      // (Lever's pronouns), not a yes/no question of its own.
+      if (!el.name && (el.closest("ul, fieldset, [role='group']")?.querySelectorAll("input[type='checkbox'][name]").length ?? 0) > 1) continue;
       // A lone checkbox's own label *is* the question ("I currently work here").
       const label = cleanLabel(optionLabel(el) || controlLabel(el));
       fields.push(make("checkbox", el, label, {}, secCache));
@@ -567,14 +601,22 @@ export function discoverFields(root: ParentNode): Field[] {
     }, secCache));
   }
 
+  // A text box named like a choice group is that group's write-in ("Custom", "Other: please specify"),
+  // not a question of its own (Lever's pronouns).
+  const groupNames = new Set(fields.filter((f) => (f.kind === "checkbox_group" || f.kind === "radio") && f.name).map((f) => f.name));
+
   // 5. Everything else.
   for (const el of inputs) {
     if (!usable(el)) continue;
     const tag = el.tagName;
     const t = (el.type || "").toLowerCase();
     if (tag === "INPUT" && SKIP_INPUT_TYPES.has(t)) continue;
+    if (tag === "INPUT" && el.name && groupNames.has(el.name) && t !== "file") continue;
     if (tag === "INPUT" && t === "file") {
-      const label = cleanLabel(controlLabel(el) || el.getAttribute("name") || "");
+      let label = cleanLabel(controlLabel(el) || el.getAttribute("name") || "");
+      // A drop zone inside a web component (SmartRecruiters' <spl-dropzone>) says only "Choose a file": what it is
+      // for is the heading outside the component ("Resume *", 30 Oct 2026).
+      if (!label || /^(choose|select|browse|upload|drop|attach)\b|drop (it|files?|your) here/i.test(label)) label = hostHeading(el) || label;
       fields.push(make("file", el, label, {}, secCache));
       continue;
     }
