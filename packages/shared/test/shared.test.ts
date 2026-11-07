@@ -55,6 +55,28 @@ describe("field taxonomy", () => {
     }
   });
 
+  it("tells willingness to obtain a clearance, and to work remotely, apart from their neighbours", () => {
+    for (const q of ["Are you willing to obtain a security clearance?", "Are you able to obtain and maintain a U.S. government security clearance?", "Are you eligible for a security clearance?", "Would you be willing to undergo a security clearance investigation?"]) {
+      expect(key(q, { choice: true }), q).toBe("clearance_willing");
+    }
+    for (const q of ["Do you hold an active security clearance?", "What level of security clearance do you currently hold?"]) {
+      expect(key(q, { choice: true }), q).not.toBe("clearance_willing");
+    }
+    for (const q of ["Are you willing to work remotely?", "Are you comfortable working fully remote?", "Are you open to a remote role?"]) {
+      expect(key(q, { choice: true }), q).toBe("remote");
+    }
+    expect(key("Are you able to work from our US office three days per week?", { choice: true })).toBe("onsite");
+    expect(key("Which state will you be working remotely from?")).not.toBe("remote");
+    const blank = ProfileSchema.parse({});
+    expect(resolveValue("clearance_willing", blank).kind).not.toBe("value");
+    expect(SENSITIVE_KEYS.has("clearance_willing")).toBe(true);
+    const set = ProfileSchema.parse({ eligibility: { clearanceWilling: "yes" }, standing: { worksRemote: "yes" } });
+    expect(resolveValue("clearance_willing", set)).toMatchObject({ kind: "value", value: "yes" });
+    expect(resolveValue("remote", set)).toMatchObject({ kind: "value", value: "yes" });
+    expect(matchOption("remote", "yes", ["Yes", "No"])).toBe(0);
+    expect(matchOption("clearance_willing", "yes", ["No", "Yes"])).toBe(1);
+  });
+
   it("leaves employer essays alone even when they mention a profile word", () => {
     expect(key("Why do you want to work at a company that builds tools for schools and universities around the world?")).toBe("custom");
     expect(key("Name Pronunciation | How do you pronounce your name?")).toBe("custom");

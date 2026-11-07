@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyProfile, type DraftResponse } from "@kestrel/shared";
 
 // The route as the extension reaches it, with sign-in, plans and the database stood in for.
@@ -13,6 +13,15 @@ vi.mock("@/lib/ext", () => {
 vi.mock("@/lib/plans", () => ({ remaining: async () => null, spend: async () => {} }));
 const contextFor = vi.fn(async (_id: string) => ({ documents: [{ id: "d", title: "Stories", kind: "work" as const, text: "## 1. Billing\n\nI rebuilt billing for 12,000 merchants and cut disputes by a third." }] }));
 vi.mock("@/lib/llm/context", () => ({ draftContextFor: (id: string) => contextFor(id) }));
+
+// Slow drafts are handed out as tickets kept in the database, which belong to real accounts.
+process.env.KESTREL_PGLITE = "memory://";
+process.env.KESTREL_SCHEDULER = "off";
+const { getDb, schema } = await import("@/lib/db");
+beforeAll(async () => {
+  const db = await getDb();
+  await db.insert(schema.users).values(Object.values(USERS).map((u) => ({ id: u.id, email: u.email, passwordHash: "x", profile: u.profile, families: [] })));
+});
 
 const { POST, GET } = await import("@/app/api/ext/draft/route");
 const post = (user: string, questions: unknown[], job: object = { title: "PM", url: `https://jobs.test/${Math.random()}` }) =>

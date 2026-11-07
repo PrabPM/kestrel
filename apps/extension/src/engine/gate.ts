@@ -35,6 +35,9 @@ const KNOWN: Array<{ ats?: AtsId; kind: GateKind; sel: string }> = [
 
 export function detectGate(doc: Document, ats: AtsId): Gate | null {
   const gate = (kind: GateKind): Gate => ({ kind, message: MESSAGES[kind] });
+  // Oracle Recruiting's application ("…/apply/section/N") can keep the email-verification element of the step
+  // before it in the page: the form is on screen, and it is no gate (Analog Devices, 30 Oct 2026).
+  if (ats === "oracle" && /\/apply\/section\//.test(doc.defaultView?.location.pathname ?? "")) return null;
   for (const k of KNOWN) {
     if (k.ats && k.ats !== ats) continue;
     const hit = deepQueryAll(doc, k.sel).find((el) => !inOwnUi(el) && (el.tagName === "BODY" || el.tagName === "INPUT" && (el as HTMLInputElement).type === "hidden" || !isHidden(el)));

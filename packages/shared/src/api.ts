@@ -87,3 +87,68 @@ export interface SaveAnswersRequest {
 
 export const APPLICATION_STATUSES = ["saved", "applied", "interviewing", "offer", "rejected"] as const;
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
+
+// ---- the application agent (POST /api/ext/agent) ------------------------------------------------------
+
+/** One control on the page, as the agent sees it. `uid` is the extension's handle on it. */
+export interface AgentField {
+  uid: string;
+  label: string;
+  kind: string;
+  required: boolean;
+  /** What the built-in filler did with it: filled, kept, unanswered, suggested, needs_you, failed. */
+  status: string;
+  value?: string;
+  options?: string[];
+  maxLength?: number | null;
+  section?: string;
+  /** Why it was left ("Not in your profile yet", the form's own error…). */
+  reason?: string;
+  /** Eligibility, demographics, legal: never the agent's to answer. */
+  sensitive?: boolean;
+  /** A plain acknowledgement ("I have read the privacy notice"). */
+  consent?: boolean;
+}
+
+export interface AgentObservation {
+  url: string;
+  /** The form's own step name ("My Experience"), when it has steps. */
+  step?: string | null;
+  /** What the form says is wrong, word for word. */
+  errors?: string;
+  fields: AgentField[];
+}
+
+export interface AgentActionResult { id: string; ok: boolean; shown?: string; reason?: string }
+
+export interface AgentStepRequest {
+  /** Continue a session; left out, a new one starts. */
+  session?: string;
+  job: { title?: string; company?: string; description?: string; url?: string };
+  observation: AgentObservation;
+  /** What happened to the last step's actions. */
+  results?: AgentActionResult[];
+  /** The candidate allows plain acknowledgements to be ticked (Autopilot rules). */
+  allowConsent?: boolean;
+  /** Which application this is (Autopilot's run, or the page): its pages count once against a plan's allowance. */
+  application?: string;
+}
+
+export type AgentAction =
+  | { id: string; tool: "fill"; uid: string; value: string }
+  | { id: string; tool: "check"; uid: string; checked: boolean }
+  | { id: string; tool: "leave"; uid: string; reason: string };
+
+export interface AgentStepResponse {
+  session: string;
+  actions: AgentAction[];
+  /** Nothing more for the agent to do on this page. */
+  done: boolean;
+  summary?: string;
+  /** Still thinking: ask again with GET /api/ext/agent?id=… */
+  pending?: string;
+  /** "anthropic:claude-haiku-5-5", "deepseek:deepseek-flash"… */
+  model?: string;
+  turns?: number;
+  usage?: { input: number; output: number };
+}

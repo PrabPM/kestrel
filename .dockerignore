@@ -1,0 +1,18 @@
+# Never into an image: personal seed data, local databases, secrets, builds and captures.
+**/node_modules
+**/.next
+**/.data
+apps/web/seed
+**/*.local.json
+**/.env
+**/.env.*
+!apps/web/.env.example
+.sync
+**/dist
+**/dist-*
+apps/extension/e2e/captures
+apps/extension/.profiles
+**/*.zip
+**/test-results
+**/playwright-report
+.git

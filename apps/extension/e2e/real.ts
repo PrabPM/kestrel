@@ -103,8 +103,12 @@ if (mode === "feed") {
     const page = await context.newPage();
     try {
       await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45_000 });
-      await page.getByTestId("kestrel-tab").click({ timeout: 30_000 });
-      await page.getByTestId("kestrel-fill").click();
+      // The panel opens and fills by itself when "fill on open" is on; otherwise open it and press Fill.
+      await page.locator("[data-testid='kestrel-tab'], [data-testid='kestrel-stats']").first().waitFor({ timeout: 30_000 });
+      if (await page.getByTestId("kestrel-tab").count()) {
+        await page.getByTestId("kestrel-tab").click();
+        await page.getByTestId("kestrel-fill").click();
+      }
       await page.getByTestId("kestrel-stats").waitFor({ timeout: 120_000 });
       await page.getByTestId("kestrel-fill").filter({ hasNotText: "Filling" }).waitFor({ timeout: 120_000 });
       const head = (await page.locator(".job").innerText()) + " · " + (await page.locator(".sub").innerText());

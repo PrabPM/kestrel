@@ -19,3 +19,11 @@ apps/web/seed/**/real-run-*/
 # Supervised runs: the browser profile holds the tester's sign-in; captures are raw pages from signed-in sites.
 apps/extension/.profiles
 apps/extension/e2e/captures
+dist-store
+apps/extension/kestrel-extension-*.zip
+
+# Local-only: transfer bundles, personal Claude settings, and Ishwarya's data (kept in PrabPM/kestrel-ishwarya).
+.sync/
+.claude/settings.local.json
+apps/web/seed/ishwarya/
+docs/uat-ishwarya/

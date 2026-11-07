@@ -1,0 +1,8 @@
+{
+  "id": "x1",
+  "from": "no-reply@icims.com",
+  "subject": "Blocked Access Attempt",
+  "html": "",
+  "text": "We detected suspicious activity attempting to access your account. If this was you, verify your identity with code 554433.",
+  "_source": "Decoy: a security alert, not a verification the page asked for."
+}

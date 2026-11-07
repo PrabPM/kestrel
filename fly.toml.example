@@ -1,0 +1,26 @@
+# Fly.io: copy to fly.toml, set app and region, then:
+#   fly postgres create  (or use Neon/Supabase and set DATABASE_URL as a secret)
+#   fly secrets set DATABASE_URL=… KESTREL_PUBLIC_URL=https://… ANTHROPIC_API_KEY=… STRIPE_SECRET_KEY=… …
+#   fly deploy
+app = "kestrel"
+primary_region = "atl"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  KESTREL_HOSTED = "1"
+  KESTREL_AGENT_FOR = "all"
+  PORT = "3000"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  # One machine always on: the scheduler (board refresh, discovery, AI rating) runs in the server.
+  # More machines are safe (leases keep background work on one), but not needed to start.
+  auto_stop_machines = "off"
+  min_machines_running = 1
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "1gb"

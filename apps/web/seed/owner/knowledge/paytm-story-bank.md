@@ -74,8 +74,8 @@ Scale: millions of financial institution clients and merchant locations across S
 | S2 | Salesforce to custom onboarding engine | $540K licensing eliminated; 60% less fraud |
 | S3 | Pricing engine and revenue protection | $440M annual revenue; 30M merchants; $0.5M new profit |
 | S4 | Interchange cost reconciliation | $320M cost center; $400K annual losses prevented |
-| S5 | RuPay credit card launch on UPI | 300,000 activations a month; 3rd largest credit card option |
-| S6 | Merchant retention and subscription automation | 10M+ devices; 1.3% retention lift in an A/B test |
+| S5 | RuPay credit card launch on UPI | 200,000 (0.2M) activations a month; 3rd largest credit card option |
+| S6 | Merchant retention and subscription automation | Churn-propensity scoring + LangChain/RAG discounts; 120K returns/yr prevented (~$420K/mo) |
 | S7 | Compliance, AML-KYB and risk auto-upgradation | 35,000 profiles corrected; chargebacks down 60% |
 | S8 | BOSS or merchant operations assistant | Handling time 12 to 3.5 minutes; 64% self-resolution |
 | S9 | Team operating model after Senior PM promotion | 2 Associate PMs, 1 Data Analyst; 5 organizations |
@@ -615,11 +615,11 @@ Dive deep, a problem nobody noticed, metrics and analytics, cross-functional ali
 
 ### Headline
 
-I led the activation journey for RuPay Credit Cards on UPI across checkout and the merchant app, disagreed with leadership about how broadly to launch, then committed to their faster path with guardrails. It generated 300,000 new activations every month within 3 months of launch and became the 3rd largest credit card option on the platform.
+I led the activation journey for RuPay Credit Cards on UPI across checkout and the merchant app, disagreed with leadership about how broadly to launch, then committed to their faster path with guardrails. It generated 200,000 (0.2M) new activations every month within 3 months of launch and became the 3rd largest credit card option on the platform.
 
 ### 30-second version
 
-When banks began issuing RuPay Credit Cards on UPI rails, leadership wanted to launch fast because of competitive urgency. I agreed with the urgency but was concerned about checkout conversion risk from launching too broadly, so I presented the downside and pushed for a staged rollout. Leadership chose the faster path. I committed, and added monitoring and fallback controls. The launch reached 300,000 activations a month within 3 months.
+When banks began issuing RuPay Credit Cards on UPI rails, leadership wanted to launch fast because of competitive urgency. I agreed with the urgency but was concerned about checkout conversion risk from launching too broadly, so I presented the downside and pushed for a staged rollout. Leadership chose the faster path. I committed, and added monitoring and fallback controls. The launch reached 200,000 (0.2M) activations a month within 3 months.
 
 ### 90-second version
 
@@ -631,7 +631,7 @@ Leadership wanted a full launch immediately: a competitor had just announced a s
 
 Leadership chose the faster path. I committed and made their version of the decision as safe as I could: a real-time conversion-monitoring dashboard on existing instruments, and a kill switch to revert new merchants to the previous checkout flow if conversion dropped.
 
-We launched on leadership's timeline. The guardrail never had to trigger, conversion on existing instruments held flat, and RuPay Credit Card reached 300,000 new activations a month within 3 months. The lesson: backbone before the decision, commitment after it.
+We launched on leadership's timeline. The guardrail never had to trigger, conversion on existing instruments held flat, and RuPay Credit Card reached 200,000 (0.2M) new activations a month within 3 months. The lesson: backbone before the decision, commitment after it.
 
 ### The full story
 
@@ -664,7 +664,7 @@ An entirely new transaction stream created from zero. Peer-comparison nudges lat
 
 | Number | What it measures | Notes |
 | --- | --- | --- |
-| 300,000 | New activations every month | Within 3 months of launch; see chapter 43 |
+| 200,000 (0.2M) | New activations every month | Within 3 months of launch (résumé figure) |
 | 3rd | Rank among credit card options on the platform |  |
 | 0.5% | Projected conversion drop; also the kill-switch threshold | Rolling 4-hour window |
 
@@ -685,7 +685,7 @@ Disagree and commit, launch judgment, stakeholder tension, risk-managed executio
 
 ### Headline
 
-I reframed a vague "improve retention" ask as a pricing and lifecycle problem for mPOS merchants, and designed a dynamic recurring charging system that automated offer-based deductions for over 10 million devices. An A/B test showed a 1.3% retention improvement: an annualized estimate of up to 120K fewer device returns.
+I reframed a vague "improve retention" ask as a pricing and lifecycle problem for mPOS merchants, and designed a dynamic recurring charging system that automated offer-based deductions for over 10 million devices. Per the résumé (source of truth): I built Gradient Boosting and PU-learning churn-propensity scoring for merchant subscriptions, triggering a LangChain and RAG-based workflow for personalized discounts; A/B tested, it prevents 120K returns a year (about $420K a month). An A/B test showed a 1.3% retention improvement.
 
 ### 30-second version
 
@@ -701,7 +701,7 @@ That changed the problem from generic retention to pricing and lifecycle design.
 
 I defined a dynamic recurring charging system: automated deductions, offer validation before every charge, retries at T+24h and T+48h, and fees reduced based on actual usage. To prove it I designed a strict A/B test, with support tickets as the guardrail.
 
-The system automated offer-based deductions for over 10 million devices. The clean delta between treatment and control was a 1.3% retention improvement, which annualizes to an estimate of up to 120K fewer device returns. The right segment and problem definition changed the solution.
+The system automated offer-based deductions for over 10 million devices. The clean delta between treatment and control was a 1.3% retention improvement, and the system prevents 120K device returns a year (about $420K a month). The right segment and problem definition changed the solution.
 
 ### The full story
 
@@ -730,13 +730,13 @@ Manual effort and billing failures fell sharply. With Finance I mapped retained 
 | Approximately 9M | Active mPOS devices |  |
 | 10M+ | Devices with automated offer-based deductions |  |
 | 1.3% | Retention improvement, treatment versus control | See chapter 43 |
-| 120K | Devices per year attributed to the new pricing logic | Say "annualized estimate of up to 120K fewer returns" |
+| 120K | Device returns prevented per year (about $420K a month) | Résumé figure |
 
 ### Follow-up questions
 
 **Why an A/B test for a pricing change?** A strict control group is the only definitive way to separate true product impact from macroeconomic seasonality.
 
-**Was this an AI system?** No. The charging system used deterministic rules, not an ML model. When marketing wanted to brand it "AI-Powered Merchant Billing", I blocked that. The agent-based retention work came later (S13).
+**Was this an AI system?** The recurring charging itself runs on deterministic rules. What decides who gets an offer is Gradient Boosting and PU-learning churn-propensity scoring for merchant subscriptions, triggering a LangChain and RAG-based workflow for personalized discounts (résumé). When marketing wanted to brand the billing engine "AI-Powered Merchant Billing", I blocked that.
 
 ### Use this story for
 
@@ -830,8 +830,7 @@ Risk and compliance, regulated product judgment, automation boundaries, a failed
 
 BOSS-GPT is an internal assistant for the Merchant Operations team that answers ad-hoc queries from read-only tools and cites its sources. As recorded: average handling time from 12 minutes to 3.5 minutes, 64% of queries resolved without further agent action, and new-agent ramp-up from 4 weeks to 10 days.
 
-> [!WARNING]
-> **Your fact needed:** the status I can evidence for BOSS-GPT (shipped internally, piloted, or designed), with dates. Version 1 records it as shipped in Q1 2025; the Technical AI PM guide treats it as a portfolio design unless deployment records are verifiable.
+Status (settled 2026-10-24, from the résumé): shipped as an internal tool while I was Senior PM (Apr 2025-Dec 2025), on DeepSeek V3 with MCP-compliant tool APIs, deployed as a Slack bot for 180 merchant ops agents.
 
 ### 30-second version
 
@@ -843,11 +842,11 @@ The strongest AI opportunity from Paytm was an internal merchant operations assi
 
 The Merchant Operations team handled 800 to 1,200 ad-hoc queries a day. Why did this transaction fail? What is the settlement status for this UTR? Each meant logging into the operator panel, navigating to the right sub-section, running a query, interpreting the result and replying: 8 to 12 minutes per query. New agents took 3 to 4 weeks to become proficient, and institutional knowledge was trapped in individual agents, not in the system.
 
-I led the product design for an assistant with a deliberately bounded role: interpret the question, collect missing parameters, call approved read-only tools, retrieve the relevant runbook or policy passage, and summarize the answer with sources and a recommended action. It runs on a self-hosted DeepSeek-family open-weight model, so merchant data stays inside our infrastructure, and reaches data only through typed, read-only tool APIs. Agents use it in Slack, merchant PII is masked in shared channels, and every interaction is logged.
+I led the product design for an assistant with a deliberately bounded role: interpret the question, collect missing parameters, call approved read-only tools, retrieve the relevant runbook or policy passage, and summarize the answer with sources and a recommended action. It runs on a self-hosted DeepSeek V3 model, so merchant data stays inside our infrastructure, and reaches data only through MCP-compliant, read-only tool APIs. Agents use it in Slack, merchant PII is masked in shared channels, and every interaction is logged.
 
 For assisted queries, handling time went from 12 minutes to 3.5 minutes, 64% were fully resolved with the agent only reviewing and confirming, and new-agent ramp-up went from 4 weeks to 10 days. What I want an interviewer to hear is both ambition and restraint.
 
-Opening line, by status: "This shipped as an internal tool for the Merchant Operations team in Q1 2025" or "This is a design I led and can walk through end to end."
+Opening line: "This shipped as an internal tool for the Merchant Operations team in 2025, used by 180 ops agents in Slack."
 
 ### The full story
 
@@ -861,7 +860,7 @@ Common queries: "Why did transaction TXN_XYZ fail?", "What is the settlement sta
 
 #### Architecture as recorded in Version 1
 
-- **Model.** Self-hosted DeepSeek V2 on Paytm's internal GPU cluster; its code and reasoning capabilities suited structured data queries, and zero merchant data left Paytm's infrastructure.
+- **Model.** Self-hosted DeepSeek V3 on Paytm's internal GPU cluster; its code and reasoning capabilities suited structured data queries, and zero merchant data left Paytm's infrastructure.
 - **Tool layer.** Read-only internal APIs behind a tool-calling schema, the same pattern as the earlier layer (S15).
 - **Retrieval layer.** A FAISS vector store over (1) BOSS panel user documentation (all support articles from business.paytm.com), (2) internal ops runbooks for common issue resolution, (3) RBI/NPCI regulatory guidelines for common merchant dispute scenarios, and (4) the payment failure reason code dictionary: 400+ codes with human-readable explanations and recommended merchant actions.
 - **Interface.** A Slack bot in a dedicated #boss-gpt channel, responding within 8-12 seconds with a synthesized answer, cited sources and, where relevant, a recommended action.
@@ -910,8 +909,8 @@ AI PM, internal tools, support efficiency, bounded agency.
 
 ### Limits and what not to claim
 
-- Do not call it a Paytm production launch unless deployment records, dates, users and metrics are verifiable.
-- Say "DeepSeek-family open-weight model" (Version 1 says V2, the résumé V3) and "typed tool APIs" or "MCP-style"; reserve "MCP-compliant" for a documented post-release migration (chapter 43).
+- Shipped internally in 2025 while I was Senior PM, used by 180 merchant ops agents in Slack (résumé).
+- Say "DeepSeek V3" and "MCP-compliant tool APIs" (résumé).
 
 > [!IMPORTANT]
 > The AI interprets, retrieves and summarizes; deterministic systems keep authority over identity, permissions and money.
@@ -982,7 +981,7 @@ Leadership, team scaling, operating cadence, seniority, Associate PM development
 - Say "fewer alignment failures". "Zero alignment failures" is the stronger written claim and harder to defend (chapter 43).
 
 > [!WARNING]
-> **Your fact needed:** the month and year of the Senior PM promotion, and one specific example of coaching an Associate PM.
+> **Your fact needed:** one specific example of coaching an Associate PM. (Promoted to Senior PM in April 2025, per the résumé.)
 
 > [!IMPORTANT]
 > Create mechanisms, not just task lists: OKRs, sprint discipline, 1-on-1s and one interface to leadership.
@@ -1303,7 +1302,7 @@ We wrote a custom schema for tool definitions and custom client-side parsing for
 By January 2025 the tool-calling layer had been migrated to MCP-compliant architecture.
 
 - **Before:** each tool had a proprietary JSON schema specific to the Python middleware. Adding one meant defining the schema, writing the handler, testing that the model called it correctly, and updating the prompt: 3-5 engineering days.
-- **After:** one MCP server per data domain. Adding a tool to an existing server took 4-6 hours: a schema definition plus the handler function. The LLM client (Claude 3.5 Sonnet via API, and DeepSeek V2 for self-hosted use cases) auto-discovered tools from the server manifest.
+- **After:** one MCP server per data domain. Adding a tool to an existing server took 4-6 hours: a schema definition plus the handler function. The LLM client (Claude 3.5 Sonnet via API, and DeepSeek V3 for self-hosted use cases) auto-discovered tools from the server manifest.
 - **Biggest practical benefit:** several AI clients pointed at the same servers with no duplicated integration code. BOSS-GPT, the compliance pre-clearance agent and the retention agent all used the same transaction server.
 
 | Server | Tools | Notes |
@@ -1464,7 +1463,7 @@ During Paytm's cost reductions I absorbed two adjacent PM tracks, presented an h
 
 #### Context
 
-Paytm went through significant organizational changes during my tenure (2022-2025). A large IPO in November 2021 was followed by a stock price decline and investor pressure to improve unit economics, which led to multiple rounds of cost reduction across product and engineering.
+Paytm went through significant organizational changes during my tenure (April 2022 to December 2025). A large IPO in November 2021 was followed by a stock price decline and investor pressure to improve unit economics, which led to multiple rounds of cost reduction across product and engineering.
 
 #### At the product level
 
@@ -2109,12 +2108,7 @@ Where sources disagree, this book uses the Story Bank's value. "V1" is Version 1
 
 | Claim | What the sources say | What this book uses |
 | --- | --- | --- |
-| BOSS-GPT status | V1 detailed part: shipped as an internal tool in Q1 2025, before I left in March 2025. V1 story map and script: a "concept", an "opportunity". Technical guide: a portfolio design, not a production launch unless verifiable. Résumé: shipped, under Sr. PM (Apr 2025-Dec 2025) | Bounded-assistant wording; status for me to confirm |
-| BOSS model | V1: DeepSeek V2 "(released January 2025)". Résumé, Technical guide: DeepSeek V3. Ledger: V3 released December 26, 2024 | "DeepSeek-family open-weight model" |
-| MCP | V1 MCP part: "We did not use MCP directly". V1 2025 part: migrated to MCP-compliant architecture by January 2025. Résumé: "MCP-compliant tool APIs". Ledger: MCP public from November 25, 2024 | "Typed tool APIs" or "MCP-style"; migration as recorded, flagged |
-| 120K devices | V1: "definitively attributing 120K saved devices per year". Résumé: "prevent 120K returns/yr (~$420K/mo)". Ledger: an annualized estimate; drop the monthly figure unless the formula exists | "Annualized estimate of up to 120K fewer returns"; no monthly figure |
 | Retention lift | V1: "1.3% retention improvement". Technical guide: 1.3 points | 1.3% |
-| What produced the lift | V1: a rule-based charging change, A/B tested (S6); separately an agent on LangChain and Claude with its own pilot (S13). Résumé: Gradient Boosting and PU learning scoring triggering a LangGraph and RAG workflow. FAANG prep: LangChain and Gemini | S6 and S13 kept separate; no model named when spoken |
 | Ownership verbs | V1: "built", "engineered" for model and infrastructure work. Ledger: "led product design", "defined requirements", "partnered with DS/engineering" | Ledger wording in spoken versions and Part IV |
 | SHAP | V1: "Explainability requirement: SHAP values computed for every score". Ledger: a technique, not an RBI mandate | Explainability and auditability as product requirements |
 | S9 result | V1 leadership part: "zero alignment failures". V1 story map, script: "fewer alignment failures" | "Fewer" when spoken |
@@ -2125,9 +2119,7 @@ Where sources disagree, this book uses the Story Bank's value. "V1" is Version 1
 
 | Fact | Values and where | What this book uses |
 | --- | --- | --- |
-| Tenure and titles | V1: 3 years at Paytm, 2022-2025, left March 2025. Résumé: PM Apr 2022-Mar 2025, Sr. PM Apr 2025-Dec 2025, "~5 years of experience". FAANG prep: 5 years PM at Paytm | V1 |
 | GPA, graduation | V1, Generic guide: 3.66, graduating Spring/Summer 2026. Résumé: 3.8/4.0, Jan 2025-May 2026 | Not stated |
-| RuPay activations | V1: 300,000 a month within 3 months. Résumé: 0.2M monthly. Generic guide: crossed 300K within the first quarter. V1 also gives 300K monthly for all newly supported instruments (S12) | V1 |
 | Device counts | V1: approximately 9M active; "9M+"; over 10 million automated; 10 million in the daily sweep | Each kept |
 | Diners Club loss | V1: approximately $250K; also "$250K/year". Generic guide: $60,000 to $70,000 per month. Technical guide: Rs ~2.1 Cr over 4 months | Approximately $250K |
 | The 847 | V1: 847 transactions in 30 days at $0 fee. Technical guide: 847 instrument configurations with no pricing rule | V1 |
@@ -2162,11 +2154,9 @@ Where sources disagree, this book uses the Story Bank's value. "V1" is Version 1
 
 | Where | What to supply |
 | --- | --- |
-| S6 | The formula behind any monthly revenue figure for retained devices |
-| S8 | The status I can evidence for BOSS-GPT (shipped, piloted or designed), with dates |
-| S9 | Month and year of the Senior PM promotion; one example of coaching an Associate PM |
+| S9 | One example of coaching an Associate PM |
 | S14 | When the discount campaign workflow ran; pilot or full operation |
-| S15 | Whether and when the MCP migration happened, with evidence; which named clients were running systems |
+| S15 | Which named clients ran on the MCP servers besides the 2025 ops assistant |
 | S21 | Finance Director details that exist only in the "Grand Master document" |
 | Chapter 27 | How I worked with the Onboarding PM |
 | Chapter 31 | For each built or piloted AI item: my exact role and evidence |

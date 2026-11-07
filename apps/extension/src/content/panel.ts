@@ -1,6 +1,7 @@
 import type { Bootstrap } from "@kestrel/shared";
 import type { AtsInfo, FillReport, JobMeta, ReportItem, Status } from "../engine";
 import { UI_ATTR } from "../engine/dom";
+import { panelCounts } from "./counts";
 
 /**
  * The in-page panel. Rendered inside a shadow root so the host page's CSS and
@@ -20,10 +21,12 @@ export interface PanelState {
   continuous: boolean;
   /** Press Next on a multi-step form once a step is complete. Never Submit. */
   advance: boolean;
-  logged: "" | "saved" | "applied";
+  logged:"" | "saved" | "applied";
   notice?: string;
   /** Something on this page only the candidate may do (choose a password, accept a notice). */
   gate?: string;
+  /** A code the site emailed at Submit: being looked for in Gmail, found (shown masked, entered when the candidate presses), or not found. */
+  otp?: { state: "waiting" | "found" | "none"; hint?: string; reason?: string };
 }
 
 export interface PanelActions {
@@ -31,6 +34,8 @@ export interface PanelActions {
   fill(): void;
   connect(): void;
   draft(): void;
+  /** Types the security code Kestrel found in Gmail and presses the page's button. */
+  enterCode(): void;
   insert(uid: string, text: string): void;
   dismiss(uid: string): void;
   reveal(uid: string): void;
@@ -159,7 +164,7 @@ export class Panel {
             h("div", { class: "row" },
               h("button", { class: "btn", disabled: s.logged !== "", onclick: () => a.log("saved") }, s.logged === "saved" ? "Saved ✓" : "Save job"),
               h("button", { class: "btn", "data-testid": "kestrel-applied", disabled: s.logged === "applied", onclick: () => a.log("applied") }, s.logged === "applied" ? "In your tracker ✓" : "Mark as applied")),
-            h("div", { class: "fine" }, "Kestrel fills. You review and press Submit."))
+            h("div", { class: "fine" }, "Kestrel fills. Autopilot runs submit it for you."))
         : null,
     );
   }
@@ -188,18 +193,24 @@ export class Panel {
     }
     if (s.notice) out.push(h("div", { class: "note ok" }, s.notice));
     if (s.gate) out.push(h("div", { class: "note", "data-testid": "kestrel-gate" }, s.gate));
+    if (s.otp?.state === "waiting") out.push(h("div", { class: "note", "data-testid": "kestrel-otp" }, "Looking for the security code in your Gmail…"));
+    if (s.otp?.state === "none") out.push(h("div", { class: "note", "data-testid": "kestrel-otp" }, s.otp.reason || "No security code was found in your Gmail. Type the code from the email yourself."));
+    if (s.otp?.state === "found") {
+      out.push(h("div", { class: "note", "data-testid": "kestrel-otp" }, `The site emailed a security code to finish this application, and Kestrel found it in your Gmail (${s.otp.hint ?? ""}).`));
+      out.push(h("button", { class: "btn primary", style: "width:100%;margin-top:6px", "data-testid": "kestrel-otp-enter", onclick: () => a.enterCode() }, "Enter the code"));
+    }
     if (s.error) out.push(h("div", { class: "note err" }, s.error));
     if (!s.report) {
       out.push(h("div", { class: "note" }, "Eligibility, demographic and consent questions are filled only from answers you set yourself. Anything Kestrel is unsure about is listed here instead of guessed."));
       return out;
     }
 
-    const st = s.report.stats;
+    const c = panelCounts(s.report);
     out.push(h("div", { class: "stats", "data-testid": "kestrel-stats" },
-      h("div", { class: "stat ok" }, h("b", {}, String(st.filled + st.kept)), h("span", {}, "filled")),
-      h("div", { class: "stat you" }, h("b", {}, String(st.needsYou)), h("span", {}, "need you")),
-      h("div", { class: "stat sug" }, h("b", {}, String(st.suggested + st.unanswered)), h("span", {}, "to review")),
-      h("div", { class: "stat bad" }, h("b", {}, String(st.failed)), h("span", {}, "failed"))));
+      h("div", { class: "stat ok" }, h("b", {}, String(c.filled)), h("span", {}, "filled")),
+      h("div", { class: "stat you" }, h("b", {}, String(c.needYou)), h("span", {}, "need you")),
+      h("div", { class: "stat sug" }, h("b", {}, String(c.review)), h("span", {}, "to review")),
+      h("div", { class: "stat bad" }, h("b", {}, String(c.failed)), h("span", {}, "failed"))));
 
     const draftable = s.report.items.filter((i) => i.status === "unanswered" && i.key === "custom" && !i.sensitive && i.kind !== "checkbox_group" && i.kind !== "file");
     if (draftable.length) {

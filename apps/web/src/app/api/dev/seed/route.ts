@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { ProfileSchema, normalizeQuestion } from "@kestrel/shared";
-import { hashPassword } from "@/lib/auth";
+import { hashPassword, mintPersonalToken } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
 import { DEFAULT_AUTOPILOT } from "@/lib/db/schema";
 import { FAMILY_IDS } from "@/lib/jobs/roles";
@@ -21,6 +21,10 @@ interface Seed {
   resume?: { filename: string; mime: string; base64: string };
   /** The candidate's own record (story bank, project write-ups): see lib/llm/knowledge.ts. */
   documents?: Array<{ title: string; kind?: "work" | "project" | "writing" | "other"; text: string }>;
+  /** Also mint a personal API token and return it. */
+  token?: boolean;
+  /** Development only: put a test account on a plan without Stripe (e.g. "pro" so a UAT is not stopped by the free draft allowance). */
+  plan?: "free" | "pro";
 }
 
 export async function POST(req: Request) {
@@ -36,11 +40,12 @@ export async function POST(req: Request) {
   const db = await getDb();
 
   let [user] = await db.select().from(schema.users).where(eq(schema.users.email, email)).limit(1);
+  const plan = body.plan === "pro" || body.plan === "free" ? { plan: body.plan, planUntil: null } : {};
   if (!user) {
     if (!body.password || body.password.length < 8) return NextResponse.json({ error: "a password of 8+ characters is required for a new account" }, { status: 400 });
-    [user] = await db.insert(schema.users).values({ email, name, passwordHash: hashPassword(body.password), profile, families, autopilot: DEFAULT_AUTOPILOT, onboarded: true }).returning();
+    [user] = await db.insert(schema.users).values({ email, name, passwordHash: hashPassword(body.password), profile, families, autopilot: DEFAULT_AUTOPILOT, onboarded: true, emailVerifiedAt: new Date(), ...plan }).returning();
   } else {
-    await db.update(schema.users).set({ name, profile, families, onboarded: true, ...(body.password ? { passwordHash: hashPassword(body.password) } : {}) }).where(eq(schema.users.id, user.id));
+    await db.update(schema.users).set({ name, profile, families, onboarded: true, ...plan, ...(body.password ? { passwordHash: hashPassword(body.password) } : {}) }).where(eq(schema.users.id, user.id));
   }
 
   if (body.resume) {
@@ -71,5 +76,7 @@ export async function POST(req: Request) {
       .onConflictDoUpdate({ target: [schema.documents.userId, schema.documents.title], set: { kind, text, words, updatedAt: new Date() } });
     documents++;
   }
-  return NextResponse.json({ ok: true, userId: user.id, email, families, answers, documents, resume: !!body.resume });
+  // Asked for: a personal API token, for the command line or a test script on this machine.
+  const token = body.token ? await mintPersonalToken(user.id, "Seeded (development)") : undefined;
+  return NextResponse.json({ ok: true, userId: user.id, email, families, answers, documents, resume: !!body.resume, token });
 }

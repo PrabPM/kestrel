@@ -1,20 +1,25 @@
 "use server";
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { APPLICATION_STATUSES, ProfileSchema, emptyProfile, normalizeQuestion, type ApplicationStatus } from "@kestrel/shared";
 import { logApplication } from "@/lib/applications";
-import { createSession, destroySession, hashPassword, mintApiToken, requireUser, verifyPassword } from "@/lib/auth";
+import { createSession, destroySession, hashPassword, mintApiToken, mintPersonalToken, requireUser, revokeToken, verifyPassword } from "@/lib/auth";
+import { setVote } from "@/lib/ops";
+import { attempt, clientIp, forgetAttempts, limited, redeem, sendReset, sendVerification } from "@/lib/security";
 import { getDb, schema } from "@/lib/db";
 import { DEFAULT_AUTOPILOT, type AutopilotSettings } from "@/lib/db/schema";
-import { ingest } from "@/lib/jobs/ingest";
-import { FAMILY_IDS, companyExcluder } from "@/lib/jobs/roles";
+import { enqueue, queueBest } from "@/lib/autopilot";
+import { discover } from "@/lib/jobs/discovery";
+import { startIngest } from "@/lib/jobs/ingest";
+import { FAMILY_IDS } from "@/lib/jobs/roles";
 import { LlmError, backendFor } from "@/lib/llm";
 import { tailorResume, type Tailored } from "@/lib/llm/tasks";
 import { remaining, spend } from "@/lib/plans";
 import { MAX_RESUME_BYTES, resumeText } from "@/lib/resume";
-import { feed, jobById } from "@/lib/queries";
+import { jobById, jobFeatures, rateFeed } from "@/lib/queries";
+import { inboxFor } from "@/lib/outcomes";
 
 export interface FormState { error?: string; ok?: string }
 
@@ -30,7 +35,10 @@ export async function signup(_: FormState, form: FormData): Promise<FormState> {
   if (taken) return { error: "An account with this email already exists — sign in instead" };
   const profile = emptyProfile();
   profile.basics.email = email;
+  if (await limited(`signup:${await clientIp()}`, 10, 3600_000)) return { error: "Too many new accounts from this network in the last hour. Try again later." };
+  await attempt(`signup:${await clientIp()}`);
   const [user] = await db.insert(schema.users).values({ email, passwordHash: hashPassword(password), profile, families: [], autopilot: DEFAULT_AUTOPILOT }).returning({ id: schema.users.id });
+  await sendVerification({ id: user.id, email }).catch((e) => console.error("[signup] verification email", e));
   await createSession(user.id);
   redirect("/onboarding");
 }
@@ -39,11 +47,51 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   const email = String(form.get("email") || "").trim().toLowerCase();
   const password = String(form.get("password") || "");
   const db = await getDb();
+  // A brake on guessing: ten misses on one account, or thirty from one network, in fifteen minutes.
+  const ip = await clientIp();
+  if ((await limited(`login:${email}`, 10, 15 * 60_000)) || (await limited(`login-ip:${ip}`, 30, 15 * 60_000))) return { error: "Too many attempts. Wait fifteen minutes, or reset your password." };
   const [user] = await db.select().from(schema.users).where(eq(schema.users.email, email)).limit(1);
   // Same message either way, so the form does not reveal which emails have accounts.
-  if (!user || !verifyPassword(password, user.passwordHash)) return { error: "That email and password do not match" };
+  if (!user || !verifyPassword(password, user.passwordHash)) { await attempt(`login:${email}`, `login-ip:${ip}`); return { error: "That email and password do not match" }; }
+  await forgetAttempts(`login:${email}`);
   await createSession(user.id);
   redirect(user.onboarded ? "/app/jobs" : "/onboarding");
+}
+
+/** Sends a reset link if the account exists; says the same either way. */
+export async function forgotPassword(_: FormState, form: FormData): Promise<FormState> {
+  const email = String(form.get("email") || "").trim().toLowerCase();
+  const ip = await clientIp();
+  const done: FormState = { ok: "If an account uses that email, a link to choose a new password is on its way. It works for one hour." };
+  if (await limited(`reset:${email}`, 3, 3600_000) || await limited(`reset-ip:${ip}`, 20, 3600_000)) return done;
+  await attempt(`reset:${email}`, `reset-ip:${ip}`);
+  const db = await getDb();
+  const [user] = await db.select({ id: schema.users.id, email: schema.users.email }).from(schema.users).where(eq(schema.users.email, email)).limit(1);
+  if (user) await sendReset(user).catch((e) => console.error("[reset] email", e));
+  return done;
+}
+
+export async function resetPassword(_: FormState, form: FormData): Promise<FormState> {
+  const password = String(form.get("password") || "");
+  if (password.length < 8) return { error: "Use at least 8 characters for your password" };
+  const userId = await redeem(String(form.get("token") || ""), "reset");
+  if (!userId) return { error: "This link has expired or was already used. Ask for a new one." };
+  const db = await getDb();
+  // A new password signs every other browser out, and proves the email (the link went to it).
+  await db.update(schema.users).set({ passwordHash: hashPassword(password), emailVerifiedAt: new Date() }).where(eq(schema.users.id, userId));
+  await db.delete(schema.sessions).where(eq(schema.sessions.userId, userId));
+  const [u] = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, userId));
+  if (u) await forgetAttempts(`login:${u.email}`);
+  await createSession(userId);
+  redirect("/app/jobs");
+}
+
+export async function resendVerification(): Promise<void> {
+  const user = await requireUser();
+  if (user.emailVerifiedAt || await limited(`verify:${user.id}`, 5, 3600_000)) return;
+  await attempt(`verify:${user.id}`);
+  await sendVerification(user);
+  revalidatePath("/app", "layout");
 }
 
 export async function logout(): Promise<void> {
@@ -178,27 +226,56 @@ export async function saveJob(form: FormData): Promise<void> {
 
 // ---- jobs ---------------------------------------------------------------------
 
+/** Starts reading every known employer board; the Roles page shows how far it has got. */
 export async function refreshJobs(): Promise<void> {
   await requireUser();
-  await ingest();
+  startIngest();
+  revalidatePath("/app/jobs");
+}
+
+/** Has the model rate the best-placed postings it has not rated yet, in the background. */
+export async function rateWithAi(): Promise<void> {
+  const user = await requireUser();
+  void rateFeed(user).catch(() => {});
+  revalidatePath("/app/jobs");
+}
+
+/** Looks for more employers on every platform (public lists, the Common Crawl index), then refreshes. */
+export async function findEmployers(): Promise<void> {
+  await requireUser();
+  void discover().then(() => startIngest()).catch(() => {});
+  revalidatePath("/app/jobs");
+}
+
+/** "More like this" (up), "Not for me" (down), or take the rating back (clear). */
+export async function rateJob(form: FormData): Promise<void> {
+  const user = await requireUser();
+  const how = String(form.get("vote"));
+  await setVote(user, String(form.get("jobId")), how === "down" ? "down" : how === "clear" ? "clear" : "up");
+  revalidatePath("/app", "layout");
+}
+
+/** A token for the command line, the MCP server or a script. Shown once. */
+export async function createPersonalToken(label: string): Promise<string> {
+  const user = await requireUser();
+  return mintPersonalToken(user.id, label);
+}
+
+export async function revokePersonalToken(form: FormData): Promise<void> {
+  const user = await requireUser();
+  await revokeToken(user.id, String(form.get("id")));
+  revalidatePath("/app/connect");
+}
+
+/** Forgets every rating: the feed goes back to the profile alone. */
+export async function resetTaste(): Promise<void> {
+  const user = await requireUser();
+  const db = await getDb();
+  await db.delete(schema.jobFeedback).where(eq(schema.jobFeedback.userId, user.id));
   revalidatePath("/app", "layout");
 }
 
 // ---- autopilot ----------------------------------------------------------------
-
-async function enqueue(userId: string, jobIds: string[], excludeCompanies: string[] = []): Promise<number> {
-  if (!jobIds.length) return 0;
-  const db = await getDb();
-  const blocked = companyExcluder(excludeCompanies);
-  // An excluded employer can never be queued, whatever page the request came from.
-  const rows = (await db.select().from(schema.jobs).where(inArray(schema.jobs.id, jobIds))).filter((j) => j.source === "practice" || !blocked(j.company));
-  if (!rows.length) return 0;
-  const inserted = await db.insert(schema.autopilotRuns)
-    .values(rows.map((j) => ({ userId, jobId: j.id, url: j.applyUrl, title: j.title, company: j.company })))
-    .onConflictDoNothing({ target: [schema.autopilotRuns.userId, schema.autopilotRuns.jobId] })
-    .returning({ id: schema.autopilotRuns.id });
-  return inserted.length;
-}
 
 export async function queueJob(form: FormData): Promise<void> {
   const user = await requireUser();
@@ -210,21 +287,35 @@ export async function queueJob(form: FormData): Promise<void> {
 export async function queueTop(form: FormData): Promise<void> {
   const user = await requireUser();
   const n = Math.min(25, Math.max(1, Number(form.get("n")) || 5));
-  const practiceOnly = form.get("practice") === "1";
   // Practice postings are queued regardless of fit; real ones only when they fit well and carry no blocker.
-  const { jobs } = await feed(user, practiceOnly ? {} : { band: "good" });
-  const picks = jobs.filter((s) => !s.state && (practiceOnly ? s.job.source === "practice" : s.job.source !== "practice" && !s.fit.flags.length)).slice(0, n);
-  await enqueue(user.id, picks.map((s) => s.job.id), user.profile.preferences.excludeCompanies);
+  await queueBest(user, n, { practice: form.get("practice") === "1" });
   revalidatePath("/app", "layout");
 }
 
 export async function updateAutopilot(form: FormData): Promise<void> {
   const user = await requireUser();
+  const mode = String(form.get("mode"));
+  const time = String(form.get("scheduleTime") || "09:00");
   const settings: AutopilotSettings = {
-    mode: form.get("mode") === "auto" ? "auto" : "review",
+    mode: "auto", // always: there is no review mode (owner's decision, 31 Oct 2026)
+    hybridMin: Math.min(100, Math.max(1, Math.round(Number(form.get("hybridMin")) || DEFAULT_AUTOPILOT.hybridMin))),
     dailyCap: Math.min(40, Math.max(1, Number(form.get("dailyCap")) || 10)),
     acceptConsent: form.get("acceptConsent") === "on",
     autoDraft: form.get("autoDraft") === "on",
+    agent: form.get("agent") === "on",
+    schedule: {
+      enabled: form.get("scheduleEnabled") === "on",
+      time: /^\d{2}:\d{2}$/.test(time) ? time : "09:00",
+      count: Math.min(25, Math.max(1, Number(form.get("scheduleCount")) || 10)),
+      // Changing the time does not make today's run happen twice.
+      lastRunOn: user.autopilot.schedule.lastRunOn,
+    },
+    guard: {
+      perCompany: Math.min(50, Math.max(0, Math.round(Number(form.get("perCompany") ?? DEFAULT_AUTOPILOT.guard.perCompany)))),
+      companyDays: Math.min(365, Math.max(1, Math.round(Number(form.get("companyDays")) || DEFAULT_AUTOPILOT.guard.companyDays))),
+      minFit: Math.min(100, Math.max(0, Math.round(Number(form.get("minFit") ?? DEFAULT_AUTOPILOT.guard.minFit)))),
+      reapplyDays: Math.min(730, Math.max(0, Math.round(Number(form.get("reapplyDays") ?? DEFAULT_AUTOPILOT.guard.reapplyDays)))),
+    },
   };
   const db = await getDb();
   await db.update(schema.users).set({ autopilot: settings }).where(eq(schema.users.id, user.id));
@@ -268,3 +359,11 @@ export async function tailor(_: TailorState, form: FormData): Promise<TailorStat
     throw e;
   }
 }
+
+/** Gives the account its forwarding address (mail forwarded there is read for employers' replies and codes). */
+export async function createInbox(): Promise<void> {
+  const user = await requireUser();
+  await inboxFor(user.id, true);
+  revalidatePath("/app/insights");
+}
+

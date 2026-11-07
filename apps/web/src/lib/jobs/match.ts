@@ -1,6 +1,7 @@
 import type { Profile } from "@kestrel/shared";
 import { LEVEL_YEARS, classifyTitle, seniority } from "./roles";
 import { termsIn } from "./lexicon";
+import { countryOf, homeCountry } from "./place";
 
 /**
  * Fit scoring. Deterministic and explainable on purpose: every point comes
@@ -34,6 +35,7 @@ export function signals(description: string): Signals {
 }
 
 export type FitBand = "strong" | "good" | "stretch" | "low";
+export const bandOf = (score: number): FitBand => (score >= 72 ? "strong" : score >= 58 ? "good" : score >= 42 ? "stretch" : "low");
 
 export interface Fit {
   score: number; // 0..100
@@ -42,6 +44,8 @@ export interface Fit {
   missing: string[];
   reasons: string[];
   flags: string[];
+  /** The model's rating, when there is one (jobs/rate.ts). */
+  ai?: { score: number; reason: string };
 }
 
 const tokens = (s: string) => new Set(s.toLowerCase().replace(/[^a-z0-9+ ]+/g, " ").split(/\s+/).filter((t) => t.length > 1 && !["of", "and", "the", "for", "to", "in"].includes(t)));
@@ -59,11 +63,11 @@ function titleAffinity(job: string, wanted: string[]): number {
   return best;
 }
 
-export interface Precomputed { wanted: string[]; sig: Signals }
+export interface Precomputed { wanted: string[]; sig: Signals; country?: string | null }
 
 /** The posting-side half of scoring; cache it per job, it does not depend on the candidate. */
-export function precompute(job: { title: string; description: string }): Precomputed {
-  return { wanted: termsIn(`${job.title}\n${job.description}`).filter((t) => t !== "MBA" && t !== "CS degree"), sig: signals(job.description) };
+export function precompute(job: { title: string; description: string; location?: string }): Precomputed {
+  return { wanted: termsIn(`${job.title}\n${job.description}`).filter((t) => t !== "MBA" && t !== "CS degree"), sig: signals(job.description), country: countryOf((job as { location?: string }).location ?? "", job.title) };
 }
 
 export function scoreJob(
@@ -92,7 +96,8 @@ export function scoreJob(
   const have = new Set(termsIn(profileText));
   const matched = wanted.filter((t) => have.has(t));
   const missing = wanted.filter((t) => !have.has(t));
-  const skills = wanted.length ? Math.round((matched.length / wanted.length) * 35) : 14;
+  // Smoothed toward 40%, the score of a posting that names nothing: "1 of 1" is thin evidence, "11 of 14" is not.
+  const skills = Math.round(((matched.length + 0.8) / (wanted.length + 2)) * 35);
   if (matched.length) reasons.push(`${matched.length} of ${wanted.length} things this posting asks for appear in your profile`);
 
   // 3. Level (15)
@@ -113,6 +118,13 @@ export function scoreJob(
   else if (!prefs.length) location = 7;
   else if (profile.preferences.workMode === "remote" && !job.remote) { location = 1; flags.push("Not listed as remote"); }
 
+  // A role in another country is one the candidate cannot simply take: authorization to work is per country.
+  // Unless they have asked for that place by name, it is flagged and kept out of the strong bands.
+  const home = homeCountry(profile.basics.country);
+  const where = pre.country === undefined ? countryOf(job.location, job.title) : pre.country;
+  const abroad = !!(home && where && where !== home && !prefs.some((p) => p !== "remote" && (loc.includes(p) || p.includes(where.toLowerCase()))));
+  if (abroad) { location = 0; flags.unshift(`Based in ${where}, outside ${home}`); }
+
   // 5. Credentials (5): degrees the posting names that the candidate holds.
   const edu = profile.education.map((e) => `${e.degree} ${e.field}`).join(" ").toLowerCase();
   const hasMba = /mba|business administration/.test(edu);
@@ -125,13 +137,22 @@ export function scoreJob(
 
   // Hard blockers: shown prominently and capped, because no amount of keyword overlap fixes them.
   if (sig.noSponsorship && profile.eligibility.needsSponsorship === "yes") flags.unshift("Posting says no visa sponsorship");
-  if (sig.clearance) flags.unshift("Requires citizenship or a security clearance");
+  // Told apart by what the candidate already has: a cleared candidate is not warned at all, and a U.S. citizen
+  // only about the clearance (citizenship is met). Before, a U.S. citizen was told the role "requires citizenship".
+  if (sig.clearance && profile.eligibility.holdsClearance !== "yes") {
+    flags.unshift(profile.eligibility.usCitizen === "yes" ? "May require a security clearance you do not hold yet" : "Requires citizenship or a security clearance");
+  }
   if (sig.sponsors && profile.eligibility.needsSponsorship === "yes") reasons.push("Posting says sponsorship is available");
 
-  let score = role + skills + level + location + cred;
-  if (flags.some((f) => /no visa sponsorship/.test(f))) score = Math.min(score, 35);
-  const band: FitBand = score >= 72 ? "strong" : score >= 58 ? "good" : score >= 42 ? "stretch" : "low";
-  return { score, band, matched, missing: missing.slice(0, 8), reasons, flags };
+  const score = Math.min(role + skills + level + location + cred, ceilingFor(flags));
+  return { score, band: bandOf(score), matched, missing: missing.slice(0, 8), reasons, flags };
+}
+
+/** The most a posting with these blockers may score, however it is rated or nudged afterwards. */
+export function ceilingFor(flags: string[]): number {
+  if (flags.some((f) => /no visa sponsorship/.test(f))) return 35;
+  if (flags.some((f) => /^Based in .*, outside /.test(f))) return 40;
+  return 100;
 }
 
 export function estimateYears(profile: Profile): number {

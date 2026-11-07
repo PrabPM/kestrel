@@ -707,3 +707,12 @@ describe("Greenhouse: the education block (real form markup)", () => {
     expect(years.map((y) => (y as HTMLInputElement).value)).toEqual(["2017", "2019"]);
   });
 });
+
+describe("Workday's number questions", () => {
+  it("gets one figure, not a range it would squeeze into 150000200000 (Evolent, 30 Oct 2026)", async () => {
+    const doc = inline(`<div data-automation-id="applyFlowPage"><div role="group" aria-labelledby="q"><div data-automation-id="formField-4b12"><fieldset><legend><span id="q">What is your desired annual compensation (USD)?</span></legend><div><div><input type="text" id="primaryQuestionnaire--4b12" aria-required="true" aria-labelledby="q"></div></div></fieldset></div></div></div>`, "https://evolent.wd1.myworkdayjobs.com/en-US/External/job/X/apply/applyManually");
+    const r = await runAutofill({ doc, profile, answers });
+    expect(find(r, /desired annual compensation/i)).toMatchObject({ key: "salary", status: "filled" });
+    expect(input(doc, "#primaryQuestionnaire--4b12").value).toMatch(/^\d{5,6}$/);
+  });
+});

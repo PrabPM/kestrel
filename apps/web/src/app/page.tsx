@@ -127,7 +127,7 @@ export default async function Landing() {
             ["Discover", "Kestrel pulls openings straight from employers' own applicant systems, and retires them the day the employer does."],
             ["Rank", "Each role is scored against your titles, skills, level and location. Blockers — no sponsorship, clearance required, too many years asked — are flagged before you spend a minute."],
             ["Fill", "The extension completes the form from your profile: repeating work history, dropdowns, date pickers, resume upload. Step by step on multi-page forms."],
-            ["Submit", "Review and press Submit yourself, or let Autopilot do it for applications with nothing left to answer. Every one lands in your tracker."],
+            ["Submit", "Autopilot submits each application once nothing is left to answer. Every one lands in your tracker."],
           ].map(([t, d], i) => (
             <li key={t} className="card p-6">
               <p className="font-display text-4xl text-rust">{i + 1}</p>
@@ -275,6 +275,7 @@ export default async function Landing() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8 text-sm text-mute">
           <Logo />
           <p>Kestrel fills applications as you, in your browser. It is not affiliated with Workday, Greenhouse, Lever or Ashby.</p>
+          <p className="flex gap-4"><Link className="underline" href="/privacy">Privacy</Link><Link className="underline" href="/terms">Terms</Link></p>
         </div>
       </footer>
     </div>

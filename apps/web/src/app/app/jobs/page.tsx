@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { ExternalLink, MapPin } from "lucide-react";
-import { queueJob, refreshJobs, saveJob } from "@/app/actions";
-import { Pending } from "@/components/client";
+import { findEmployers, queueJob, rateWithAi, refreshJobs, resetTaste, saveJob } from "@/app/actions";
+import { BoardStatus, Pending } from "@/components/client";
+import { RateJob } from "@/components/rate";
 import { Empty, FitBadge, ago } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { lastIngestAt } from "@/lib/jobs/ingest";
+import { raterFor } from "@/lib/jobs/rate";
 import { FAMILIES, LEVEL_LABELS, OTHER, familyById } from "@/lib/jobs/roles";
-import { familiesOf, feed, type ScoredJob } from "@/lib/queries";
+import { familiesOf, feed, tasteOf, type ScoredJob } from "@/lib/queries";
 import { profileCompleteness } from "@kestrel/shared";
 
 export const metadata = { title: "Roles" };
@@ -36,6 +38,7 @@ function JobCard({ s }: { s: ScoredJob }) {
         {job.postedAt && !practice ? <span className="chip">Posted {ago(job.postedAt)}</span> : null}
         {pre.sig.sponsors ? <span className="chip chip-moss">Mentions sponsorship</span> : null}
         {pre.sig.mba ? <span className="chip chip-slate">Mentions MBA</span> : null}
+        {fit.ai ? <span className="chip chip-slate" data-testid="ai-rating" title={fit.ai.reason}>AI rated {fit.ai.score}</span> : null}
       </div>
       {fit.flags.length ? <p className="mt-3 rounded-lg bg-amber-soft px-3 py-2 text-sm text-amber">{fit.flags.join(" · ")}</p> : null}
       {fit.reasons.length ? <p className="mt-3 text-sm text-mute">{fit.reasons.slice(0, 2).join(" · ")}</p> : null}
@@ -47,6 +50,7 @@ function JobCard({ s }: { s: ScoredJob }) {
         <a href={job.applyUrl} target="_blank" rel="noreferrer" className="btn btn-sm">Open application <ExternalLink className="size-3.5" /></a>
         {!s.state ? <form action={saveJob}><input type="hidden" name="jobId" value={job.id} /><button className="btn btn-ghost btn-sm">Save</button></form> : s.state === "saved" ? <span className="chip">Saved</span> : null}
         <Link href={`/app/jobs/${encodeURIComponent(job.id)}`} className="btn btn-ghost btn-sm">Fit details &amp; tailoring</Link>
+        <span className="ml-auto"><RateJob jobId={job.id} vote={s.vote} /></span>
       </div>
     </li>
   );
@@ -56,7 +60,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<Rec
   const user = await requireUser();
   const sp = await searchParams;
   const filters = { family: sp.family || undefined, q: sp.q || undefined, remote: sp.remote === "1", open: sp.open === "1", fresh: sp.fresh === "1", band: (sp.band === "strong" || sp.band === "good" ? sp.band : undefined) as "strong" | "good" | undefined };
-  const [{ jobs, total }, refreshed] = await Promise.all([feed(user, filters), lastIngestAt()]);
+  const [{ jobs, total }, refreshed, taste] = await Promise.all([feed(user, filters), lastIngestAt(), tasteOf(user.id)]);
   const page = Math.max(1, Number(sp.page) || 1);
   const shown = jobs.slice(0, page * PAGE);
   const mine = familiesOf(user);
@@ -72,8 +76,18 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<Rec
             {total} open {total === 1 ? "role" : "roles"} {user.families.length ? `across your ${mine.length} role ${mine.length === 1 ? "family" : "families"}` : "across every role family"}
             {refreshed ? ` · employer boards last read ${ago(refreshed)}` : " · employer boards have not been read yet"}
           </p>
+          <BoardStatus />
+          {taste.votes.size ? (
+            <form action={resetTaste} className="mt-1 text-xs text-mute">
+              Ranking is tuned by your {taste.votes.size} rating{taste.votes.size === 1 ? "" : "s"} and your applications. <button className="underline" data-testid="reset-taste">Forget my ratings</button>
+            </form>
+          ) : <p className="mt-1 text-xs text-mute">Rate roles “More like this” or “Not for me” and the ranking learns what you want.</p>}
         </div>
-        <form action={refreshJobs}><Pending busy="Reading employer boards… (a couple of minutes)" className="btn">Refresh from employer boards</Pending></form>
+        <div className="flex flex-wrap gap-2">
+          <form action={refreshJobs}><Pending busy="Starting…" className="btn">Refresh from employer boards</Pending></form>
+          <form action={findEmployers}><Pending busy="Starting…" className="btn btn-ghost">Find more employers</Pending></form>
+          {raterFor(user) ? <form action={rateWithAi}><Pending busy="Starting…" className="btn btn-ghost">Rate with AI</Pending></form> : null}
+        </div>
       </div>
 
       {complete.score < 0.75 ? (
@@ -101,8 +115,8 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<Rec
       <div className="mt-6">
         {!jobs.length && !refreshed ? (
           <Empty title="Your feed is empty because no employer boards have been read yet.">
-            <p>Kestrel reads openings directly from about 75 employers' public job boards. The first read takes a couple of minutes.</p>
-            <form action={refreshJobs} className="mt-4"><Pending busy="Reading employer boards… (a couple of minutes)" className="btn btn-primary">Load live roles</Pending></form>
+            <p>Kestrel reads openings directly from employers' own boards on Workday, iCIMS, Greenhouse, Oracle and the other applicant systems, every employer it can find on each. The first read takes a while; this page shows its progress.</p>
+            <form action={refreshJobs} className="mt-4"><Pending busy="Starting…" className="btn btn-primary">Load live roles</Pending></form>
           </Empty>
         ) : !jobs.length ? (
           <Empty title="Nothing matches these filters."><Link href="/app/jobs" className="underline">Clear filters</Link></Empty>

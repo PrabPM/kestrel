@@ -2,7 +2,7 @@
 
 For whoever picks this up next, human or AI. First written 2026-10-09 at the end of the first build session; updated the same day at the end of the second (ATS coverage, [PR #1](https://github.com/EngineeringEverday/kestrel/pull/1)), on 2026-10-10 at the end of the third (the six smaller systems and Workday on a live tenant, [PR #2](https://github.com/EngineeringEverday/kestrel/pull/2)), and later that day at the end of the fourth (the ten largest systems, a dry run of the whole journey on 891 real postings, and accounts on employers' sites) and the fifth (answers drafted from the owner's own history by a free model, for the owner's account only). The fourth and fifth went in together as [PR #3](https://github.com/EngineeringEverday/kestrel/pull/3), branch `dry-run-at-scale`. Read this before the README: the README describes the product, this describes its true state and what the owner expects.
 
-**If you read one section, read "What needs doing next".**
+**If you read one section, read "What needs doing next".** For the latest state (30 October 2026: 112 real submissions, which applicant systems run unattended and which do not, and where everything is stored) read the last section, "Session of 30 October 2026".
 
 **Where it stands, in one minute (2026-10-10, after PR #3):**
 
@@ -234,7 +234,7 @@ Most valuable first within each group. The first group cannot start without a pe
 
    **Use a throwaway account, and say why.** A run that presses Next saves every step as a draft under whoever signed in, and Workday keeps what was saved as that account's candidate profile. On NVIDIA the owner signed in with a real-looking address and chose to let it save; a fictional draft (Maya Raman) still sits on that account.
 
-4. **The emailed code** (Greenhouse's security code at submit; the link or code some Workday and Oracle employers send before an account works). The owner's old extension reads the code from Gmail (`src/background/gmail/` in `jobright-autopilot`) and expects the same here. It needs a Google OAuth client tied to the extension's ID; that repo's `config/owner/identity.json` holds one, *including a client secret in plain text that should be rotated and must not be copied here*. The first assistant declined to type the code in itself from a mail connector, treating it as the site's bot check, and offered to port the reader instead. Not built. Decide this with the owner.
+4. **The emailed code.** *Built (2026-10-24) for the account step:* Workday's activation link and Oracle's identity code are read from the candidate's Gmail when they connect it from the toolbar popup (README, "Reading verification emails"; `src/gmail.ts`, `src/engine/mail.ts`, `e2e/mail.e2e.ts`). It uses a new Google OAuth client of the Web-application kind, with no secret, tied to the extension's now-fixed ID (`ogeldcjbmpipiofdmkphpniammndafoh`); the old client in `jobright-autopilot/config/owner/identity.json` was not used and its secret should still be rotated. **Greenhouse's security code at Submit is deliberately not read**: it is that site's check against automated submissions, and the owner asked only for the account-verification case. Proven offline (unit tests on the shapes of real Workday and Oracle messages from the owner's inbox; e2e on the practice Workday form and an Oracle-shaped page with a stand-in mailbox, including under Autopilot). Live proof needs the owner's Google OAuth client.
 
 5. **Facts the owner's profile is missing.** New this session, and worth five minutes: the legal standing answers (Profile → Standing answers → Legal questions: non-compete, background check, conflict of interest, conviction), "U.S. person", security clearance and country of citizenship under Eligibility, and the two self-identification lines. Each is left for them on every form until set. Also, from before: Earliest start date as a calendar date (date pickers refuse words; BambooHR and Dayforce both ask). Pronouns and all self-identification answers are "decline" only because no values were given; confirm or replace them. The newly covered forms also ask things the profile has no slot or answer for, and Kestrel correctly leaves them: whether they will work on-site (`standing.worksOnsite`), U.S. citizenship status (`eligibility.usCitizen`), preferred contact method, and exact dates for each degree. Check `apps/web/seed/owner/profile.json` against that list.
 
@@ -254,7 +254,7 @@ Most valuable first. The ten largest systems come before everything else (instru
 
 9. **Employer names for ADP and UKG.** Their listings name no employer, so those postings reach the feed with a blank where the company goes. The name is on the posting page (the page title on UKG). `BOARDS` takes a name for ADP already (`"Name=<id>"`); nothing fills it in. The excluded-employer check does not depend on this: the extension checks the name on the page.
 
-10. **Time the board refresh, and move it off the click.** One refresh now reads 615 boards (some of them twenty requests each, some a multi-megabyte feed) where it read 76. It runs twelve at a time and has not been timed end to end in the app; the route's `maxDuration` is 300 seconds. It belongs on a schedule (`CRON_SECRET` is already wired), with the per-user button reading the cache. `KESTREL_BOARD_MAX=40 npm run dev` keeps it quick for local work.
+10. **Time the board refresh, and move it off the click.** One refresh now reads 615 boards (some of them twenty requests each, some a multi-megabyte feed) where it read 76. It runs twelve at a time and has not been timed end to end in the app; the route's `maxDuration` is 300 seconds. It belongs on a schedule (`CRON_SECRET` is already wired), with the per-user button reading the cache. **Done since:** boards are read in the background by the server's scheduler and by the button, every board, no cap; the feed redraws as roles arrive.
 
 11. **The Workday simulator still lacks most of what the live tenant taught** (third session), though it now has the account pages. Until it has the rest, the `workday-*.html` fixtures carry those cases.
 
@@ -328,7 +328,7 @@ HEADED=1 npx tsx e2e/real.ts submit <jobId>    # Autopilot in submit mode: SENDS
 
 - **A tab the extension opens loads its first page before a test can stand in for it.** `context.route` does not see the first navigation of a tab made with `chrome.tabs.create`: a test that serves the practice form under a made-up Workday address works for tabs the test opens and silently reaches the real internet for tabs Autopilot opens. (`account.e2e.ts` uses the form as the local server serves it for that part.) Everything after that first navigation is routed, which is what the dry run's write block rests on.
 - **Do not stop a dry run with `pkill -f "e2e/dryrun.ts --name=…"`.** The process's command line has tsx's loader flags in the middle and the pattern does not match; the run lives on holding port 3999, and the next one dies on start. Kill it by pid (`ps aux | grep dryrun.ts`). A second copy of any e2e suite can run beside it: `KESTREL_E2E_PORT` and `KESTREL_E2E_DIST` (build with `KESTREL_DIST=<dir> KESTREL_APP_ORIGINS=http://localhost:<port> node build.mjs`).
-- **`npm run test:journey` refreshes every board**, and there are now eight times as many. Start the dev server with `KESTREL_BOARD_MAX=40` for it, or its four-minute wait for the first roles will run out.
+- **`npm run test:journey` refreshes every board** in the background and passes once the first live roles appear. Step 6 covers hybrid mode and the daily schedule.
 - **ADP Workforce Now and SuccessFactors serve employers' own staff from the hosts candidates apply on.** A password box there is not the candidate's. `isCandidatePage` (`engine/account.ts`) is the list of where the account may be used, and the service worker applies it again before it hands the password to a page. Add a system there, deliberately, or its sign-in page is left alone.
 - **A sign-in page can look like a short form** (an email, two passwords, a box to tick is four controls with "email" among them). Autopilot waits for "a form, and no account page in front of it", not for a form.
 - **Workday's submit buttons do not take the click.** A transparent layer over each one does (`[data-automation-id='click_filter']`). The practice form reproduces this.
@@ -392,3 +392,246 @@ HEADED=1 npx tsx e2e/real.ts submit <jobId>    # Autopilot in submit mode: SENDS
 | The built-in drafter | `apps/web/src/lib/llm/mock.ts` |
 | Background drafting for the extension | `apps/web/src/app/api/ext/draft/route.ts`; the `draft` case in `apps/extension/src/background.ts` |
 | A candidate's documents | `apps/web/src/app/app/history/page.tsx`; `saveDocument` in `app/actions.ts`; `seed/<folder>/knowledge/` |
+
+## Session of 25 October 2026: outcomes, reliability, guardrails, API, hosting
+
+**New**
+- **Reputation guardrails** (`lib/guardrails.ts`, Autopilot page):
+  - Limits applications per employer per period.
+  - Never applies to the same role again inside a window (reposts are matched by `roleKey`).
+  - Enforces a minimum fit score.
+  - Checked when queuing and again when a run opens; skipped runs say why.
+- **Reliability** (`lib/reliability.ts`, Insights):
+  - Success rate by applicant system, with each stop put in one of four buckets: went through, question, site wall, failed.
+  - The fields drivers could not write.
+  - A sanitized capture of each failing form: structure only. The extension builds it in `content/index.ts` `finish()`.
+- **Outcomes** (`packages/shared/src/outcomes.ts`, `lib/outcomes.ts`, Insights): employers' replies are classified and matched to their applications; statuses update; the page shows the interview rate. Two ways in:
+  - Gmail, read in the browser; only verdicts are sent (`apps/extension/src/outcomes.ts`).
+  - Forwarding to an inbound webhook.
+
+  See `docs/mail.md` and `docs/google-verification.md`.
+- **API, CLI, MCP**:
+  - `/api/v1/*` and personal tokens (Connect page).
+  - `packages/cli` holds both the `kestrel` command and `kestrel mcp`. See `docs/api.md`.
+  - "Start Autopilot" from outside the browser sets `schedule.startRequested`; the extension's 5-minute check picks it up.
+- **Hosting** (`docs/hosting.md`):
+  - Accounts: email confirmation, password reset, rate limits (`lib/security.ts`, `lib/mailer.ts`).
+  - Stripe billing (`lib/billing.ts`, Plan page).
+  - Plan allowances for the agent and AI rating. The agent counts once per application. The owner's account is never metered.
+  - In the database, so any server can answer: agent sessions and polling tickets. Leases keep the scheduler and refresh on one server (`lib/lease.ts`).
+  - `/privacy` and `/terms`.
+  - Self-hosted fonts.
+  - `Dockerfile` and `.dockerignore`, with personal seed data excluded from images.
+  - The store package (`npm run package -w @kestrel/extension`, `docs/chrome-web-store.md`).
+
+**Found and fixed along the way**
+- `boardsToRead` passed a `Date` in a raw SQL template. That works on PGlite and **fails on production Postgres** (postgres-js), so a hosted board refresh would have failed. It now uses drizzle operators.
+- A dynamic `spawn` made the production build trace the whole project, so `apps/web/seed` (the owner's profile and resume) ended up in the server bundle. Fixed with `/* turbopackIgnore */` plus `outputFileTracingExcludes`.
+- A Workday test compared "today" in UTC with a browser in Los Angeles.
+
+**How it was verified**
+- Unit tests:
+
+  | Suite | Tests |
+  |---|---|
+  | shared | 62 |
+  | extension | 135 |
+  | cli | 6 |
+  | web, on PGlite | 119 |
+  | web, on **PostgreSQL 16** (`apps/web/scripts/test-postgres.sh`, a fresh database per file) | 119 |
+
+- `npm run e2e:workday`: the Workday, account and Gmail suites. Gmail now includes reply tracking, with a check that no email content leaves the browser.
+- The journey passes in dev with the scripted agent model, and against the **production build on Postgres** (`KESTREL_STANDALONE=1 next build`, `node server.js`). The only failure in both is the step that needs live boards, which the sandbox cannot reach.
+- Hosted mode was checked in a browser against production: confirmation link, sign-in brake, one-use reset link, other sessions ended, HttpOnly cookie.
+- The MCP server was driven over stdio by a real MCP client against a running app.
+
+**Not done here**
+- `docker build` itself (no Docker daemon in the sandbox).
+- Cron-sliced background work for serverless hosts.
+- Real Stripe, email and inbound providers. These are wired and tested against their documented formats, but not called live.
+
+**State on the owner's Mac at the end of the session**
+- All 158 changed files are synced to `~/Desktop/kestrel-main`; checksums were verified against the development copy.
+- **The restart did not take.** The old server (started 24 October) still holds port 3000. The new `Start Kestrel.command` installed packages and rebuilt the extension and CLI, but `next dev` then found the port in use and exited. Until the old Terminal tab is closed and Kestrel is started again:
+  - the new migrations (0005–0009) are not applied;
+  - the running server serves the old code.
+- Lesson: files synced into the folder through the device bridge are not always picked up by the running dev server's file watcher. Restart after a sync rather than relying on hot reload.
+- Insights' "Read replies in Gmail" card now says when the extension does not answer: an extension from before reply tracking ignores the `outcomes` message (`components/client.tsx`, `GmailReplies`).
+
+**For the owner to do**
+1. Close the old Kestrel Terminal tab (not the keep-awake one), then double-click `Start Kestrel.command`.
+2. Reload the extension at `chrome://extensions`.
+3. Insights → Read replies in Gmail → Turn on.
+4. Save the job-site password under Profile → Employer-site accounts.
+5. Check the reputation rules on the Autopilot page. The defaults now apply: 3 per employer per 30 days, no reapplying within 180 days, minimum fit 55.
+
+### Gmail 403 in reply tracking (fixed 25 October 2026)
+- Cause: the first look read up to 300 messages back to back with no pacing, which hit Gmail's per-user rate limit (403 userRateLimitExceeded). A failed look saved nothing, so "Look now" repeated the same burst. The error also dropped Google's reason. The permission was fine: the code reader uses the same gmail.readonly grant.
+- Fix (apps/extension/src/gmail.ts, background.ts): about 6 calls a second; a 403 rate limit, 429 or 5xx is retried with Retry-After or exponential backoff, up to 5 tries; messages are read in chunks of 20, and progress and seen ids are saved after each chunk, so the next look resumes where the last stopped; other errors show Google's status, reason and message. The Insights Gmail card shows "First look under way: x of y" and the last error.
+- Tests: apps/extension/test/gmail-limits.test.ts; e2e step 6b.
+- To take effect: reload the extension at chrome://extensions. The Insights progress line needs a Kestrel restart (the dev server does not hot-reload files written over the bridge).
+
+## End-to-end UAT, 25 October 2026
+
+Run against the owner's real app and Chrome on the Mac, plus every automated suite in a clean copy. Practice postings only: nothing was submitted and no employer account was created.
+
+**Passed**
+- Typecheck; unit tests: shared 62, extension 143, web 149, cli 6 (360). Production build of web, extension and CLI.
+- `npm run e2e:workday` (Workday, account, Gmail): 87 of 87 checks.
+- `npm run test:journey` with the scripted agent: every step except the two that need live boards (2 and 10), which the sandbox cannot reach. On the Mac the feed held 6,957 live roles from 24,220 known boards, so discovery itself works there.
+- Live on the Mac: sign-in, Roles, Answers, History (2 documents), Profile, Extension (connected), Connect, Insights (Gmail reply reading on, 16 replies found). One-page practice applications filled by Autopilot in the owner's Chrome: 18 filled, 0 failed.
+- Drafting from the owner's story bank through Claude Haiku 5.5: grounded answers; "Why this role?" correctly refused when the posting text is missing.
+
+**Defects found and fixed**
+1. **Autopilot timed out on multi-step (Workday-style) forms in a real browser.** Twice on the Mac: "Timed out waiting for the application page". Cause: Autopilot opens each application in a background tab, and Chrome throttles a background tab's timers (once a second, then once a minute after five minutes). The engine waits hundreds of times per step, so the form crawled past the 8-minute limit. Playwright switches that throttling off and reports every page as visible, so no suite could see it. Fix: the engine waits through one swappable timer (`engine/dom.ts` `setWait`); in a hidden tab the content script keeps time through the service worker (`wait` message), whose timers are not throttled. The watchdog now counts 8 minutes of *silence* (any message from the tab resets it), with a 25-minute cap per application. Reproduced and verified with `apps/extension/e2e/background-tabs.mjs` (real Chromium over CDP, tabs genuinely hidden, owner's profile, real Haiku agent): before, stuck for 5+ minutes; after, all three practice applications settle in under 3 minutes. Test: `test/wait.test.ts`.
+2. **Foreign roles ranked as strong fits** (Köln, Berlin, Warsaw, Paris, Ensenada at 87–92 for a candidate in Atlanta). New `lib/jobs/place.ts` reads a posting's country from its location (and the German "m/w/d" note); a role outside the candidate's country, unless they listed that place, is flagged "Based in X, outside Y" and capped at 40. The cap also holds after AI rating and taste nudges (`ceilingFor`). Candidates with no country set are unaffected.
+3. **"1 of 1 things match" scored as full skills marks** (97 on one keyword). Skills now smoothed toward the no-information score: (matched + 0.8) / (asked + 2).
+4. **Duplicate cards** (same employer, title and place listed twice). `onePerPosting` in `lib/queries.ts`.
+5. **`npm run drafts` used Claude Opus, not the configured Haiku**: `MODEL` was read before `.env.local` loaded. Now `claudeModel()`, read per request.
+6. **Reply tracking read the owner's own forwarded HR mail as an "offer"** ("Fwd: New Hire Documents"). Hand-forwarded mail ("Fwd:"/"FW:") is skipped in the browser path.
+7. **"Queue the practice postings" did nothing once they had run.** It now puts finished practice runs back in the queue.
+8. Smaller: company names from 2–3 letter slugs are initialisms ("HP", "NCR"); smooth scrolling only without reduced motion (also stops the journey test's flaky click on the profile page).
+
+**Open, not fixed**
+- An extension reload mid-run (another session rebuilt it) orphans the run; the server marks it failed after 10 minutes.
+- The practice Workday school list has neither of the owner's Indian schools, so that form always stops at Education 2 and 3. A real tenant's list may differ.
+- "Do you have 5+ years leading cross-functional work?" is answered by the agent on some runs and left on others. Save a standing answer once (Answers page).
+- Legal standing answers (non-compete, background check, conflict, conviction) are unset; every form asks for them.
+- 41 facts in the Paytm story bank and 26 in the portfolio are still held back from drafts.
+- Stale postings (two years old) can still rank high; use "Posted this week".
+- Tracker copy says "every application the extension touches lands here" but only submitted ones do.
+- Live real-form fill (journey step 10) and live board refresh were not run in this pass: Kestrel stopped responding on the Mac at about 07:02 UTC (the Mac slept).
+
+### Real portals, same day (review mode: filled, never submitted)
+Autopilot on six live postings from the owner's feed, in the owner's Chrome, after the background-tab fix:
+
+| System | Employer | Result |
+|---|---|---|
+| Greenhouse | Affirm | Filled and ready: 17 filled, 0 failed (5 optional left) |
+| Ashby | Check Technologies | Filled and ready: 15 filled, 0 failed, three essays drafted by Haiku. Ashby keeps typed answers as a draft on its side. |
+| Lever | Very Good Security | Needs you: required ZIP code, not in the profile |
+| BambooHR | Yellow Card | Needs you: street address, ZIP, salary per month not in the profile; State "did not open" in the background tab (fills in a shown tab) |
+| Workday | NCR | Needs you: no job-site password saved in this browser |
+| iCIMS | Seismic | Needs you: the site did not move on after the email step |
+
+Fixed after this run: education lists fall back to their "Other" row when the school, degree or field is not listed (owner's instruction; `writeChoice`, `test/other.test.ts`; the practice Workday lists now have "Other" as real tenants do); a control that fails in a background tab gets one retry with Autopilot's tab brought forward, then the candidate's tab is given back (`autopilot:front`). Both need the extension reloaded.
+
+Owner's answers set this session: no non-compete, consents to a background check, no conflict of interest, never convicted (Profile and `seed/owner/profile.json`); "5+ years leading cross-functional work" = Yes (Answers and `seed/owner/answers.json`). Onboarding already asks the legal questions (step 4, "Questions nearly every form asks").
+
+Still the owner's: ZIP code and street address, a salary expectation, and which employer forms should name as "current company" (it currently gives Georgia Tech, the most recent role).
+
+### Second real-portal pass, same day
+- Profile: street address and ZIP, a salary range (`extras.salaryMin/salaryMax/salaryCurrency`, per year; Profile and onboarding step 3), WebMD as the current role (Senior Product Manager since August 2026). Pay questions are answered in the period they ask for: "$150,000–$200,000 per year", "$12,500–$16,700 per month"; a number-only box gets the middle; a band list gets the band holding it; another currency is left to the candidate (`salaryAnswer`, `salaryOption`, `packages/shared/test/salary.test.ts`).
+- Results, review mode: Greenhouse (Affirm) and Lever (VGS) filled and ready; BambooHR (Yellow Card) filled address, ZIP and "$12,500–$16,700 per month", but State still failed in the background tab and its AgilePM scenario question is left for the owner (nothing in the record answers it).
+- BambooHR's State is a Fabric select whose menu is only mounted on a drawn page. Fix: when a list will not open, the page helper reads the rows from the React component and chooses one through its own onChange (`inpage.ts` ops `items`/`pick`, `pickWithoutMenu` in `drivers.ts`, `test/pick.test.ts`). Checked by hand on the live form: State became Georgia without the menu opening.
+- **The "restart did not take" problem was a service worker.** Another local project (navso) had registered `sw.js` on localhost:3000 with a cache-first copy of Kestrel's scripts, so the browser ran old client code against the new server (a hydration error on Profile showed it). It was unregistered and its cache cleared; `app/layout.tsx` now removes any service worker on the origin in development.
+- Workday (NCR) and iCIMS (Seismic) are queued for the owner to start: those runs create or sign in to accounts on employers' sites, which the assistant does not start.
+
+### Third real-portal pass (owner started it), same day
+- BambooHR (Yellow Card): State now chosen in the background tab (Georgia), with address, ZIP and the monthly salary: 13 filled, 0 failed. Only the AgilePM scenario question is left, for the owner.
+- Workday (NCR): Kestrel created the account; Workday then answered sign-in with "Verify your account before you sign in or request a verification email" and Kestrel reported a refused password. The verification email ("Verify your candidate account", from `ncr@otp.workday.com`, link on `ncr.wd1.myworkdayjobs.com/ext_us/activate/…`) had arrived. Fix: that error now reads as waiting for the emailed link (`VERIFY_FIRST` in `engine/account.ts`), and the mailbox is searched back 24 hours for an account made on an earlier try (the link lasts a day). Tests: `test/account.test.ts`, `test/mail.test.ts` (fixture `workday-activate-otp.json`). Re-queued for the owner to start.
+- iCIMS (Seismic): still "the site did not move on after your email was entered". Not diagnosed: the page cannot be fetched (robots) and opening it starts the account step, which the assistant does not start. Next: the owner looks at the Seismic tab after a run and says what the page shows.
+- Fourth pass (owner started): NCR now recognised "verify your account" and went to Gmail, but did not find the link: the mailbox search only counted mail in the 30 minutes after the page asked, and listed the 15 newest messages. For an account made on an earlier try it now looks back a day (`window` on `mail:find`, `MailContext.window`), with the Gmail search narrowed to verification-like subjects (`recent(…, lookBack)`). Test in `test/mail.test.ts`. Re-queued for the owner.
+- Seismic (iCIMS): the owner looked at the tab: the email is in, Next shows a spinner, and "Protected by hCaptcha" is shown. A bot check, which Kestrel never answers. The account step now says so (`botCheck` on the account page, `BOT_CHECK` message) instead of "did not move on".
+- Fifth pass (owner started): NCR's run ended "This site did not accept your saved email and password" with no message from the site. Read as: the link was found and opened, the account confirmed, and the sign-in page after it was not tried because the tab remembered the sign-in turned down before verification (the one-try rule that protects against lockouts). Fix: opening the emailed link or entering the code clears that earlier try (`verifyByMail`). The next run is a fresh tab, so it signs in once either way.
+- Note: the owner chose "Submit it for me" on the Autopilot page but it was not saved (no "Save rules"), so the run stayed in review mode.
+- Sixth pass (owner started): NCR again "the confirmation email has not arrived". The NCR email (15:56 UTC) is still the only one from Workday; no new code or link was sent. Kestrel cannot see the tab, so what NCR showed is not known. Change: a tab that never asked the site for a message (no account made, no email given in it) now always looks back a day for a link, whatever the page's wording (`verifyByMail`). The Gmail e2e still passes ("neither the old message nor another site's was used"). Not proven on NCR.
+
+## Session of 30 October 2026: UAT and 112 real submissions
+
+Read [docs/UAT-2026-10-30.md](docs/UAT-2026-10-30.md): 112 real applications submitted (Ashby, Greenhouse, Lever, Rippling) by 15 parallel agents using Kestrel's new fill-on-open, the bugs they found (most now fixed, the open ones listed), and the profile fields new users should be asked for. Per-agent logs are in `docs/uat/`.
+
+New this session: forms fill and draft on open (switch in the panel); "always answer" drafting and agent prompts for the owner (`DRAFT_SYSTEM_ALWAYS`, `SYSTEM_ALWAYS`); profile fields for sexual orientation, age, relocation assistance (and relocation willingness is now editable). 48 Workday/Oracle/iCIMS/SmartRecruiters/SuccessFactors roles are queued in Autopilot with "Submit it for me" and a daily cap of 40, waiting for the owner to press Start (the assistant does not start runs that create accounts or sign in).
+
+The Desktop copy is still not in git; the GitHub remote answered "Repository not found" on 30 Oct.
+
+### Where everything is stored (30 October 2026)
+
+| What | Where |
+|---|---|
+| The whole product, one repository (web app, extension, shared rules) | `~/Desktop/kestrel-main` — **not in git**. `~/Documents/kestrel` is an older git checkout, out of date; its GitHub remote (`EngineeringEverday/kestrel`) answered "Repository not found" on 30 Oct |
+| Web app (Next.js) | `apps/web` — `npm run dev`, then http://localhost:3000 |
+| Its database | Embedded Postgres in `apps/web/.data` (about 14 GB, not in git) |
+| Owner's profile (source of truth) | `apps/web/seed/owner/profile.json`; reseed with `npm run seed -w @kestrel/web -- seed/owner`. Sign-in password: `seed/owner/credentials.local.json` (git-ignored) |
+| Chrome extension, source | `apps/extension/src` (engine in `src/engine`, page script `src/content/index.ts`, service worker `src/background.ts`) |
+| Chrome extension, built | `apps/extension/dist` — `npm run build:ext`; loaded unpacked in Chrome (ID `ogeldcjbmpipiofdmkphpniammndafoh`). After each build: reload it at chrome://extensions **and refresh the Autopilot page** before pressing Start |
+| Shared rules (what a question means, which option answers it, profile shape) | `packages/shared/src` (`taxonomy.ts`, `values.ts`, `schema.ts`) |
+| Today's UAT notes, bugs, sign-up fields | `docs/UAT-2026-10-30.md`, `docs/uat/agent-0.md` … `agent-14.md` |
+
+### Which applicant systems run unattended, and which do not (30 October 2026)
+
+Counted from the 112 submissions by agents and from Autopilot's own reliability table (Insights; 50 runs on the gated systems).
+
+**Cruising** (fill and submit without the candidate):
+
+| System | Evidence | Still to watch |
+|---|---|---|
+| Ashby | 55 submitted + 1 of 1 Autopilot | A fill occasionally not registered under load ("Missing entry for required field", bug 21); location typeaheads |
+| Greenhouse | 47 submitted + 1 of 1 Autopilot | Screening react-selects that show "No options" until typed (bug 22); some employers email an anti-spam security code at Submit (Rush Street, Nametag) |
+| Lever | 9 submitted + 1 of 1 Autopilot | — |
+| Rippling | 1 submitted | Its resume parser overwrote the phone with the PDF's old number |
+
+**Getting through, needs supervision:**
+
+| System | Evidence | What stops it |
+|---|---|---|
+| Workday | 21 Autopilot runs, 2 through (11%); CSI submitted. Accounts now exist at CSI, WK, Evolent, Tsys | Account creation inside Autopilot pressed a stale copy of the form (fixed tonight, unproven live); "could not move to the next step" ×7; Tsys ethnicity list never loaded |
+| Oracle (Recruiting Cloud) | 12 runs, 0 through; every emailed code is now read from Gmail and the forms are reached | Address lists (Country, ZIP, City, State, County, "Source") load no options; some sites require a cover-letter upload the profile has no slot for |
+
+**Hard** (blocked for now):
+
+| System | Evidence | What stops it |
+|---|---|---|
+| iCIMS | 7 runs, 0 through | hCaptcha after the email step (Kestrel never answers CAPTCHAs); one site keeps its button switched off |
+| SmartRecruiters | 4 runs, 0 through | City typeahead and other required questions |
+| SuccessFactors | 2 runs, 0 through | Dropdowns that load no options |
+| JazzHR | 1 tried (TechInsights) | reCAPTCHA |
+| BambooHR | 1 run, 0 through | A required question |
+| Taleo, UKG, ADP, Dayforce | Not run on 30 Oct | — |
+
+### Autopilot on Workday and Oracle, evening of 30 October 2026
+
+Supervised with the owner pressing Start; the assistant read traces (`dev:trace`) and reliability captures and fixed what it found. All unit suites pass (shared 87, extension 170) and `npm run test:e2e` passes (32 checks). Built into `apps/extension/dist` at 19:38; **not yet loaded in Chrome**.
+
+| Bug (seen on) | Cause | Fix |
+|---|---|---|
+| Workday account never made in Autopilot; then a refused sign-in and a wait for an email that never came (WK, Clearesult, BD, HP) | Bringing the background tab forward made Workday redraw its form; Kestrel typed into and pressed the copy it had read before, which was gone. The same step in a tab already in front made WK's account at once | `attemptGate` lets the page settle after bringing it forward; `accountStep` refuses to use a form no longer on the page (`REDRAWN`) and reads it again; a Create Account with no answer at all is pressed once more (`created_again`) before going to sign in; an "already exists" refusal is not followed by a wait for an activation email |
+| After the account page, Workday's My Information filled with 1 field, then Next pressed (WK) | Filled 600 ms after the account step, before the step had drawn | Waits for the form and for the page to be still; Next is never pressed on a step that has grown by 3+ fields since its fill (it is filled again first) |
+| Oracle: "The site did not accept the emailed code" (CX 3, CX 1001) | Autopilot opens Oracle sites seconds apart; a 90 s clock allowance let one site take the code emailed to the one before (Goldman's at CX 3). Oracle's "The verification code was sent to…" notice was also read as an error | Codes from another Oracle tenant's sender (`<tenant>.fa.sender…@…oracle.com`) are never used; a message used by any tab is used (`mailTaken` in session storage); allowance 30 s; "code was sent" notices are not errors |
+| Workday salary "The number entered is too large" (Evolent) | The range "$150,000–$200,000 per year" went into a number-only box that kept its digits: 150000200000 | One figure on Workday; any box that strips a range to its digits is given one figure |
+| Veteran question read as sexual orientation (Tsys) | The question quotes the equal-opportunity statement, which names every topic | A survey question's topic is the one its label names first |
+| "Do you currently have a non compete agreement?" left to the candidate (Repligen) | Wording ("currently", "non compete", "non-competition") | Rule widened. A question that also asks about **confidentiality** agreements (Acxiom) stays the candidate's: the profile only records "no non-compete" |
+| "Cannot read properties of undefined (reading 'items')" (CSI) | Drafts arriving after Workday moved to the next step | `draft()` keeps the step's own report and drops late drafts |
+
+Still open: Oracle address lists; Tsys ethnicity list not loading; Workday "could not move to the next step" (7 runs: read their captures); SmartRecruiters City; SuccessFactors dropdowns; Oracle cover-letter upload; Western Union and HP "Autopilot lost track of this tab". The WK posting in the queue is in the Netherlands (Alphen aan den Rijn): check location filters for Workday postings.
+
+### Emailed codes: the owner's older extension's reader, ported (30 October 2026, late)
+
+The owner asked for the Gmail one-time-code logic of their older extension (`PrabPM/jobright-autoskip`) to be ported, not rewritten. Done by two agents in parallel (one per side) and wired in by the main session. `oauth_config.js` was not used: Kestrel reads Gmail with the read-only scope and a client ID, no secret.
+
+| Piece | Where | What it is |
+|---|---|---|
+| Email side, pure | `apps/extension/src/engine/otp.ts` | Faithful port: `extractOtp`, `isLikelyOtpToken`, `firstOtpCandidateFromText`, `otpMessageMatchesCompanyHints`, `normalizeOtpCompanyHints`, `cleanOtpCompanyHint`, `extractMessageText`, `stripHtml`, `base64UrlDecode`, plus `pickOtp` (the selection loop of `fetchLatestOtp` and the refusal without company names). Tests: `test/otp.test.ts` (12) |
+| The tool | `getEmailOtp` in `apps/extension/src/background.ts` (message `otp:get`) | `{ companyHints, ignoreMessageIds, baselineTimestamp }` → `{ otp, messageId, seenMessageIds }` or `{ otp: null, reason, seenMessageIds }`. Gmail search `OTP_SEARCH_QUERY`, 25 newest (`otpMessages` in `src/gmail.ts`); a 401 renews the token once silently |
+| Page side | `apps/extension/src/engine/otp-page.ts` | Faithful port of the field/section/"sent to"/invalid patterns, field finding (one box or one per character), company names from the page, fill, clear, the button to press. Tests: `test/otp-page.test.ts` (18) |
+| Wiring | `pollOtp`, `enterOtp`, `codeByMail`, `offerCode` in `src/content/index.ts`; panel button in `src/content/panel.ts` | Every 4 s, 12 times, then it stops and says so; a turned-down code blocks its email and the code itself, clears the boxes and waits for a newer email (twice at most) |
+
+Checked: unit suites pass (extension 202, shared 87); `npm run test:e2e` passes, including Oracle's code typed one digit per box through the new reader with another site's code arriving alongside. Not yet seen on a live site: Greenhouse's code at Submit and the "Enter the code" button (no practice page for it).
+
+Rules kept: the employer must be named (in the text, the sender, or a link back to the site), each email used once across all tabs (`mailTaken`), only emails since the request (60 s allowance), an hour's lifetime, codes case-sensitive, no email text logged.
+
+Where Kestrel deliberately adds to the port (each found on Kestrel's own real-mail fixtures):
+- **Kestrel's exact "code: 123456" rule goes first** (`readCode` in `engine/mail.ts`). On Delta Dental's Oracle email the ported reader returned the job number in "Technical Product Owner - 3037" instead of the code 705128.
+- **Web addresses are removed before the ported reader runs.** Its last-resort number match took digits from inside Workday activation-link tokens.
+- **Page-made names that are only generic words are dropped** ("Confirm your identity", "Careers"): as a "company" they would match every code email.
+- **An email that links only to another tenant of the same system is never this site's**, and emails that link back here (or come from this Oracle site's own sender) are tried before weaker matches.
+- **A lone email that names neither the site nor the employer is no longer used** (Kestrel used to take the only candidate).
+
+Where it runs:
+- **Account pages** (Oracle "Confirm your identity", iCIMS, any page with a code box after the email step): fully automatic.
+- **A code emailed at Submit** (Greenhouse's security code, which Greenhouse sends when it suspects an automated application): Kestrel finds it and shows it in the panel. **The candidate presses "Enter the code"** (owner's decision, 30 Oct). Autopilot stops there with "needs you" and leaves the tab ready.
+
+Known limits (from the porting agents):
+- The ported page patterns do not recognise Oracle's PIN page wording. That page is handled by the account step instead.
+- The ported Submit search takes the lowest "submit" on the page, so a fixed "Submit feedback" widget could win. It is used only when nothing better is near the code box.
+- `cleanCompanyHint` leaves a trailing "Inc." (same as the source).

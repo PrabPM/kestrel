@@ -1,0 +1,8 @@
+{
+  "id": "wd2",
+  "from": "MyWorkday@group1001.com",
+  "subject": "Verify your candidate account",
+  "html": "",
+  "text": " You have received this email as you have either requested a password reset or changed your email in the Group 1001 career site. To verify your account or reset your password please click on the link below.\n\nTo reset your password or to change your email please click on the link provided in this e-mail.\n\nClick this link to confirm your email address and complete setup for your candidate account\nhttps://group1001wd.wd5.myworkdayjobs.com/Careers/activate/fixturetoken0000aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff6666/?redirect=%2Fen-US%2FCareers%2Fjob%2FRemote-Location%2FProduct-Manager--Customer-Acquisition_R26_0127%2Fapply%2FautofillWithResume%3Fsource%3DLinkedIn\nThe link will expire after 24 hours.\n\nThis mailbox is not monitored. Please do not reply to this message.\n\n| This email was intended for candidate@example.com |",
+  "_source": "Shape of a real Workday message (Group 1001 tenant, March 2026); token and address replaced."
+}
