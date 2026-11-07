@@ -1,0 +1,8 @@
+{
+  "id": "x2",
+  "from": "noreply@verify.signup.us-ashburn-1.oci.oraclecloud.com",
+  "subject": "Verify your email to create your Oracle Cloud account",
+  "html": "",
+  "text": "Hello Maya, Thanks for your interest in creating an Oracle Cloud account. To create your account, please verify your email address by clicking below. https://signup.cloud.oracle.com/verify?token=zzz",
+  "_source": "Decoy: Oracle, but not the employer's site; its link is on another host."
+}

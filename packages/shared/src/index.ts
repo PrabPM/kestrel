@@ -4,3 +4,4 @@ export * from "./values";
 export * from "./similarity";
 export * from "./api";
 export * from "./employers";
+export * from "./outcomes";

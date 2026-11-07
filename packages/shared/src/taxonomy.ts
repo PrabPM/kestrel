@@ -21,14 +21,14 @@ export type FieldKey =
   // documents
   | "resume" | "cover_letter"
   // extras
-  | "salary" | "start_date" | "notice_period" | "how_heard" | "relocate" | "phone_type" | "today"
+  | "salary" | "start_date" | "notice_period" | "how_heard" | "relocate" | "relocation_assistance" | "phone_type" | "today"
   // sensitive, answered from the profile only
-  | "work_authorization" | "sponsorship" | "over_18" | "us_citizen" | "us_person" | "clearance" | "citizenship"
-  | "gender" | "race" | "hispanic" | "veteran" | "disability" | "lgbtq" | "transgender"
+  | "work_authorization" | "sponsorship" | "over_18" | "us_citizen" | "us_person" | "clearance" | "clearance_willing" | "citizenship"
+  | "gender" | "race" | "hispanic" | "veteran" | "disability" | "lgbtq" | "transgender" | "orientation" | "age" | "demographic_other"
   // legal questions a candidate may answer once, in their profile; never answered otherwise
-  | "non_compete" | "background_check" | "conviction" | "conflict_of_interest"
+  | "non_compete" | "background_check" | "conviction" | "conflict_of_interest" | "government_employee"
   // standing answers, also profile-only
-  | "acknowledgement" | "previous_employee" | "employee_relations" | "marketing_consent" | "onsite" | "was_referred" | "referral_name"
+  | "acknowledgement" | "previous_employee" | "employee_relations" | "marketing_consent" | "onsite" | "remote" | "was_referred" | "referral_name"
   // sensitive, never filled by Kestrel
   | "restricted"
   // repeating blocks (Workday "My Experience", iCIMS, Taleo...) — indexed by section
@@ -39,12 +39,15 @@ export type FieldKey =
 
 /** Keys whose value comes only from an explicit user answer in the profile. */
 export const SENSITIVE_KEYS: ReadonlySet<FieldKey> = new Set([
-  "work_authorization", "sponsorship", "over_18", "us_citizen", "us_person", "clearance", "citizenship",
-  "gender", "race", "hispanic", "veteran", "disability", "lgbtq", "transgender",
-  "non_compete", "background_check", "conviction", "conflict_of_interest",
+  "work_authorization", "sponsorship", "over_18", "us_citizen", "us_person", "clearance", "clearance_willing", "citizenship",
+  "gender", "race", "hispanic", "veteran", "disability", "lgbtq", "transgender", "orientation", "age", "demographic_other",
+  "non_compete", "background_check", "conviction", "conflict_of_interest", "government_employee",
   "acknowledgement", "previous_employee", "employee_relations", "marketing_consent",
   "restricted",
 ]);
+
+/** A promise about AI use ("…prohibits the use of any AI tools", "do not use ChatGPT", "our AI policy"): always the candidate's to make. */
+export const AI_ATTESTATION = /\b(ai|a\.i\.|artificial intelligence|chat ?gpt|llms?|generative|gen ?ai)\b.{0,160}\b(prohibit\w*|not (be )?(permitted|allowed)|(must|may|should) not (be )?use|forbid\w*|banned)|\b(prohibit\w*|not (be )?(permitted|allowed)|refrain from|do not use|without (the )?(use|help|assistance) of)\b.{0,160}\b(ai|a\.i\.|artificial intelligence|chat ?gpt|llms?|generative|gen ?ai)\b|\b(ai|artificial intelligence)( use| usage)? polic(y|ies)\b|(attest|certify|confirm|affirm)\w*.{0,80}\b(no|not|without)\b.{0,40}\b(ai|artificial intelligence|chat ?gpt)\b/;
 
 interface Rule {
   key: FieldKey;
@@ -58,18 +61,38 @@ const RULES: Rule[] = [
   // ---- never filled -------------------------------------------------------
   { key: "restricted", re: /social security|\bssn\b|national (id|insurance)|passport (number|no)|driver'?s? licen[sc]e (number|no)/, why: "Government ID" },
   { key: "restricted", re: /date of birth|birth ?date|\bdob\b|\bbirthday\b/, why: "Date of birth" },
+  { key: "restricted", re: /(country|place|city|state|town) of (your )?birth|birth ?(country|place)|where (were|was) you born|\bborn in\b/, why: "Place of birth" },
+  // An attestation about AI use is the candidate's own promise. Resonate's "…strictly prohibits the use of any AI tools…
+  // do you agree?" was ticked Yes as an acknowledgement (UAT 30 Oct 2026). Questions asking how they use AI are not this.
+  { key: "restricted", re: AI_ATTESTATION, why: "AI-use attestation" },
+  // High-school details are not the candidate's degrees: Palantir's "High School Name" was given Georgia Tech (UAT 30 Oct 2026).
+  // "Current degree start date / end date" asked in the middle of a screening form: the word "degree" took the degree name (Jane Street, UAT 31 Oct 2026).
+  { key: "restricted", re: /(current|present) (degree|program).{0,20}(start|end|begin|completion|graduation) ?(date)?|degree.{0,10}(start|end) date/, why: "Degree dates" },
+  // A school-issued address she does not have (Jane Street, UAT 31 Oct 2026): her Gmail is not a university email.
+  { key: "restricted", re: /(university|school|college|campus|\.edu)\s*(e-?mail|address)|(e-?mail|address).{0,15}(\.edu|university|school)/, not: /^e-?mail( address)?$/, why: "School email" },
+  { key: "restricted", re: /high school (name|graduation|attended|grad\b|year|city|state|country)|(graduate|graduated|graduating) (from )?(high|secondary) school|^(your )?(high|secondary) school$|(name|year|date) of (your )?high school|high school.{0,40}(graduat\w*|year|name)|secondary school (name|graduation|attended)/, not: /diploma or (its )?equivalent|do you have (a |an )?high school/, why: "High school details" },
   // ---- legal questions with one plain meaning: answered only from what the candidate set in their profile.
   // Each rule takes the question in its usual, direct form; anything worded the other way round ("confirm
   // that you are not subject to…"), or asking for more than a yes or a no, falls through to "never filled".
   { key: "us_person", re: /\b(are|is) you (a |an )?u\.?s\.? person\b|\bu\.?s\.? person\b.{0,160}\?/, not: /\bnot (a |an )?u\.?s\.? person/ },
   { key: "clearance", re: /(hold|have|possess|maintain)\w*.{0,30}\b(active|current|valid)\b.{0,30}(security )?clearance|(active|current) (u\.?s\.? )?(government )?security clearance\??$/, not: /eligible|able to obtain|willing|level|type|which|what|describe|list/ },
+  // Willing or eligible to obtain one: a different question from holding one, and answered from its own profile field.
+  { key: "clearance_willing", re: /(willing|able|eligible|prepared|open)\w*.{0,20}(to )?(obtain|get|acquire|apply for|be granted|undergo|qualify for|pursue).{0,40}(security )?clearance|eligib\w+ (for|to (obtain|hold|receive)) (a |an )?(u\.?s\.? )?(government |federal |dod )?(security )?clearance/, not: /\b(currently|active|do you (hold|have)|level|type|which|what|describe|list|if (so|yes|no))\b/ },
   { key: "citizenship", re: /^(present |current |your )?(citizenship|nationality)$|(country|countries).{0,25}(of|you (hold|have)).{0,12}citizenship|citizenship.{0,20}(country|countries)|(indicate|state|select|what is) your (nationality|citizenship)|in which country.{0,40}(citizen|citizenship)/, not: /additional|other than|dual|second|iran|cuba|syria|north korea|since obtaining|permanent residen/ },
-  { key: "non_compete", re: /(are you|do you have).{0,60}(non-?compete|non-?solicit|restrictive covenant)|(subject|bound|party) to.{0,80}(non-?compete|non-?solicit|restrictive covenant)/, not: /\bnot (currently )?(subject|bound|party)|confirm (that )?you are not|free (of|from)/ },
-  { key: "background_check", re: /(willing|consent|agree|able|prepared).{0,80}(background (check|screen|investigation)|drug (test|screen))|(background (check|screen)|drug (test|screen)).{0,120}(willing|consent|acknowledge|agree)/, not: /convict|criminal|felony|pending charges/ },
+  { key: "non_compete", re: /^non[- ]?compet(e|ition)( question)?\b|(are you|do you (currently )?have|have you (signed|entered into)).{0,80}(non[- ]?compet(e|ition)|non[- ]?solicit|restrictive covenant|(employment|confidentiality|separation) agreements?.{0,80}(restrict|prevent|limit|prohibit|preclude))|(subject|bound|party) to.{0,80}(non-?compete|non-?solicit|restrictive covenants?|(employment )?agreements? .{0,60}(restrict|prevent|limit|prohibit|preclude))/, not: /confidential|\bnot (currently )?(subject|bound|party)|confirm (that )?you are not|free (of|from)/ },
+  { key: "background_check", re: /(willing|consent|agree|able|prepared|acknowledge|understand).{0,160}(background (check|screen|investigation)|drug (test|screen))|(background (check|screen)|drug (test|screen)).{0,160}(willing|consent|acknowledge|agree|authori[sz]e)/, not: /convict|criminal|felony|pending charges/ },
   { key: "conviction", re: /(have you|were you).{0,40}(convicted|pleaded? guilty|found guilty)|(do you have|any).{0,40}(criminal (record|convictions?)|felony convictions?)/, not: /if (so|yes)|please (list|explain|describe)|details/ },
-  { key: "conflict_of_interest", re: /conflict of interest\??$|(do you|are you).{0,120}(conflict of interest|financial interest in)/, not: /if (so|yes)|please (list|explain|describe)/ },
+  // Any yes/no about a conflict of interest, however the employer words it ("Conflict of Interest Question 1: HP Policy
+  // prohibits…"): the candidate's standing answer. One asking for details stays theirs.
+  { key: "conflict_of_interest", re: /conflict of interest|(do you|are you).{0,120}financial interest in/, not: /if (so|yes)|please (list|explain|describe|provide|specify)|describe|details/ },
+  // Government service, a question US employers ask for procurement and ethics rules (HP, StepStone, Skydio: 30 Oct 2026).
+  { key: "government_employee", re: /(employed|worked|served|work(ing)?) (by|for|with|in) (the |a |any )?(u\.?s\.? |united states |federal |state |local |foreign )*(government|federal agency|government agency)|(federal|u\.?s\.?|state|local) government (employee|employment|official|service)|government employ|(congressional|government) staffer|public official|military or (a )?(federal|government)|former government official/, not: /if (so|yes)|please (list|explain|describe|provide|specify)|which agency|what agency|describe|details/ },
   { key: "transgender", re: /transgender/ },
-  { key: "lgbtq", re: /sexual orientation|lgbtq|2slgbtq/ },
+  { key: "orientation", re: /sexual orientation|(identify|describe) your (sexuality|orientation)/ },
+  { key: "lgbtq", re: /lgbtq|2slgbtq/ },
+  { key: "age", re: /\bage (range|group|bracket|band)\b|what is your (current )?age\b|how old are you/ },
+  // Voluntary survey questions with no slot of their own (age band, communities): declined when the candidate declines the rest.
+  { key: "demographic_other", re: /(which|what) (of the following )?communit(y|ies)|neurodiver|first[- ]generation (college|student|professional)|socio-?economic background|(are you|identify as) (a )?(parent|caregiver)\b/ },
   { key: "restricted", re: /convicted|criminal|felony|misdemeanor|background check|drug (test|screen)/, why: "Legal history" },
   { key: "restricted", re: /security clearance|clearance level|export (control|regulation|licen[sc]|complian)|\bitar\b|u\.?s\.? person/, why: "Clearance / export control" },
   { key: "restricted", re: /non-?compete|non-?solicit|restrictive covenant|conflict of interest/, why: "Legal agreement" },
@@ -82,17 +105,18 @@ const RULES: Rule[] = [
   // ---- sensitive, profile-backed ------------------------------------------
   // Also asked without the word: "Will you require employer support to obtain or maintain authorization to work…?"
   // It must be caught here, before the authorization rule below reads it as "are you authorized?" and answers the opposite.
-  { key: "sponsorship", re: /sponsor|(require|need).{0,60}(support|assistance|help).{0,80}(authori[sz]ation to work|work authori[sz]ation|employment authori[sz]ation|visa|work permit|immigration)|(obtain|maintain|extend|renew).{0,30}(authori[sz]ation to work|work authori[sz]ation|employment authori[sz]ation|visa status|work visa|work permit)|(need|require)\w* (a |an )?(work )?(visa|work permit)\b/ },
+  { key: "sponsorship", re: /sponsor|(are you|do you) (currently )?(on|hold(ing)?|have) (an? |any )?(\w+[ ,/-]+){0,8}(visa|\bopt\b|\bead\b|h-?1-?b)\b(?!.{0,20}\b(number|type|category|expir))|(do|will|would) you (now or in the future |currently |ever )?(require|need) (any |a )?(work|employment) (authori[sz]ation|permit|visa)|(require|need).{0,60}(support|assistance|help).{0,80}(authori[sz]ation to work|work authori[sz]ation|employment authori[sz]ation|visa|work permit|immigration)|(obtain|maintain|extend|renew).{0,30}(authori[sz]ation to work|work authori[sz]ation|employment authori[sz]ation|visa status|work visa|work permit)|(need|require)\w* (a |an )?(work )?(visa|work permit)\b/ },
   // U.S. citizenship only. Any other country's citizenship question falls through to "restricted" below.
-  { key: "us_citizen", re: /(u\.?s\.?a?\.?|united states|american) (citizen|national)|citizen(ship)? of the (u\.?s\.?a?\.?|united states)|(u\.?s\.?|united states) citizenship/ },
+  { key: "us_citizen", re: /(u\.?s\.?a?\.?|united states|american) (citizen|national)|citizen(ship)? of the (u\.?s\.?a?\.?|united states)|(u\.?s\.?|united states) citizenship/, not: /renounc|relinquish|revok|give up|gave up|lost|former(ly)?|dual|other than|in addition to|another country|naturali[sz]|by birth|how (did|long)|when did|date/ },
   { key: "work_authorization", re: /(authori[sz]ed|eligible|legally able|legally permitted|legal right|right|permitted) to work|work authori[sz]ation|employment eligibility|eligib\w+ to work|authori[sz]ation to work/ },
   { key: "over_18", re: /(at least|over|above) (the age of )?(18|eighteen)|(18|eighteen) (years )?(of age |old )?or (older|over|above)|legal (working )?age|(be|are) (18|eighteen) years (of age|old)/ },
   { key: "hispanic", re: /hispanic|latin[oax]\b|latine\b/ },
   { key: "race", re: /\brace\b|ethnic/ },
-  { key: "gender", re: /\bgender\b|\bsex\b/ },
+  // "What are your preferred gender pronouns?" asks for pronouns, not a gender ("Female" was typed: Brex, UAT 30 Oct 2026).
+  { key: "gender", re: /\bgender\b|\bsex\b/, not: /pronoun/ },
   { key: "veteran", re: /veteran|military (service|status)|armed forces/ },
   { key: "disability", re: /disabilit/ },
-  { key: "previous_employee", re: /(previously|ever|formerly|currently|in the past) (been )?(worked|employed|work|an employee|a contractor)|former (employee|worker|contractor)|worked (for|at|with) .{0,50}(before|previously|in the past)|(are|were) you (a )?(current|former) .{0,30}employee/, not: /\b(client|customer|partner|competitor|vendor|supplier|government|public (official|office)|regulator|agency)\b|which country|what country|where do you/ },
+  { key: "previous_employee", re: /(previously|ever|formerly|currently|in the past) (been )?(worked|employed|work|an employee|a contractor)|former (employee|worker|contractor)|worked (for|at|with) .{0,50}(before|previously|in the past)|(are|were) you (a )?(current|former) .{0,30}employee|(have|had) (you )?(been|ever been) employed (by|with|at)/, not: /\b(for|by|with|at|of) (a |an |any |one of )?(our |its |the company's |\w+'s )?(clients?|customers?|partners?|competitors?|vendors?|suppliers?|government|public (official|office)|regulators?|agency|agencies)\b|which country|what country|where do you|employee (id|number|#)|\bid (number|#)\b|e-?mail/ },
   { key: "employee_relations", re: /relatives?\b|family members?|related to (anyone|any|an?\b)|(spouse|partner) .{0,20}(work|employ)/ },
   // After sponsorship / authorization on purpose: "…require sponsorship for employment visa status?" is a sponsorship question.
   { key: "restricted", re: /\bcitizen|nationality|immigration status|visa (status|type|category)|permanent resident|green card/, why: "Citizenship / immigration status" },
@@ -114,13 +138,14 @@ const RULES: Rule[] = [
   { key: "full_name", re: /first (and|&|\/|or) last name|first,? (middle,? )?(and )?last name|full legal name/ },
   { key: "first_name", re: /first name|given name|forename|\bfname\b|first_name|firstname/ },
   { key: "last_name", re: /last name|family name|surname|\blname\b|last_name|lastname/ },
-  { key: "email", re: /e-?mail/ },
+  // Someone else's address ("Capco employee email address", the referrer's, a reference's) is not the candidate's (UAT 30 Oct 2026).
+  { key: "email", re: /e-?mail/, not: /\b(employee|referr\w*|referee|references?|recruiter|manager|supervisor|colleague|friend|their|his|her)('s)? (work |business |company )?e-?mail|e-?mail (address )?of (the |your )?(employee|referr\w*|reference|recruiter|manager)/ },
   { key: "phone_type", re: /phone (device )?type|device type/ },
   // The dialling prefix that sits next to a phone number ("Country Phone Code", "Country dialing code").
   { key: "phone_country", re: /country (phone |dial(l?ing)? |calling )?code|(dial(l?ing)?|calling) code|phone (country )?code|country dial(l?ing)/ },
   { key: "today", re: /^(today'?s? )?date( signed)?$|^date \(mm\/dd\/yyyy\)$|signature date|\bdate (of )?(e-?)?sign(ature|ed|ing)/ },
-  { key: "phone", re: /phone|mobile|\bcell\b|telephone|contact number/, not: /country code|extension|phone type|device type|preferred (contact|method)|contact method/ },
-  { key: "full_name", re: /^(full |legal |your |candidate |applicant )*name\b|full name|legal name|^name$/, not: /company|employer|school|university|reference|recruiter|manager|referr|pronounc|pronunc|if different|maiden|former|previous/ },
+  { key: "phone", re: /phone|mobile|\bcell\b|telephone|contact number/, not: /country code|extension|phone type|device type|preferred (contact|method)|contact method|mobile (app|application|product|experience|game|platform|develop|design|team)|apps?\b|metrics|consent|text messages?|\bsms\b|whatsapp/ },
+  { key: "full_name", re: /^(full |legal |your |candidate |applicant )*name\b|full name|legal name|^name$/, not: /company|employer|school|university|reference|recruiter|manager|referr|\brefer\b|their (full )?name|pronounc|pronunc|if different|maiden|former|previous/ },
 
   // ---- education ----------------------------------------------------------
   { key: "gpa", re: /\bgpa\b|\bg\.p\.a\.?|grade point/ },
@@ -131,9 +156,9 @@ const RULES: Rule[] = [
 
   // ---- work ---------------------------------------------------------------
   // "May we contact your current employer?" asks for leave, not for the employer's name.
-  { key: "current_company", re: /(current|present|most recent|latest) (company|employer|organi[sz]ation)|^(company|employer|org|organi[sz]ation)( name)?$|current \(?or (most recent|previous)\)? (company|employer)/, not: /\b(contact|reach out to|call|notify|inform|tell)\b.{0,30}(current|present|most recent|latest) (company|employer)|\b(leav(e|ing)|left|notice)\b/ },
+  { key: "current_company", re: /(current|present|most recent|latest) (company|employer|organi[sz]ation)|current (or|\/) (previous|most recent|past|last) (company|employer)|^(company|employer|org|organi[sz]ation)( name)?$|current \(?or (most recent|previous)\)? (company|employer)/, not: /\b(contact|reach out to|call|notify|inform|tell)\b.{0,30}(current|present|most recent|latest) (company|employer)|\b(leav(e|ing)|left|notice)\b/ },
   // "How are you using AI in your current role?" asks about the job, not for its title.
-  { key: "current_title", re: /(current|present|most recent|latest) (job )?(title|role|position)|^(job )?title$/, not: /\b(in|within|at|during|for|about|from) (your|my|the) (current|present|most recent|latest)\b/ },
+  { key: "current_title", re: /(current|present|most recent|latest) (job )?(title|role|position)|current (or|\/) (previous|most recent|past|last) (job )?(title|role|position)|^(job )?title$/, not: /\b(in|within|at|during|for|about|from) (your|my|the) (current|present|most recent|latest)\b/ },
   { key: "years_experience", re: /^(total )?years of (relevant |professional |work |overall |total )?experience\??$|total years of experience|how many years of (professional |work |total |overall )experience do you have\??$/ },
 
   // ---- extras -------------------------------------------------------------
@@ -141,14 +166,20 @@ const RULES: Rule[] = [
   { key: "notice_period", re: /notice period/ },
   { key: "start_date", re: /start date|when (can|could|would) you (be able to )?start|available to start|earliest (you (can|could|would)|start|date)|date available|^available from$|available from \(?(date|when)|availability date|earliest availability/ },
   { key: "how_heard", re: /how (did )?you (first |initially |originally )?(hear|heard|find|found|learn|learned|come across)|where did you (first |initially |originally )?(hear|find|learn|see)|how (were|was) you referred|source of (application|referral)/ },
+  // Before "relocate": asking for help with a move is not the same question as being willing to make one.
+  // …unless the question is the willingness one and the help is only mentioned beside it: "Are you willing to relocate to the
+  // posted location if you are not local? Relocation assistance is provided." was answered from "needs assistance: No" (RVO Health).
+  { key: "relocation_assistance", re: /relocation (assistance|package|support|benefits?|stipend|reimbursement|allowance|expenses?|costs?|bonus|help)|(assistance|help|support|reimburse\w*|stipend|package) (with|for|in|towards?) (your |the |a )?relocat|relocat\w* .{0,40}(assistance|support|reimburs|package|stipend|be (paid|covered)|expenses)/, not: /\b(are|would|will) you (be )?(willing|open|able|prepared|interested) to (relocate|move)\b[^?]*\?(?![^?]*\b(need|require|requir\w*|want|request)\b[^?]*\?)/ },
   { key: "relocate", re: /relocat/ },
+  { key: "remote", re: /(willing|able|comfortable|open|prepared|interested|happy) (to work|working|in working|with working|with) (a )?(fully |100% |completely |entirely )?remote(ly)?\b|(willing|able|comfortable|open) to (a |an )?(fully )?remote (role|position|job|arrangement|work)|(work|working) remotely\?$/, not: /\b(not|outside|from (which|what|where)|where|which|state|country|location|located)\b/ },
   { key: "onsite", re: /(willing|able|comfortable|open|prepared) to (work|commute|come|be|travel) .{0,60}(on-?site|in[- ]office|in[- ]person|hybrid|the office|our office)|(work|working) (on-?site|in[- ]office|in[- ]person|hybrid|from (the|our|\S+) .{0,24}offices?)|days? (a|per|each) week (in|at|from) (the|our|an?) .{0,20}office|(be|work) in (the|our|an) office|in[- ]office (work|requirement|expectation|presence)|(being|be|working|work) on-?site .{0,40}(days?|week|headquarters|office)|requires (being |working )?(on-?site|in[- ]office|in the office)|commut/ },
   { key: "was_referred", re: /(were|are) you referred|did (someone|anyone|an? .{0,20}employee) refer|been referred|referred by (an?|someone|a current)/ },
   { key: "referral_name", re: /who referred you|referr(er|al)('s)? (full )?name|name of (the )?(person|employee) who referred|if (so|yes|referred).{0,40}(who|name)|referred by/ },
 
   // ---- location (last: the words are short and collide easily) ------------
   { key: "postal_code", re: /\bzip ?(code)?\b|postal ?code|post ?code/ },
-  { key: "address", re: /street address|address line ?1|^(home |mailing |street |current )?address$|address \(line 1\)|first line of (your |the )?address/, not: /e-?mail/ },
+  // "Current Mailing Address" (two qualifiers) was left empty (MSBA, UAT 30 Oct 2026).
+  { key: "address", re: /street address|address line ?1|^address ?1$|^(your )?((home|mailing|street|current|legal|permanent|residential|physical|postal) )*address( 1)?$|address \(line 1\)|first line of (your |the )?address/, not: /e-?mail/ },
   { key: "city", re: /\bcity\b|\btown\b/, not: /city.{0,12}(state|country)|ethnicity/ },
   { key: "state", re: /\bstate\b|province|\bregion\b/, not: /united states|statement|state of the|city.{0,12}state|country ?(\/|or) ?(region|territory)/ },
   { key: "country", re: /\bcountry\b/, not: /country code|countries/ },
@@ -203,7 +234,7 @@ const VALUE_KEYS: ReadonlySet<FieldKey> = new Set<FieldKey>([
   "preferred_name", "citizenship", "notice_period", "years_experience", "today",
 ]);
 /** Keys whose answer is a yes or a no: a control offering a list of countries is not asking one of these. */
-const YES_NO_KEYS: ReadonlySet<FieldKey> = new Set<FieldKey>(["previous_employee", "employee_relations", "over_18", "was_referred", "us_person", "clearance", "non_compete", "background_check", "conviction", "conflict_of_interest"]);
+const YES_NO_KEYS: ReadonlySet<FieldKey> = new Set<FieldKey>(["previous_employee", "employee_relations", "over_18", "was_referred", "us_person", "clearance", "clearance_willing", "remote", "non_compete", "background_check", "conviction", "conflict_of_interest"]);
 
 const WH_OPENING = /^(what|which|where|when|who|whom|whose|why|how|in (which|what)|from (which|what)|at (which|what)|to (which|what)|please (list|select|provide|specify|indicate|tell|describe|share|enter|choose|state|name|give|add|attach|upload)|list|select|provide|specify|indicate|describe|enter|name)\b/;
 const AUX_QUESTION = /(^|[,.;:)]\s+|\b(and|or|so|therefore|then)\s+)(are|were|do|does|did|have|has|had|is|was|will|would|can|could|should|may|might) (you|your|we|there|this|that|it|any)\b/;
@@ -221,6 +252,24 @@ export function isYesNoOptions(options: string[]): boolean {
   const yes = o.filter((x) => /^(yes|y|true)\b/.test(x)).length;
   const no = o.filter((x) => /^(no|n|false)\b/.test(x)).length;
   return yes >= 1 && no >= 1;
+}
+
+/** The voluntary self-identification questions. */
+const SURVEY_KEYS = new Set<FieldKey>(["transgender", "orientation", "lgbtq", "hispanic", "race", "gender", "veteran", "disability"]);
+
+/**
+ * A survey question often quotes the equal-opportunity statement, which names every topic ("…race, color, sex, sexual
+ * orientation… protected veteran status"). The question's own topic is the one it names first: Workday's "An Armed Forces
+ * Service Medal Veteran means…" was read as a question about sexual orientation (Tsys, 30 Oct 2026).
+ */
+function surveyTopic(label: string, matched: FieldKey): FieldKey {
+  let best = matched, at = Infinity;
+  for (const r of RULES) {
+    if (!SURVEY_KEYS.has(r.key)) continue;
+    const m = r.re.exec(label);
+    if (m && m.index < at && !(r.not && r.not.test(label))) { at = m.index; best = r.key; }
+  }
+  return best;
 }
 
 export function classifyField(input: {
@@ -244,12 +293,19 @@ export function classifyField(input: {
     for (const r of RULES) {
       if (r.re.test(label) && !(r.not && r.not.test(label))) {
         if (yesNo && VALUE_KEYS.has(r.key)) continue;
+        // "The compensation is $30 per hour. Does this work for you?" asks yes or no about the employer's figure, in a text box:
+        // a salary range typed there answers nothing (StepStone, UAT 30 Oct 2026).
+        if (r.key === "salary" && isYesNoQuestion(label)) continue;
         if (listed && YES_NO_KEYS.has(r.key)) continue;
         // Long labels that merely mention a keyword ("Why do you want to work
         // at a company in the education sector?") are employer questions, not
         // profile fields. Sensitive rules are exempt: those questions are
         // usually long sentences.
-        if (!input.choice && !SENSITIVE_KEYS.has(r.key) && r.key !== "how_heard" && r.key !== "start_date" && r.key !== "notice_period" && r.key !== "current_company" && label.length > 70) break;
+        // A long label that opens with the question is still that question: "What is your preferred name/nickname? Please feel
+        // free to include phonetic pronunciation" was left as a free-text one (Myriad360, UAT 30 Oct 2026).
+        const opens = r.key === "preferred_name" && (r.re.exec(label)?.index ?? 99) < 30;
+        if (!input.choice && !opens && !SENSITIVE_KEYS.has(r.key) && r.key !== "how_heard" && r.key !== "start_date" && r.key !== "notice_period" && r.key !== "current_company" && label.length > 70) break;
+        if (SURVEY_KEYS.has(r.key)) return { key: surveyTopic(label, r.key), confidence: 0.9, why: r.why };
         return { key: r.key, confidence: 0.9, why: r.why };
       }
     }
@@ -298,12 +354,12 @@ export const KEY_LABELS: Record<FieldKey, string> = {
   degree: "Degree", field_of_study: "Field of study", graduation_date: "Graduation date",
   gpa: "GPA", resume: "Resume", cover_letter: "Cover letter", salary: "Salary expectation",
   start_date: "Start date", notice_period: "Notice period", how_heard: "How you heard",
-  relocate: "Relocation", work_authorization: "Work authorization", sponsorship: "Sponsorship",
+  relocate: "Relocation", relocation_assistance: "Relocation assistance", work_authorization: "Work authorization", sponsorship: "Sponsorship",
   over_18: "Age confirmation", gender: "Gender", race: "Race / ethnicity",
   hispanic: "Hispanic / Latino", veteran: "Veteran status", disability: "Disability status",
   restricted: "Sensitive question", custom: "Employer question", phone_type: "Phone type", today: "Today's date",
-  us_person: "U.S. person (export control)", clearance: "Security clearance", citizenship: "Citizenship", lgbtq: "LGBTQ+ self-identification", transgender: "Transgender self-identification",
-  non_compete: "Non-compete agreement", background_check: "Background check", conviction: "Criminal history", conflict_of_interest: "Conflict of interest",
+  us_person: "U.S. person (export control)", clearance: "Security clearance", clearance_willing: "Willing to obtain a clearance", remote: "Remote work", citizenship: "Citizenship", lgbtq: "LGBTQ+ self-identification", transgender: "Transgender self-identification", orientation: "Sexual orientation", age: "Age range", demographic_other: "Other voluntary self-identification",
+  non_compete: "Non-compete agreement", background_check: "Background check", conviction: "Criminal history", conflict_of_interest: "Conflict of interest", government_employee: "Government employment",
   us_citizen: "U.S. citizenship", previous_employee: "Previously employed here", employee_relations: "Relatives at the company",
   marketing_consent: "Marketing messages", onsite: "On-site / hybrid work", was_referred: "Referred", referral_name: "Referred by",
   acknowledgement: "Acknowledgement",
@@ -318,6 +374,9 @@ export type SectionKind = "experience" | "education";
 /** Which repeating block does a section heading ("Work Experience 2") describe? */
 export function sectionKind(heading: string): SectionKind | null {
   const h = normalizeLabel(heading);
+  // A block is named in a few words ("Work Experience 2"). A question that only mentions employment
+  // ("Are you subject to a non-compete…?", with a paragraph of policy) is not a block heading.
+  if (h.length > 60 || /\?/.test(heading)) return null;
   if (/work experience|employment|professional experience|work history|^experience\b|job history/.test(h)) return "experience";
   if (/education|academic|school/.test(h)) return "education";
   return null;

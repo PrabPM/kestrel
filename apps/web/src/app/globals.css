@@ -20,7 +20,9 @@
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
-html { background: var(--color-paper); color: var(--color-ink); scroll-behavior: smooth; }
+html { background: var(--color-paper); color: var(--color-ink); }
+/* Smooth scrolling only for people who have not asked their system for less motion. */
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 ::selection { background: var(--color-rust); color: #fff; }
 

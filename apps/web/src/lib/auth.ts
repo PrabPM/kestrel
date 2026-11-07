@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { ProfileSchema } from "@kestrel/shared";
 import { getDb, schema } from "./db";
+import { autopilotSettings } from "./db/schema";
 
 /**
  * Minimal first-party auth so the app runs with zero external services.
@@ -58,8 +59,8 @@ export const currentUser = cache(async (): Promise<User | null> => {
   return rows[0] ? withProfile(rows[0].user) : null;
 });
 
-/** Profiles saved before a field existed are read back with that field's default. */
-const withProfile = (user: User): User => ({ ...user, profile: ProfileSchema.parse(user.profile) });
+/** Profiles and Autopilot settings saved before a field existed are read back with that field's default. */
+export const withProfile = (user: User): User => ({ ...user, profile: ProfileSchema.parse(user.profile), autopilot: autopilotSettings(user.autopilot) });
 
 export async function requireUser(): Promise<User> {
   const user = await currentUser();
@@ -71,10 +72,30 @@ export async function requireUser(): Promise<User> {
 export async function mintApiToken(userId: string): Promise<string> {
   const token = `kst_${randomBytes(32).toString("base64url")}`;
   const db = await getDb();
-  // One extension token per user keeps revocation simple: connecting again replaces the old one.
-  await db.delete(schema.apiTokens).where(eq(schema.apiTokens.userId, userId));
-  await db.insert(schema.apiTokens).values({ userId, tokenHash: sha(token) });
+  // One extension token per user keeps revocation simple: connecting again replaces the old one (and leaves personal tokens be).
+  await db.delete(schema.apiTokens).where(and(eq(schema.apiTokens.userId, userId), eq(schema.apiTokens.label, EXTENSION_LABEL)));
+  await db.insert(schema.apiTokens).values({ userId, tokenHash: sha(token), label: EXTENSION_LABEL });
   return token;
+}
+
+const EXTENSION_LABEL = "Chrome extension";
+
+/** A token for the command line, the MCP server, or a script: as many as the candidate likes, each revocable. */
+export async function mintPersonalToken(userId: string, label: string): Promise<string> {
+  const token = `kst_${randomBytes(32).toString("base64url")}`;
+  const db = await getDb();
+  await db.insert(schema.apiTokens).values({ userId, tokenHash: sha(token), label: (label.trim() || "Personal token").slice(0, 60).replace(new RegExp(`^${EXTENSION_LABEL}$`), "Personal token") });
+  return token;
+}
+
+export async function listTokens(userId: string) {
+  const db = await getDb();
+  return db.select({ id: schema.apiTokens.id, label: schema.apiTokens.label, createdAt: schema.apiTokens.createdAt, lastUsedAt: schema.apiTokens.lastUsedAt }).from(schema.apiTokens).where(eq(schema.apiTokens.userId, userId));
+}
+
+export async function revokeToken(userId: string, id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete(schema.apiTokens).where(and(eq(schema.apiTokens.userId, userId), eq(schema.apiTokens.id, id)));
 }
 
 export async function userFromBearer(req: Request): Promise<User | null> {

@@ -1,0 +1,46 @@
+import type { AgentStepRequest, AgentStepResponse } from "@kestrel/shared";
+import { agentFor, agentStep } from "@/lib/agent/harness";
+import { ProviderError } from "@/lib/agent/providers";
+import { ext, HttpError } from "@/lib/ext";
+import { counted, remaining, spend } from "@/lib/plans";
+import { hosted } from "@/lib/security";
+import { closeTicket, failTicket, openTicket, takeTicket } from "@/lib/tickets";
+
+/**
+ * One step of the application agent (lib/agent/harness.ts). A step may take the model several turns, longer
+ * than an extension's worker may hold a request: it is started here and, when not done within a moment, a
+ * ticket is handed back (GET ?id=… until it is). Tickets and sessions live in the database, so any server
+ * can answer the poll.
+ */
+export const POST = ext(async (user, req): Promise<AgentStepResponse> => {
+  const body = (await req.json()) as AgentStepRequest;
+  if (!body?.observation || !Array.isArray(body.observation.fields)) throw new HttpError(400, "No page to work on");
+  const who = agentFor(user);
+  if ("error" in who) throw new HttpError(403, who.error);
+  if (hosted() && !user.emailVerifiedAt) throw new HttpError(403, "Confirm your email first: the link is in your inbox.");
+  // The plan's allowance counts applications: every page and step of one application is one.
+  const application = (body.application || body.job?.url || "").slice(0, 300);
+  if (!body.session && !(await counted(user, "agent", application))) {
+    const left = await remaining(user, "agent");
+    if (left !== null && left <= 0) throw new HttpError(402, "This week's agent applications on the free plan are used up. The built-in filler and drafter still run; Pro has no weekly limit.");
+    await spend(user, "agent", 1, application);
+  }
+
+  const work = agentStep(user, { ...body, observation: { ...body.observation, fields: body.observation.fields.slice(0, 120) } }, who);
+  const quick = await Promise.race([work.then((r) => ({ r }), (e: unknown) => ({ e })), new Promise<null>((r) => setTimeout(() => r(null), 2000))]);
+  const why = (e: unknown) => (e instanceof ProviderError || e instanceof HttpError ? e.message : "The agent failed");
+  if (quick && "r" in quick) return quick.r;
+  if (quick && "e" in quick) { if (!(quick.e instanceof ProviderError)) console.error("[agent]", quick.e); throw new HttpError(502, why(quick.e)); }
+  const id = await openTicket(user.id, "agent");
+  work.then((out) => closeTicket(id, out), (e) => { if (!(e instanceof ProviderError)) console.error("[agent]", e); return failTicket(id, why(e)); }).catch(() => {});
+  return { session: body.session ?? "", actions: [], done: false, pending: id };
+});
+
+export const GET = ext(async (user, req): Promise<AgentStepResponse> => {
+  const id = new URL(req.url).searchParams.get("id") ?? "";
+  const t = await takeTicket<AgentStepResponse>(id, user.id);
+  if (t.state === "missing") throw new HttpError(404, "No such agent step. Start again.");
+  if (t.state === "failed") throw new HttpError(t.status, t.error);
+  if (t.state === "pending") return { session: "", actions: [], done: false, pending: id };
+  return t.result;
+});

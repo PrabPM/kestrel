@@ -25,7 +25,9 @@ const shot = async (p: Page, name: string) => { if (process.env.SHOTS) await p.s
 const choose = (page: Page, legend: RegExp | string, option: string) => page.locator("fieldset", { hasText: legend }).getByRole("button", { name: option, exact: true }).click();
 
 const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), "kestrel-journey-")), {
-  channel: "chromium", headless: process.env.HEADED !== "1", viewport: { width: 1360, height: 900 },
+  // Reduced motion: no smooth scrolling, which leaves a button "not stable" under a sticky bar while Playwright scrolls to it.
+  channel: "chromium", headless: process.env.HEADED !== "1", viewport: { width: 1360, height: 900 }, reducedMotion: "reduce",
+  ...(process.env.KESTREL_CHROMIUM ? { executablePath: process.env.KESTREL_CHROMIUM } : {}),
   args: [`--disable-extensions-except=${here("../dist")}`, `--load-extension=${here("../dist")}`],
 });
 await context.route((url) => !/^(localhost|127\.0\.0\.1)$/.test(url.hostname), (route) => {
@@ -54,6 +56,13 @@ try {
   step("2. Discover: read live roles from employer boards");
   const load = page.getByRole("button", { name: "Load live roles" });
   if (await load.isVisible().catch(() => false)) { await load.click(); await page.locator("[data-job]").first().waitFor({ timeout: 240_000 }); }
+  const live = "[data-job^='greenhouse:'],[data-job^='lever:'],[data-job^='ashby:']";
+  if (!(await page.locator(live).count())) {
+    // Boards are read in the background; the page redraws as roles arrive.
+    await page.getByRole("button", { name: "Refresh from employer boards" }).click();
+    await page.getByTestId("board-status").filter({ hasText: "Reading boards" }).waitFor({ timeout: 30_000 }).catch(() => {});
+    await page.locator(live).first().waitFor({ timeout: 240_000 }).catch(() => {});
+  }
   const ids = await page.locator("[data-job]").evaluateAll((els) => els.map((e) => e.getAttribute("data-job")!));
   const header = await page.locator("h1 + p").innerText();
   console.log(`  feed: ${header}`);
@@ -95,19 +104,46 @@ try {
   await page.getByTestId("ext-connected").waitFor({ timeout: 15_000 });
   check("extension connected to the account", (await page.getByTestId("ext-connected").innerText()).includes(email));
 
-  step("6. Autopilot, submit mode, on the practice employer");
+  const states = async () => page.locator("[data-run]").evaluateAll((els) => Object.fromEntries(els.map((e) => [e.getAttribute("data-run")!.split(":").pop(), e.getAttribute("data-state")])));
+  const settled = () => page.waitForFunction(() => { const s = [...document.querySelectorAll("[data-run]")].map((e) => e.getAttribute("data-state")); return s.length >= 3 && s.every((x) => x !== "queued" && x !== "running"); }, null, { timeout: 240_000 });
+
+  step("6a. Autopilot, hybrid mode: under the fit line, a complete application waits for the candidate");
   await page.goto(`${APP}/app/autopilot`);
-  await page.locator("input[name=mode][value=auto]").check();
+  await page.getByTestId("mode-hybrid").check();
+  await page.locator("input[name=hybridMin]").fill("100");
   await page.locator("input[name=acceptConsent]").check();
   await page.getByRole("button", { name: "Save rules" }).click();
   await page.waitForLoadState("networkidle");
   await page.reload();
-  eq("Autopilot rules were saved", [await page.locator("input[name=mode][value=auto]").isChecked(), await page.locator("input[name=acceptConsent]").isChecked()], [true, true]);
+  eq("hybrid rules were saved", [await page.getByTestId("mode-hybrid").isChecked(), await page.locator("input[name=hybridMin]").inputValue()], [true, "100"]);
   await page.getByTestId("queue-practice").click();
   await page.locator("[data-run][data-state=queued]").nth(2).waitFor();
   await page.getByTestId("autopilot-start").click();
-  const states = async () => page.locator("[data-run]").evaluateAll((els) => Object.fromEntries(els.map((e) => [e.getAttribute("data-run")!.split(":").pop(), e.getAttribute("data-state")])));
-  await page.waitForFunction(() => { const s = [...document.querySelectorAll("[data-run]")].map((e) => e.getAttribute("data-state")); return s.length >= 3 && s.every((x) => x !== "queued" && x !== "running"); }, null, { timeout: 240_000 });
+  await settled();
+  const held = await states();
+  console.log(`  run states: ${JSON.stringify(held)}`);
+  eq("one-page applications were filled and held, not submitted", [held.tpm, held.fde], ["ready", "ready"]);
+  const why = await page.locator("[data-run$='tpm'] p.mt-2").innerText();
+  check("…and the candidate is told the score and the line", /fit score is \d+, under your hybrid line of 100/.test(why), why);
+
+  step("6b. Autopilot, submit mode, on the practice employer");
+  await page.locator("input[name=mode][value=auto]").check();
+  await page.getByRole("button", { name: "Save rules" }).click();
+  await page.waitForLoadState("networkidle");
+  await page.reload();
+  eq("Autopilot rules were saved", [await page.locator("input[name=mode][value=auto]").isChecked(), await page.locator("input[name=acceptConsent]").isChecked()], [true, true]);
+  // Autopilot asks for the next run a few seconds after the last one ends: wait until it has found the queue empty and
+  // stopped, or it would take each application straight back as it is re-queued below.
+  await page.getByTestId("autopilot-stop").waitFor({ state: "detached", timeout: 30_000 }).catch(() => {});
+  await page.getByTestId("autopilot-start").waitFor();
+  // The held applications go back in the queue.
+  for (const id of ["tpm", "fde", "pm-ai"]) {
+    const retry = page.locator(`[data-run$='${id}']`).getByRole("button", { name: "Try again" });
+    if (await retry.isVisible().catch(() => false)) { await retry.click(); await page.waitForLoadState("networkidle"); }
+  }
+  await page.locator("[data-run][data-state=queued]").nth(2).waitFor();
+  await page.getByTestId("autopilot-start").click();
+  await settled();
   await shot(page, "autopilot");
   const done = await states();
   console.log(`  run states: ${JSON.stringify(done)}`);
@@ -116,6 +152,22 @@ try {
   eq("multi-step application stopped at the legal question instead of answering it", done["pm-ai"], "needs_you");
   const reason = await page.locator("[data-run$='pm-ai'] p.text-mute").last().innerText();
   check("…and says why", /non-compete/i.test(reason), reason);
+
+  step("6c. The daily schedule starts Autopilot by itself");
+  await page.getByTestId("schedule-enabled").check();
+  await page.locator("input[name=scheduleTime]").fill("00:00");
+  await page.getByRole("button", { name: "Save rules" }).click();
+  await page.waitForLoadState("networkidle");
+  // The extension asks every few minutes; here its alarm is brought forward instead of waited for.
+  const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+  // The real alarm fires every five minutes and skips a turn while Autopilot is busy: here it is fired again until it lands.
+  const today = new Date().toLocaleDateString("en-CA");
+  let ran = false;
+  for (let i = 0; i < 40 && !ran; i++) {
+    if (i % 5 === 0) await sw.evaluate(() => chrome.alarms.create("kestrel-schedule", { delayInMinutes: 0.01 }));
+    await page.waitForTimeout(2000); await page.reload(); ran = (await page.getByText(`Last scheduled run: ${today}`).count()) > 0;
+  }
+  check("the scheduled run happened today, by itself", ran);
 
   step("7. What the practice employer actually received");
   await page.goto(`${APP}/practice`);

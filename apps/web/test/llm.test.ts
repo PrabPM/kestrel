@@ -45,6 +45,13 @@ describe("whose model it is", () => {
     expect(backendFor("b@x.com", e).provider).toBe("gateway");
     expect(backendFor("c@x.com", e).provider).toBe("mock");
   });
+  it("keeps a Claude key to the owner when KESTREL_ANTHROPIC_FOR=owner", () => {
+    const e = env({ ANTHROPIC_API_KEY: "sk-ant", KESTREL_OWNER_EMAIL: OWNER, KESTREL_LLM: "anthropic", KESTREL_ANTHROPIC_FOR: "owner" });
+    expect(backendFor(OWNER, e)).toEqual({ provider: "anthropic" });
+    expect(backendFor("someone@else.com", e)).toEqual({ provider: "mock" });
+    expect(backendFor(null, e)).toEqual({ provider: "mock" });
+  });
+
   it("leaves everyone else on the metered Claude key when the server has one", () => {
     const e = env({ OPENROUTER_API_KEY: "k", ANTHROPIC_API_KEY: "sk-ant", KESTREL_OWNER_EMAIL: OWNER, KESTREL_LLM: "openrouter" });
     expect(backendFor(OWNER, e).provider).toBe("gateway");
@@ -258,5 +265,13 @@ describe("the built-in drafter", () => {
     expect(ask("Do you have 5+ years of experience?", ["Yes", "No"])).toMatchObject({ answer: "Yes", grounded: true });
     expect(ask("Do you have 5+ years of experience with Kubernetes?", ["Yes", "No"])).toMatchObject({ answer: "", grounded: false });
     expect(ask("Do you have 8+ years of experience in product management?", ["Yes", "No"])).toMatchObject({ answer: "No", grounded: true });
+  });
+});
+
+describe("banned draft claims (UAT 30 Oct 2026)", () => {
+  it("catches dodged salary and invented plans", async () => {
+    const { BANNED_CLAIMS } = await import("@/lib/llm/tasks");
+    for (const s of ["My expectations are negotiable.", "I am actively interviewing elsewhere.", "I am planning to relocate."]) expect(BANNED_CLAIMS.test(s)).toBe(true);
+    expect(BANNED_CLAIMS.test("My range is $75,000 to $100,000.")).toBe(false);
   });
 });

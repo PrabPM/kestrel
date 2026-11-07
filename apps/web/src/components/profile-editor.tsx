@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import type { Profile } from "@kestrel/shared";
 import { saveProfile } from "@/app/actions";
-import { Basics, Demographics, EducationList, Eligibility, ExperienceList, Field, JobSiteAccount, ResumeUpload, Standing, csv } from "./profile-fields";
+import { Basics, Demographics, EducationList, Eligibility, ExperienceList, Field, JobSiteAccount, ResumeUpload, SalaryFields, Standing, csv } from "./profile-fields";
 
 export function ProfileEditor({ initial, resumeName }: { initial: Profile; resumeName: string | null }) {
   const [p, setP] = useState<Profile>(initial);
@@ -50,7 +50,7 @@ export function ProfileEditor({ initial, resumeName }: { initial: Profile; resum
           <Field label="Years of experience" type="number" value={p.extras.yearsExperience?.toString() ?? ""} onChange={(v) => x("yearsExperience")(v === "" ? null : Number(v))} />
           <Field label="Current employer, as forms should show it" value={p.extras.currentCompany} onChange={x("currentCompany")} hint="Leave blank to use your most recent role." />
           <Field label="Current title, as forms should show it" value={p.extras.currentTitle} onChange={x("currentTitle")} />
-          <Field label="Salary expectation" value={p.extras.salaryExpectation} onChange={x("salaryExpectation")} placeholder="190000" />
+          <SalaryFields p={p} set={set} />
           <Field label="Notice period" value={p.extras.noticePeriod} onChange={x("noticePeriod")} placeholder="2 weeks" />
           <Field label="Earliest start" value={p.extras.earliestStart} onChange={x("earliestStart")} placeholder="2 weeks after offer" />
           <Field label="How you usually hear about roles" value={p.extras.howHeard} onChange={x("howHeard")} placeholder="Company careers page" />
