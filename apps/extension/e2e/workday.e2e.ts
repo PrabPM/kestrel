@@ -88,7 +88,9 @@ async function run(strict: boolean) {
     // ---- step 5 -------------------------------------------------------------
     await reportReady(page, "Self Identify");
     s = await state();
-    const now = new Date();
+    // "Today" where the browser is (the harness puts it in Los Angeles), not where this script runs.
+    const [mm, dd, yyyy] = new Date().toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "2-digit", day: "2-digit", year: "numeric" }).split("/");
+    const now = { getMonth: () => Number(mm) - 1, getDate: () => Number(dd), getFullYear: () => Number(yyyy) };
     eq("self-id name", s.selfId.name, "Maya Raman");
     eq("self-id date is today", s.selfId.date, { Month: String(now.getMonth() + 1).padStart(2, "0"), Day: String(now.getDate()).padStart(2, "0"), Year: String(now.getFullYear()) });
     eq("disability: decline, as set in profile", s.selfId.disability, "I do not want to answer");

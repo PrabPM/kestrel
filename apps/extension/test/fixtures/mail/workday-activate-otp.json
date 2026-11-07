@@ -1,0 +1,8 @@
+{
+  "id": "wd-ncr",
+  "from": "ncr@otp.workday.com",
+  "subject": "Verify your candidate account",
+  "text": "Please note this link will expire in 24 hours. This token is only available for a single use. If you click on the link a second time, you will receive an error stating the token is invalid. If you need an additional link for your password, please go back to the Candidate Home page, enter your email address related to your application and select \"Forgot Password\".\n\nClick this link to confirm your email address and complete setup for your candidate account\nhttps://ncr.wd1.myworkdayjobs.com/ext_us/activate/fixturetokenncr0000000000000000/?redirect=%2Fen-US%2Fext_us%2Fjob%2FATLANTA-GA-USA%2FProduct-Manager_R0000000%2Fapply%2FapplyManually\nThe link will expire after 24 hours.\n\n| This email was intended for candidate@example.com |",
+  "html": "",
+  "_source": "Shape of a real Workday message sent from otp.workday.com (NCR Voyix tenant, October 2026); token, job and address replaced."
+}

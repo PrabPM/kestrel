@@ -1,0 +1,8 @@
+{
+  "id": "wd1",
+  "from": "Workday@paloaltonetworks.com",
+  "subject": "Verify your candidate account",
+  "text": "",
+  "html": "<!doctype html><html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><title></title><style type=\"text/css\">body, table { font-family: Verdana, Arial, sans-serif; }</style></head>\n   <body><div>Click this link to confirm your email address and complete setup for your candidate\n      account<br>https://paloaltonetworks.wd5.myworkdayjobs.com/panwexternalcareers/activate/fixturetoken0000aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff6666/?redirect=%2Fen-US%2Fpanwexternalcareers%2Fjob%2FOffice---USA---CA---Headquarters%2FSenior-IT-Product-Manager---FinOps-AI_JR-014124%2Fapply%2FautofillWithResume<br>The link will expire after 24 hours.</div><div><img src=\"cid:CrRKEDOnhO\"/></div><div><a href=\"http://www.workday.com\">Workday</a></div>\n   <div style=\"cursor:auto;color:#98a0a6;\">This email was intended for candidate@example.com</div></body></html>",
+  "_source": "Shape of a real Workday message (Palo Alto Networks tenant, March 2026); token and address replaced."
+}

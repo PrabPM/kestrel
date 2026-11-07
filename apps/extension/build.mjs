@@ -11,6 +11,21 @@ const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const OUT = process.env.KESTREL_DIST || "dist";
 const appOrigins = (process.env.KESTREL_APP_ORIGINS || "http://localhost:3000").split(",").map((s) => s.trim().replace(/\/$/, "")).filter(Boolean);
 
+// Reading verification emails (src/gmail.ts): the Google OAuth client ID, from the environment or from the
+// web app's .env.local (KESTREL_GOOGLE_CLIENT_ID). Not a secret. It can also be pasted into the toolbar popup.
+const fromWebEnv = (name) => {
+  try { return readFileSync("../web/.env.local", "utf8").split(/\r?\n/).map((l) => /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(l)).find((m) => m && m[1] === name)?.[2]?.replace(/^["']|["']$/g, "") ?? ""; } catch { return ""; }
+};
+const googleClientId = process.env.KESTREL_GOOGLE_CLIENT_ID ?? fromWebEnv("KESTREL_GOOGLE_CLIENT_ID");
+// e2e builds (KESTREL_MAIL_STUB=1) read a stand-in mailbox from the test API instead of Gmail.
+const mailStub = process.env.KESTREL_MAIL_STUB === "1";
+/**
+ * The extension's public key. It fixes the extension's ID (ogeldcjbmpipiofdmkphpniammndafoh) wherever
+ * the unpacked folder lives, so the Google OAuth client registered for that ID keeps working. The Chrome
+ * Web Store ignores it and assigns its own.
+ */
+const KEY = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA48ydrv4rC2XlOXNP+H872NQVaCfBnNtyJh1UMQT21OaR2u9ILvxFcF0JFQqnzXjWDzxs/fMTPCFX2mzinpKFRGl/WI8ShvPdLVSqWV0xKdhIWWdQj7O341meqUyVzRRwas1xGpMOY4yVTRmMqiBQAgLtT6pZx4Ps2Efj55Ylmn413FiFu6sYurbDRt97mQU/Na/3ZTZ5e76NEvM4uW7K/D1MOxzkrMpDNSy9NfHMgdeWBHvj+WE06SGKjliganOj9JReHa2d72J+iSbVZxAn0tb2ri+b7onyL6XYQb49rsToWfIQTO9V/cWgFQCdw1LFMCIH0faK3W+bGuMRhTYTGQIDAQAB";
+
 // The ATS table is the single source of truth for which hosts we run on.
 const atsBundle = await build({ entryPoints: ["src/engine/ats.ts"], bundle: true, format: "esm", write: false });
 const { ATS } = await import(`data:text/javascript;base64,${Buffer.from(atsBundle.outputFiles[0].text).toString("base64")}`);
@@ -56,13 +71,16 @@ const manifest = {
   version: pkg.version,
   description: "Fills job applications from your profile on Workday, Greenhouse, Lever, Ashby and more, and shows exactly what it filled. Submits only if you turn Autopilot on.",
   minimum_chrome_version: "116",
+  // The Web Store assigns its own key and refuses a manifest that carries one (package.mjs builds with KESTREL_STORE=1).
+  ...(process.env.KESTREL_STORE === "1" ? {} : { key: KEY }),
   icons: { 16: "icons/16.png", 32: "icons/32.png", 48: "icons/48.png", 128: "icons/128.png" },
   action: { default_popup: "popup.html", default_title: "Kestrel" },
   background: { service_worker: "background.js", type: "module" },
   // activeTab + scripting: "Fill this page" on sites outside the list below, only after a click.
   // alarms: Autopilot's watchdog (a tab that never reports back must not stall the queue).
-  permissions: ["storage", "activeTab", "scripting", "alarms"],
-  host_permissions: [...atsMatches, ...appMatches],
+  // identity: Google's sign-in window, when the candidate connects Gmail to read verification emails.
+  permissions: ["storage", "activeTab", "scripting", "alarms", "identity"],
+  host_permissions: [...atsMatches, ...appMatches, "https://gmail.googleapis.com/*", "https://oauth2.googleapis.com/*"],
   content_scripts: [
     { matches: [...atsMatches, ...practiceMatches], js: ["content.js"], all_frames: true, run_at: "document_idle" },
     { matches: [...atsMatches, ...practiceMatches], js: ["inpage.js"], all_frames: true, run_at: "document_idle", world: "MAIN" },
@@ -73,7 +91,7 @@ writeFileSync(`${OUT}/manifest.json`, JSON.stringify(manifest, null, 2));
 cpSync("src/popup/popup.html", `${OUT}/popup.html`);
 
 // ---- bundles ---------------------------------------------------------------
-const common = { bundle: true, target: "chrome116", minify: !watch, sourcemap: watch ? "inline" : false, logLevel: "info", define: { __DEFAULT_APP_ORIGIN__: JSON.stringify(appOrigins[0]) } };
+const common = { bundle: true, target: "chrome116", minify: !watch, sourcemap: watch ? "inline" : false, logLevel: "info", define: { __DEFAULT_APP_ORIGIN__: JSON.stringify(appOrigins[0]), __GOOGLE_CLIENT_ID__: JSON.stringify(googleClientId), __MAIL_STUB__: JSON.stringify(mailStub) } };
 const targets = [
   { ...common, entryPoints: { background: "src/background.ts" }, format: "esm", outdir: OUT },
   { ...common, entryPoints: { content: "src/content/index.ts", inpage: "src/content/inpage.ts", "app-bridge": "src/content/app-bridge.ts", popup: "src/popup/popup.ts" }, format: "iife", outdir: OUT },
@@ -84,4 +102,5 @@ if (watch) {
 } else {
   await Promise.all(targets.map((t) => build(t)));
   console.log(`built ${OUT}/ — ${atsMatches.length} ATS host patterns, app origins: ${appOrigins.join(", ")}`);
+  console.log(`extension ID ogeldcjbmpipiofdmkphpniammndafoh · Gmail: ${mailStub ? "stand-in mailbox (tests)" : googleClientId ? "client ID set" : "no client ID yet (paste one in the toolbar popup)"}`);
 }

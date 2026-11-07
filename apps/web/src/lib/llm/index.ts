@@ -73,6 +73,17 @@ export function isOwner(email: string | null | undefined, env: NodeJS.ProcessEnv
 }
 
 /**
+ * Accounts the operator lends their Claude key to for drafting (KESTREL_MODEL_FOR, comma-separated emails),
+ * with the owner's "always answer" drafting, and nothing else of the owner's: no operator views, no metering
+ * change, never the free gateway. Added for a supervised UAT on a second candidate (2026-10-30).
+ */
+export function hasModelAccess(email: string | null | undefined, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (isOwner(email, env)) return true;
+  const guests = (env.KESTREL_MODEL_FOR || "").toLowerCase().split(",").map((e) => e.trim()).filter(Boolean);
+  return !!email && guests.includes(email.trim().toLowerCase());
+}
+
+/**
  * The model back-end for an account, by its sign-in email. Called with no email it answers for
  * "anyone", which is never the gateway: a caller that forgets to say who is asking cannot spend the
  * owner's allowance or send a stranger's history to a free endpoint.
@@ -80,7 +91,10 @@ export function isOwner(email: string | null | undefined, env: NodeJS.ProcessEnv
 export function backendFor(email?: string | null, env: NodeJS.ProcessEnv = process.env): Backend {
   const want = (env.KESTREL_LLM || "").toLowerCase();
   if (want === "mock") return { provider: "mock" };
-  const metered: Backend = env.ANTHROPIC_API_KEY ? { provider: "anthropic" } : { provider: "mock" };
+  // KESTREL_ANTHROPIC_FOR=owner keeps a Claude key to the owner's account, like the gateway: the operator's
+  // own credits (a subscriber's monthly API allowance, say) answer for them and nobody else.
+  const ownerOnly = (env.KESTREL_ANTHROPIC_FOR || "").toLowerCase() === "owner";
+  const metered: Backend = env.ANTHROPIC_API_KEY && (!ownerOnly || hasModelAccess(email, env)) ? { provider: "anthropic" } : { provider: "mock" };
   if (!isOwner(email, env)) return metered;
   if (want === "claude-cli") return { provider: "claude-cli" };
   if (want === "anthropic") return metered;
@@ -90,7 +104,8 @@ export function backendFor(email?: string | null, env: NodeJS.ProcessEnv = proce
   return g ? { provider: "gateway", gateway: g } : { provider: "mock" };
 }
 
-export const MODEL = process.env.KESTREL_MODEL || "claude-opus-5-5";
+/** Read when a request is made, not at import: a script that loads .env.local after its imports still gets the model it names. */
+export const claudeModel = () => process.env.KESTREL_MODEL || "claude-opus-5-5";
 
 export class LlmError extends Error {}
 
@@ -102,6 +117,8 @@ export interface StructuredRequest<T> {
   schema: z.ZodType<T>;
   /** low for extraction and short answers; medium when quality of prose matters. */
   effort?: "low" | "medium" | "high";
+  /** A Claude model for this task only (the API back-end); otherwise KESTREL_MODEL. */
+  model?: string;
 }
 
 export async function structured<T>(req: StructuredRequest<T>, backend: Backend = backendFor(null)): Promise<T> {
@@ -215,11 +232,11 @@ async function viaGateway<T>({ system, user, schema }: StructuredRequest<T>, g: 
   throw new LlmError(`No model on ${g.name} answered (${why})`);
 }
 
-async function viaApi<T>({ system, user, schema, effort = "low" }: StructuredRequest<T>): Promise<T> {
+async function viaApi<T>({ system, user, schema, effort = "low", model }: StructuredRequest<T>): Promise<T> {
   client ??= new Anthropic();
   try {
     const res = await client.beta.messages.parse({
-      model: MODEL,
+      model: model || claudeModel(),
       max_tokens: 16000,
       // If a safety classifier declines, retry server-side on Anthropic's recommended fallback model.
       betas: ["server-side-fallback-2026-07-01"],
@@ -230,6 +247,7 @@ async function viaApi<T>({ system, user, schema, effort = "low" }: StructuredReq
     });
     if (res.stop_reason === "refusal") throw new LlmError("The model declined this request");
     if (res.stop_reason === "max_tokens" || res.parsed_output == null) throw new LlmError("The model returned an incomplete answer");
+    lastModel = `anthropic:${res.model}`;
     return res.parsed_output as T;
   } catch (e) {
     if (e instanceof LlmError) throw e;
@@ -246,7 +264,8 @@ async function viaCli<T>({ system, user, schema }: StructuredRequest<T>): Promis
   const stdout = await new Promise<string>((resolve, reject) => {
     const args = ["-p", "--output-format", "json"];
     if (process.env.KESTREL_CLI_MODEL) args.push("--model", process.env.KESTREL_CLI_MODEL);
-    const child = spawn(process.env.KESTREL_CLI_BIN || "claude", args, { stdio: ["pipe", "pipe", "pipe"] });
+    // A command name, not a file: told so, so the production build does not trace the whole project into its bundle.
+    const child = spawn(/* turbopackIgnore: true */ process.env.KESTREL_CLI_BIN || "claude", args, { stdio: ["pipe", "pipe", "pipe"] });
     let out = "";
     const timer = setTimeout(() => { child.kill(); reject(new LlmError("Local Claude timed out")); }, 120_000);
     child.stdout.on("data", (d) => (out += d));

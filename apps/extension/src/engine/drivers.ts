@@ -13,6 +13,12 @@ export interface Bridge {
   reactSet(uid: string, value: string): Promise<boolean>;
   reactKey(uid: string, key: string, value: string): Promise<boolean>;
   reactFiles(uid: string): Promise<boolean>;
+  /**
+   * A select drawn by React whose menu never opens (a background tab is not drawn, and BambooHR's menu is only
+   * mounted on a drawn page): the rows its component holds, and choosing one of them through its own onChange.
+   */
+  reactItems?(uid: string): Promise<string[] | null>;
+  reactPick?(uid: string, text: string): Promise<boolean>;
 }
 
 export type WriteResult = { ok: true; shown: string } | { ok: false; reason: string; noMatch?: boolean; /** What the list offered, when none of it matched. */ options?: string[] };
@@ -159,9 +165,21 @@ async function typeaheadPick(el: HTMLInputElement, value: string): Promise<boole
   return !!el.value.trim();
 }
 
+/** What Kestrel last wrote into each box: a box that differs now was edited by the candidate (or the agent), and a late fill must not add to it. */
+const WROTE = new WeakMap<Element, string>();
+
 export async function writeText(f: Field, raw: string, bridge?: Bridge, opts: { typeahead?: boolean } = {}): Promise<WriteResult> {
   const el = f.el as HTMLInputElement | HTMLTextAreaElement;
   const value = coerceForInput(f, raw);
+  // A late draft or refill appended to text the user had already edited (Verra Mobility, UAT 30 Oct 2026).
+  const prior = WROTE.get(el);
+  if (!el.isContentEditable && el.value.trim() && prior !== undefined && el.value !== prior && el.value.trim() !== value.trim()) return { ok: true, shown: el.value };
+  const res = await writeTextNow(f, el, value, bridge, opts);
+  if (res.ok && !el.isContentEditable) WROTE.set(el, el.value);
+  return res;
+}
+
+async function writeTextNow(f: Field, el: HTMLInputElement | HTMLTextAreaElement, value: string, bridge?: Bridge, opts: { typeahead?: boolean } = {}): Promise<WriteResult> {
   if (!value) return fail("Nothing to enter for this input type");
 
   if (el.isContentEditable) {
@@ -226,7 +244,7 @@ function promptRows(box: HTMLElement): HTMLElement[] | null {
 function visibleOptions(anchor: HTMLElement, stale?: Set<HTMLElement>): HTMLElement[] {
   const doc = anchor.ownerDocument;
   const all = (root: ParentNode | null) =>
-    root ? Array.from(root.querySelectorAll<HTMLElement>(OPTION)).filter((o) => !inOwnUi(o) && !isHidden(o) && o.getAttribute("aria-disabled") !== "true" && !o.closest(CHOSEN)) : [];
+    root ? deepQueryAll<HTMLElement>(root, OPTION).filter((o) => !inOwnUi(o) && !isHidden(o) && o.getAttribute("aria-disabled") !== "true" && !o.closest(CHOSEN)) : [];
   // Lists that some other control names as its own. Their rows are never ours, even when they were not
   // on screen a moment ago: a list that is closing can flicker back while the next one opens (SuccessFactors).
   const foreign = new Set<string>();
@@ -267,7 +285,9 @@ function visibleOptions(anchor: HTMLElement, stale?: Set<HTMLElement>): HTMLElem
     if (rows.length) return rows;
   }
   // Menu rendered next to the control (react-select default)…
-  for (let n: HTMLElement | null = anchor.parentElement, d = 0; n && d < 5; n = n.parentElement, d++) {
+  // (Up through a web component's boundary too: its menu sits beside the component, not inside the input's own root.)
+  const up = (n: HTMLElement): HTMLElement | null => n.parentElement ?? ((n.getRootNode() as ShadowRoot).host as HTMLElement | undefined) ?? null;
+  for (let n: HTMLElement | null = up(anchor), d = 0; n && d < 6; n = up(n), d++) {
     const opts = pick(n);
     if (opts.length) return opts;
   }
@@ -446,7 +466,20 @@ async function writeCombobox(f: Field, key: FieldKey, value: string): Promise<Wr
   return readValue(f) ? { ok: true, shown: readValue(f) } : fail(`Could not select "${chosen}"`);
 }
 
-async function writeListboxButton(f: Field, key: FieldKey, value: string): Promise<WriteResult> {
+/** The same choice made through the component's own handler, for a menu that will not open here. */
+async function pickWithoutMenu(f: Field, key: FieldKey, value: string, bridge?: Bridge): Promise<WriteResult | null> {
+  if (!bridge?.reactItems || !bridge.reactPick) return null;
+  const uid = f.el.getAttribute("data-kestrel-id") || f.uid;
+  const items = await bridge.reactItems(uid);
+  if (!items?.length) return null;
+  const idx = chooseLabel(key, value, items, "");
+  if (idx < 0) return fail("No option matches your saved answer", true, items);
+  if (!(await bridge.reactPick(uid, items[idx]))) return null;
+  const shown = await waitFor(() => { const v = readValue(f); return v && v.toLowerCase().includes(items[idx].toLowerCase()) ? v : null; }, 1000);
+  return { ok: true, shown: shown || items[idx] };
+}
+
+async function writeListboxButton(f: Field, key: FieldKey, value: string, bridge?: Bridge): Promise<WriteResult> {
   const btn = f.el;
   focus(btn);
   // Kits differ in what opens them: a full pointer sequence, a bare click (one that toggles on both
@@ -464,7 +497,11 @@ async function writeListboxButton(f: Field, key: FieldKey, value: string): Promi
       break;
     }
   }
-  if (!opts) { note(btn, "did not open", []); closePopup(btn); return fail("The dropdown did not open"); }
+  if (!opts) {
+    note(btn, "did not open", []);
+    closePopup(btn);
+    return (await pickWithoutMenu(f, key, value, bridge)) ?? fail("The dropdown did not open");
+  }
   const idx = chooseIndex(key, value, opts, "");
   if (idx < 0) { note(btn, "no match", opts); closePopup(btn); return fail("No option matches your saved answer", true, opts.map((o) => text(o))); }
   const chosen = text(opts[idx]);
@@ -573,7 +610,79 @@ async function writeMultiselect(f: Field, key: FieldKey, value: string, bridge?:
   return fail(sawOptions ? "No option matches your saved answer" : "No results for this value", true, offered);
 }
 
+/**
+ * A Workday prompt that collects several picks ("Professional Skills"): each value is searched and its
+ * matching row taken, one after another. A value with no row of its own name is skipped, never swapped
+ * for a near miss. Values already chosen are left as they are.
+ */
+export async function writePromptList(f: Field, values: string[], max: number, bridge?: Bridge): Promise<WriteResult> {
+  const input = f.members[0] as HTMLInputElement;
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9+#]+/g, " ").trim();
+  const chips = () => Array.from(f.el.querySelectorAll("[data-automation-id='selectedItem'], [data-automation-id='promptSelectionLabel']")).map((i) => text(i)).filter(Boolean);
+  const rows = () => promptRows(f.el) ?? visibleOptions(f.el);
+  const chosen = new Set(chips().map(norm));
+  let added = 0;
+  const offered: string[] = [];
+  for (const value of values) {
+    if (added >= max) break;
+    if (!value.trim() || chosen.has(norm(value))) continue;
+    const before = chips().length;
+    // The rows of the last search can linger while this one loads: only a different list is this search's answer.
+    const stale = rows().map((o) => text(o)).join("|");
+    const answered = () => chips().length > before || (() => { const r = rows(); return r.length > 0 && r.map((o) => text(o)).join("|") !== stale; })() || null;
+    focus(input);
+    setNativeValue(input, value);
+    fire(input, "input");
+    press(input, "Enter");
+    let state = await waitFor(answered, 3000);
+    if (!state && bridge && (await bridge.reactKey(input.getAttribute("data-kestrel-id") || f.uid, "Enter", value))) state = await waitFor(answered, 3000);
+    if (chips().length === before && state) {
+      await sleep(300); // the list fills in as results arrive
+      const opts = rows();
+      const labels = opts.map((o) => text(o));
+      offered.push(...labels.slice(0, 5));
+      // The row of the same name, or the same name with a note after it ("Python (Programming Language)").
+      let idx = labels.findIndex((l) => norm(l) === norm(value));
+      if (idx < 0) idx = labels.findIndex((l) => norm(l.replace(/\s*\([^)]*\)\s*$/, "")) === norm(value));
+      note(input, `searched "${value}"${idx >= 0 ? `: taking "${labels[idx]}"` : ": no row of that name"}`, opts);
+      if (idx >= 0) {
+        click(opts[idx]);
+        await waitFor(() => chips().length > before || null, 2000);
+      }
+    }
+    if (chips().length > before) { added++; chosen.add(norm(value)); }
+    setNativeValue(input, "");
+    fire(input, "input");
+    closePopup(input);
+    await sleep(150);
+  }
+  // Workday keeps a prompt's list open after Escape; a click outside it closes it, so it never shows under the next control.
+  if (rows().length) { click(input.ownerDocument.body); await sleep(200); }
+  const shown = chips().join("; ");
+  if (added) return { ok: true, shown };
+  return fail(shown ? "Already chosen" : "None of your skills are on this list", true, offered);
+}
+
+/** Education lists: when the candidate's school, degree or field is not on the list, its "Other" row is the answer. */
+const OTHER_OK: ReadonlySet<FieldKey> = new Set<FieldKey>(["school", "edu_school", "degree", "edu_degree", "field_of_study", "edu_field"]);
+const OTHER_ROW = /^\s*(other|others|not listed|school not listed|not on (the |this )?list|none of the above)\b/i;
+/** The list's own word for "Other", when it showed its rows. */
+const otherRow = (labels: string[]) => labels.find((l) => OTHER_ROW.test(l));
+
 export async function writeChoice(f: Field, key: FieldKey, value: string, bridge?: Bridge): Promise<WriteResult> {
+  const r = await writeChoiceOnce(f, key, value, bridge);
+  if (r.ok || !r.noMatch || !OTHER_OK.has(key) || !value.trim() || OTHER_ROW.test(value)) return r;
+  // Not on this employer's list: choose its "Other" row. A search-only list shows no rows until searched, so search for it.
+  const seen = r.options?.length ? r.options : f.options;
+  const tries = otherRow(seen ?? []) ? [otherRow(seen)!] : f.kind === "multiselect" || f.kind === "combobox" ? ["Other", "Not Listed"] : [];
+  for (const label of tries) {
+    const o = await writeChoiceOnce(f, key, label, bridge);
+    if (o.ok && OTHER_ROW.test(o.shown)) return o;
+  }
+  return r;
+}
+
+async function writeChoiceOnce(f: Field, key: FieldKey, value: string, bridge?: Bridge): Promise<WriteResult> {
   switch (f.kind) {
     case "select": {
       const sel = f.el as unknown as HTMLSelectElement;
@@ -629,7 +738,7 @@ export async function writeChoice(f: Field, key: FieldKey, value: string, bridge
     case "combobox":
       return writeCombobox(f, key, value);
     case "listbox_button":
-      return writeListboxButton(f, key, value);
+      return writeListboxButton(f, key, value, bridge);
     case "multiselect":
       return writeMultiselect(f, key, value, bridge);
     default:

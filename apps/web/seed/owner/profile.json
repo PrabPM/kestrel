@@ -17,9 +17,21 @@
       "linkedin": "https://www.linkedin.com/in/prabhjot-ahluwalia/",
       "headline": "Product Manager, fintech and AI",
       "summary": "Product Manager with about 5 years of experience, including 3.5 years at Paytm owning monetization, payment infrastructure, merchant dashboards and reconciliation systems for 30M merchants and $440M in annual revenue streams. MBA from FMS Delhi and an MS in Computer Science (AI specialization) from Georgia Tech. Builds hands-on with React, FastAPI, Docker and n8n.",
-      "pronouns": "decline"
+      "pronouns": "he/him",
+      "address": "1264 Barnes St NW",
+      "postalCode": "30318",
+      "github": "https://github.com/PrabPM"
     },
     "experience": [
+      {
+        "title": "Senior Product Manager",
+        "company": "WebMD",
+        "location": "",
+        "startDate": "2026-08",
+        "endDate": "",
+        "current": true,
+        "bullets": []
+      },
       {
         "company": "Paytm",
         "title": "Senior Product Manager",
@@ -43,7 +55,7 @@
         "endDate": "2025-03",
         "current": false,
         "bullets": [
-          "Built a LangChain and Gemini API agentic merchant-retention system scoring churn signals and generating personalized discounts; A/B tested against control to prevent 120K device returns per year (about $420K per month in revenue)",
+          "Built Gradient Boosting and PU-learning churn-propensity scoring for merchant subscriptions to trigger a LangChain and RAG-based workflow for personalized discounts; A/B tested to prevent 120K returns per year (about $420K per month)",
           "Led legacy system migration from Salesforce to a custom onboarding engine and acquired about 2.5M merchants annually, eliminating $540K in licensing costs and reducing fraud by 60%",
           "Built a rule-based bank interchange cost computation and reconciliation system (processing $320M), preventing $400K in cost leakage and resolving the organization's second-biggest cost driver",
           "Owned the merchant-facing payment acceptance front end (400K DAU); built DIY activation journeys and funnels to up-sell BNPL products to QR merchants",
@@ -1155,7 +1167,11 @@
       "authorizedToWork": "yes",
       "needsSponsorship": "no",
       "over18": "yes",
-      "usCitizen": "yes"
+      "usCitizen": "yes",
+      "usPerson": "yes",
+      "holdsClearance": "no",
+      "citizenship": "United States",
+      "clearanceWilling": "yes"
     },
     "standing": {
       "previouslyEmployed": "no",
@@ -1163,18 +1179,30 @@
       "acceptsMarketing": "no",
       "worksOnsite": "yes",
       "referredBy": "NA",
-      "acknowledge": "yes"
+      "acknowledge": "yes",
+      "worksRemote": "yes",
+      "nonCompete": "no",
+      "backgroundCheck": "yes",
+      "conflictOfInterest": "no",
+      "conviction": "no",
+      "governmentEmployee": "no"
     },
     "extras": {
       "howHeard": "LinkedIn",
       "willingToRelocate": "yes",
       "yearsExperience": 5,
-      "currentCompany": "Georgia Tech",
-      "currentTitle": "Graduate Assistant"
+      "currentCompany": "WebMD",
+      "currentTitle": "Senior Product Manager",
+      "earliestStart": "2026-12-01",
+      "salaryMin": 150000,
+      "salaryMax": 200000,
+      "salaryCurrency": "USD",
+      "salaryExpectation": "",
+      "needsRelocationAssistance": "no"
     },
     "account": {
       "signIn": "yes",
-      "email": "",
+      "email": "psahluwalia7@gmail.com",
       "username": "ahluwaliaps8"
     },
     "demographics": {
@@ -1182,11 +1210,17 @@
       "race": "decline",
       "hispanic": "decline",
       "veteran": "decline",
-      "disability": "decline"
+      "disability": "decline",
+      "lgbtq": "no",
+      "transgender": "no",
+      "orientation": "heterosexual"
     }
   },
   "answers": [],
   "_note_handsoff": "2026-10-09: owner asked for acknowledgement, self-identification and pronoun fields to be filled hands-off. No values for pronouns or self-identification were given, so they are set to 'decline' (the only answer that asserts nothing); change them here or under Profile.",
   "_note_blocklist": "954 employers imported from config/blocklist.seed.json in jobright-autopilot (its 'allowed' exceptions removed).",
-  "_note_account": "Kestrel creates and signs in to accounts on employers' sites for this profile (owner's instruction, 2026-10-10), registering with the profile email and, where a site wants one, this user name. The password is not here and must never be: the owner types it once into the extension (toolbar button, or Profile → Employer-site accounts), which keeps it in their browser only."
+  "_note_account": "Kestrel creates and signs in to accounts on employers' sites for this profile (owner's instruction, 2026-10-10), registering with the profile email and, where a site wants one, this user name. The password is not here and must never be: the owner types it once into the extension (toolbar button, or Profile → Employer-site accounts), which keeps it in their browser only.",
+  "_note_2026_10_24": "Owner, 2026-10-24: U.S. citizen with no other citizenship; lives in Georgia, USA; no security clearance but willing to apply for one; can start 2026-12-01; open to remote, on-site or hybrid. The resume (Paytm Sr. PM Apr 2025-Dec 2025, PM Apr 2022-Mar 2025) is the source of truth for experience.",
+  "_note_2026_10_25": "Legal standing answers set by the owner on 25 Oct 2026: no non-compete, consents to a background check, no conflict of interest, never convicted. Also: 5+ years leading cross-functional work (answers.json).",
+  "_note_2026_10_25b": "Owner, 25 Oct 2026: address and ZIP, salary range 150-200K USD a year, Senior Product Manager at WebMD since August 2026."
 }

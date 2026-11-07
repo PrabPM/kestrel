@@ -24,8 +24,9 @@ async function init(): Promise<DB> {
     await migratePg(db, { migrationsFolder });
     return db as unknown as DB;
   }
-  const dir = path.join(process.cwd(), ".data", "pg");
-  fs.mkdirSync(dir, { recursive: true });
+  // KESTREL_PGLITE=memory:// gives tests a throwaway database.
+  const dir = process.env.KESTREL_PGLITE || path.join(process.cwd(), ".data", "pg");
+  if (!dir.startsWith("memory://")) fs.mkdirSync(dir, { recursive: true });
   const db = drizzle(new PGlite(dir), { schema });
   await migrate(db, { migrationsFolder });
   return db;

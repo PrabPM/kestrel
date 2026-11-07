@@ -39,12 +39,12 @@ const documents = !existsSync(knowledgeDir) ? [] : readdirSync(knowledgeDir).fil
 const res = await fetch(`${app}/api/dev/seed`, {
   method: "POST", headers: { "content-type": "application/json" },
   // The password is only sent when the account is first created by this script.
-  body: JSON.stringify({ email: doc.email, password: fresh ? creds.password : undefined, profile: doc.profile, families: doc.families, answers, resume, documents }),
+  body: JSON.stringify({ email: doc.email, password: fresh ? creds.password : undefined, profile: doc.profile, families: doc.families, plan: doc.plan, answers, resume, documents }),
 });
 const out = await res.json();
 if (!res.ok && /password/.test(out.error || "")) {
   // Account does not exist yet but a credentials file does (fresh database): create it with the stored password.
-  const retry = await fetch(`${app}/api/dev/seed`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: doc.email, password: creds.password, profile: doc.profile, families: doc.families, answers, resume, documents }) });
+  const retry = await fetch(`${app}/api/dev/seed`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: doc.email, password: creds.password, profile: doc.profile, families: doc.families, plan: doc.plan, answers, resume, documents }) });
   console.log(retry.status, JSON.stringify(await retry.json()));
 } else {
   console.log(res.status, JSON.stringify(out));

@@ -22,6 +22,62 @@
       "when": 1791687051137,
       "tag": "0002_yellow_the_executioner",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1792876603344,
+      "tag": "0003_boards_feedback_schedule",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1792892243465,
+      "tag": "0004_job_ratings",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1792901859837,
+      "tag": "0005_run_reliability",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1792902192239,
+      "tag": "0006_outcomes",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1792903298036,
+      "tag": "0007_sessions_tickets",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1792903548828,
+      "tag": "0008_auth_billing",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1792905762100,
+      "tag": "0009_usage_ref",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1793485308585,
+      "tag": "0010_fixed_inertia",
+      "breakpoints": true
     }
   ]
 }

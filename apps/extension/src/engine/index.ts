@@ -1,11 +1,11 @@
 import {
-  KEY_LABELS, MEMORY_AUTO, SENSITIVE_KEYS, bestMemoryMatch, classifyByOptions, classifyField, classifySectionField, displayValue,
-  parseYearMonth, pickLocationOption, resolveChoice, resolveSectionValue, resolveValue,
+  AI_ATTESTATION, KEY_LABELS, MEMORY_AUTO, SENSITIVE_KEYS, bestMemoryMatch, classifyByOptions, classifyField, classifySectionField, displayValue,
+  parseYearMonth, pickLocationOption, resolveChoice, resolveFor, resolveSectionValue, resolveValue, salaryAnswer,
   type FieldKey, type FillStats, type Profile, type SavedAnswer,
 } from "@kestrel/shared";
 import { detectAts, type AtsId, type AtsInfo } from "./ats";
 import { discoverFields, type Field, type FieldKind } from "./discover";
-import { readValue, setEmployer, writeCheckbox, writeCheckboxGroup, writeChoice, writeDateParts, writeFile, writeText, type Bridge, type WriteResult } from "./drivers";
+import { readValue, setEmployer, writeCheckbox, writeCheckboxGroup, writeChoice, writeDateParts, writeFile, writePromptList, writeText, type Bridge, type WriteResult } from "./drivers";
 import { settle } from "./dom";
 import { currentStep, fileRole, prepareSite } from "./sites";
 import { detectGate } from "./gate";
@@ -67,6 +67,8 @@ export interface EngineInput {
   onItem?: (item: ReportItem) => void;
 }
 
+/** How many of the profile's skills go into a pick-several skills list. */
+const SKILL_PICKS = 12;
 const CHOICE_KINDS: ReadonlySet<FieldKind> = new Set(["select", "radio", "combobox", "listbox_button", "multiselect", "button_group"]);
 const DATE_KEYS: ReadonlySet<FieldKey> = new Set(["exp_start", "exp_end", "edu_start", "edu_end", "graduation_date", "today"]);
 /** Inside a work or education block these describe the employer or the school, not the candidate. */
@@ -113,10 +115,10 @@ function classify(f: Field, soleFile: boolean, ats: AtsId): { key: FieldKey; why
   const c = classifyField({ label: f.label, name: f.name, id: f.id, autocomplete: f.autocomplete, type: f.inputType, choice: CHOICE_KINDS.has(f.kind) || f.kind === "checkbox" || f.kind === "checkbox_group", options: f.options });
   if (CHOICE_KINDS.has(f.kind) && (c.key === "custom" || c.key === "phone" || c.key === "country") && looksLikeDialCodes(f)) return { key: "phone_country", index: 0 };
   if (f.section && PERSONAL_KEYS.has(c.key)) return { key: "custom", index: 0 };
-  if (c.key === "custom" || c.key === "restricted" || c.key === "work_authorization" || c.key === "phone") {
+  if (c.key === "custom" || c.key === "restricted" || c.key === "work_authorization" || c.key === "phone" || c.key === "acknowledgement") {
     // A group can sit under a neighbouring field's label (a text-message consent under "Phone"): the options say what it is.
     const byOpts = classifyByOptions(f.options);
-    if (byOpts && (c.key === "custom" || byOpts === "us_citizen" || (byOpts === "marketing_consent" && c.key === "phone"))) return { key: byOpts, index: 0 };
+    if (byOpts && (c.key === "custom" || byOpts === "us_citizen" || (byOpts === "marketing_consent" && (c.key === "phone" || c.key === "acknowledgement")))) return { key: byOpts, index: 0 };
   }
   return { key: c.key, why: c.why, index: 0 };
 }
@@ -128,11 +130,29 @@ function dateText(f: Field, key: FieldKey, stored: string): string {
   if (key === "today") return f.inputType === "date" ? stored : `${ym.month}/${ym.day}/${ym.year}`;
   const hint = `${f.el.getAttribute("placeholder") || ""} ${f.label}`.toLowerCase();
   if (f.inputType === "month") return ym.month ? `${ym.year}-${ym.month}` : "";
-  if (f.inputType === "date") return ym.month ? `${ym.year}-${ym.month}-01` : "";
+  if (f.inputType === "date") return ym.month ? `${ym.year}-${ym.month}-${ym.day ?? "01"}` : "";
+  if (/yyyy-mm-dd/.test(hint) && ym.day) return `${ym.year}-${ym.month}-${ym.day}`;
   if (/yyyy-mm/.test(hint)) return ym.month ? `${ym.year}-${ym.month}` : ym.year;
+  // A whole date in a text box (a date picker): month/day/year, which pickers read as a local date. An ISO
+  // "2026-12-01" is read as midnight UTC and shows as 30 November west of Greenwich (Ashby, 30 Oct 2026).
+  if (ym.day && ym.month) return /dd\/mm/.test(hint) ? `${ym.day}/${ym.month}/${ym.year}` : `${ym.month}/${ym.day}/${ym.year}`;
   if (/\byear\b|yyyy$/.test(hint) && !/month|mm/.test(hint)) return ym.year;
   if ((key === "edu_start" || key === "edu_end" || key === "graduation_date") && !ym.month) return ym.year;
   return ym.month ? `${ym.month}/${ym.year}` : ym.year;
+}
+
+/** The field's label and the text around it (its question block, at most ~1,500 characters), for statements a tick box refers to. */
+function nearbyText(f: Field): string {
+  let n: HTMLElement | null = f.el;
+  let best = f.label;
+  for (let up = 0; up < 5 && n?.parentElement; up++) {
+    n = n.parentElement;
+    const t = (n.textContent || "").replace(/\s+/g, " ").trim();
+    // Its own block only: one that holds other questions' controls is the form, not this tick box's statement.
+    if (t.length > 1500 || n.querySelectorAll("input, select, textarea, [role='combobox'], [role='radio']").length > 1) break;
+    best = t;
+  }
+  return `${f.label} ${best}`;
 }
 
 function tally(items: ReportItem[]): FillStats {
@@ -161,6 +181,9 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
   const write = input.write !== false;
   const { soleFile } = facts;
   const { key, why, index } = classify(f, soleFile, ats);
+  // "If yes, please provide their name": an optional follow-up to the question above it. Left empty, it is
+  // right whichever way that was answered; filled from the profile it can say "NA" under a No (Greenhouse, 30 Oct 2026).
+  if (!f.required && (f.kind === "text" || f.kind === "textarea") && /^\s*\(?if (yes|so)\b|^\s*if you (answered|selected|chose|said) ["“'‘]?yes/i.test(f.label)) return null;
   const sensitive = SENSITIVE_KEYS.has(key);
   const item: ReportItem = {
     uid: f.uid, label: (f.kind === "file" && key !== "custom" ? KEY_LABELS[key] : f.label) || KEY_LABELS[key], key, kind: f.kind, required: f.required, sensitive,
@@ -186,6 +209,15 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
 
   if (!f.label && key === "custom") return null; // unlabeled noise (search boxes, honeypots)
 
+  // A pick-several list of skills (Workday's "Professional Skills"): the profile's skills, those it has rows for.
+  if (f.kind === "multiselect" && !f.section && /\bskills?\b/i.test(f.label) && profile.skills.length) {
+    const cur = readValue(f);
+    if (cur) return done("kept", { value: cur });
+    if (!write) return done("suggested", { suggestion: profile.skills.slice(0, SKILL_PICKS).join("; "), source: "profile" });
+    const r = await writePromptList(f, profile.skills, SKILL_PICKS, bridge);
+    return r.ok ? done("filled", { value: r.shown, source: "profile" }) : done("unanswered", { reason: r.reason, options: r.options });
+  }
+
   // ---- questions that are never ours to answer ----------------------------
   if (key === "restricted") {
     const cur = readValue(f);
@@ -207,6 +239,9 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
     }
     if (key === "acknowledgement") {
       if (current) return done("kept", { value: "checked" });
+      // "I acknowledge and understand the above", where the above forbids AI-written answers: a promise only the candidate
+      // can make. Makai Labs' was ticked (Ashby, UAT 30 Oct 2026, Ishwarya).
+      if (AI_ATTESTATION.test(nearbyText(f).toLowerCase())) return done("needs_you", { reason: "AI-use attestation — Kestrel never fills this" });
       if (resolveValue(key, profile).kind !== "value") return done("needs_you", { reason: "An acknowledgement — tick it yourself, or let Kestrel do it under Profile → Standing answers" });
       if (!write) return done("suggested", { suggestion: "checked", source: "profile" });
       return from(await writeCheckbox(f, true), "profile");
@@ -230,7 +265,7 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
   }
 
   // ---- profile-backed keys ------------------------------------------------
-  const resolved = key.startsWith("exp_") || key.startsWith("edu_") ? resolveSectionValue(key, index, profile) : resolveValue(key, profile);
+  const resolved = key.startsWith("exp_") || key.startsWith("edu_") ? resolveSectionValue(key, index, profile) : resolveFor(key, f.label, profile);
 
   if (resolved.kind === "value") {
     if (!write) {
@@ -302,6 +337,23 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
     if (DATE_KEYS.has(key) && !value) return done("unanswered", { reason: "Your profile has only the year for this date — enter it yourself" });
     if (key === "start_date" && wantsDate(f) && !parseYearMonth(resolved.value)?.month) return done("unanswered", { reason: "This box wants a calendar date — pick it yourself" });
     if (key === "exp_location" && /^(city|town)$/i.test(f.label.trim())) value = value.split(",")[0].trim();
+    if (key === "salary") {
+      // In the period the question asks for (a year, a month, an hour); a number-only box gets the middle of the range.
+      // Workday's number questions are plain text boxes that keep only the digits of what is typed: a range
+      // "$150,000–$200,000" became 150000200000, "too large" (Evolent, 30 Oct 2026). One figure there.
+      const numeric = f.inputType === "number" || /numeric|decimal/.test(f.el.getAttribute("inputmode") || "") || ats === "workday";
+      const question = `${f.label} ${f.el.getAttribute("placeholder") || ""}`;
+      const said = salaryAnswer(profile, question, numeric);
+      if (!said) return done("unanswered", { reason: "This asks for pay in a different currency from your salary expectation — answer it yourself" });
+      const w = await writeText(f, said, bridge);
+      // Any other box that strips a range down to its digits gets the single figure instead.
+      const box = f.el as HTMLInputElement;
+      if (w.ok && !numeric && /^\d{9,}$/.test((box.value || "").replace(/[,.\s]/g, ""))) {
+        const one = salaryAnswer(profile, question, true);
+        if (one) return from(await writeText(f, one, bridge), "profile");
+      }
+      return from(w, "profile");
+    }
     return from(await writeText(f, value, bridge, { typeahead: key === "location" || key === "city" }), "profile");
   }
 
@@ -313,6 +365,15 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
   }
 
   return custom(f, item, input);
+}
+
+/** Does this text name that employer ("AtoB", "Ramp's", "Lead Bank")? Short or generic names count only as whole words. */
+function namesEmployer(text: string, company?: string): boolean {
+  if (!company) return false;
+  const core = company.replace(/\b(inc|llc|ltd|corp|corporation|co|company|technologies|labs|group|holdings)\b\.?/gi, "").replace(/[^\p{L}\p{N}\s&.-]/gu, "").trim();
+  if (core.length < 2) return false;
+  const esc = core.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${esc}('s)?([^\\p{L}\\p{N}]|$)`, "iu").test(text);
 }
 
 /** Employer-specific question: answer memory first, otherwise leave it for the AI draft / the user. */
@@ -331,11 +392,21 @@ async function custom(f: Field, item: ReportItem, input: EngineInput): Promise<R
   }
   const answer = hit.item.answer;
   const isChoice = CHOICE_KINDS.has(f.kind) || f.kind === "checkbox_group";
+  // An answer that names the employer it was written for is that employer's alone: another one must
+  // never see it, not even as a suggestion (Lead Bank was given AtoB's "Additional information", 30 Oct 2026).
+  // Leaving it out lets a fresh draft be written for this employer instead.
+  const other = (hit.item as { company?: string }).company;
+  if (!hit.forThisCompany && !isChoice && namesEmployer(answer, other)) {
+    item.status = "unanswered";
+    return item;
+  }
   // Prose written for a question that names the employer ("Why Stripe?") almost always names it in the
-  // answer too, so it is only ever offered for review. Other long prose needs a near-identical question.
-  // …unless it was written for this very employer, in which case it is exactly what the candidate prepared.
+  // answer too, so it is only ever offered for review. Prose written for another employer is never entered
+  // by itself either ("Why are you a good fit?" answered for a payments company, given to a health one):
+  // only short factual answers travel. Written for this very employer, it is exactly what the candidate prepared.
   const companySpecific = hit.item.normalized.includes("{company}") && !hit.forThisCompany;
-  const auto = hit.score >= MEMORY_AUTO && (isChoice || hit.forThisCompany || (!companySpecific && (answer.length <= 160 || hit.score >= 0.97)));
+  const prose = f.kind === "textarea" || answer.length > 160;
+  const auto = hit.score >= MEMORY_AUTO && (isChoice || hit.forThisCompany || (!companySpecific && !prose));
   if (!auto || !write) return Object.assign(item, { status: "suggested" as Status, suggestion: answer, source: "memory" as const });
 
   const r = f.kind === "checkbox_group" ? await writeCheckboxGroup(f, answer)

@@ -5,6 +5,7 @@
   It is NOT Workday code. It reproduces the contract an autofill tool has to satisfy,
   using the publicly documented data-automation-id hooks:
     · controlled inputs that revert on blur unless the framework heard an input event
+    · name and phone boxes that keep their value only when they lose focus
     · button-triggered listboxes rendered in a body-level popup
     · "prompt" search fields (type, Enter, pick) with a selected-item list
     · keystroke-driven month / day / year spinbuttons
@@ -16,7 +17,8 @@
   Append ?account=1 to put the account pages in front of the form, as most employers do:
     ?account=1        "Create Account" first, with a link to "Sign In" (accounts made here are kept in this browser only)
     ?account=chooser  the "Sign in with Google / LinkedIn / email" page first
-    ?account=verify   creating the account ends at "verify your email" instead of the form
+    ?account=verify   creating the account ends at "verify your email" instead of the form; the account works only
+                      once its link is opened (…/activate/<token>/, or ?account=activate&token=<token>), as on Workday
 -->
 <html lang="en">
 <head>
@@ -93,8 +95,8 @@
   const STRICT = new URLSearchParams(location.search).has("strict");
   const STEPS = ["My Information", "My Experience", "Application Questions", "Voluntary Disclosures", "Self Identify", "Review"];
   const STATES = ["Alabama","Alaska","Arizona","Arkansas","California","Colorado","Connecticut","Delaware","District of Columbia","Florida","Georgia","Hawaii","Idaho","Illinois","Indiana","Iowa","Kansas","Kentucky","Louisiana","Maine","Maryland","Massachusetts","Michigan","Minnesota","Mississippi","Missouri","Montana","Nebraska","Nevada","New Hampshire","New Jersey","New Mexico","New York","North Carolina","North Dakota","Ohio","Oklahoma","Oregon","Pennsylvania","Rhode Island","South Carolina","South Dakota","Tennessee","Texas","Utah","Vermont","Virginia","Washington","West Virginia","Wisconsin","Wyoming"];
-  const SCHOOLS = ["Stanford University","Stanford University Graduate School of Business","University of Illinois Urbana-Champaign","University of Illinois Chicago","University of California, Berkeley","Massachusetts Institute of Technology","Carnegie Mellon University","Harvard University","University of Michigan","Georgia Institute of Technology","Northwestern University","University of Washington"];
-  const FIELDS = ["Business Administration","Business Analytics","Computer Science","Computer Engineering","Data Science","Economics","Electrical Engineering","Information Systems","Mathematics","Statistics"];
+  const SCHOOLS = ["Stanford University","Stanford University Graduate School of Business","University of Illinois Urbana-Champaign","University of Illinois Chicago","University of California, Berkeley","Massachusetts Institute of Technology","Carnegie Mellon University","Harvard University","University of Michigan","Georgia Institute of Technology","Northwestern University","University of Washington","Other"];
+  const FIELDS = ["Business Administration","Business Analytics","Computer Science","Computer Engineering","Data Science","Economics","Electrical Engineering","Information Systems","Mathematics","Statistics","Other"];
   const SOURCES = ["Company Website","Employee Referral","Job Board","LinkedIn","Recruiter","University / Campus Event","Other"];
 
   const S = window.__state = {
@@ -146,6 +148,14 @@
     return el;
   }
   const text = (id, m, aid) => controlled(h("input", { type: "text", id, "data-automation-id": aid || id }), m);
+  // Workday's name and phone boxes keep what was typed only when the box loses focus. In a background tab the
+  // browser sends no focus events, so a filler that does not send them itself leaves these empty on Save.
+  function committed(el, m) {
+    el.value = String(m.get() ?? "");
+    el.addEventListener("focusout", () => m.set(el.value));
+    return el;
+  }
+  const textOnBlur = (id, m, aid) => committed(h("input", { type: "text", id, "data-automation-id": aid || id }), m);
   const area = (id, m) => controlled(h("textarea", { id, "data-automation-id": id }), m);
 
   function dropdown(id, m, options) {
@@ -300,8 +310,8 @@
         field("candidateIsPreviousWorker", "Have you previously worked for Acme?", true, radios("candidateIsPreviousWorker", model(i, "previousWorker"), ["Yes", "No"]), model(i, "previousWorker")),
         field("country", "Country", true, dropdown("country--country", model(i, "country"), ["Canada", "India", "United Kingdom", "United States of America"]), model(i, "country")),
         h("h4", {}, "Legal Name"),
-        field("legalName--firstName", "First Name", true, text("name--legalName--firstName", model(i, "firstName"), "legalNameSection_firstName"), model(i, "firstName")),
-        field("legalName--lastName", "Last Name", true, text("name--legalName--lastName", model(i, "lastName"), "legalNameSection_lastName"), model(i, "lastName")),
+        field("legalName--firstName", "First Name", true, textOnBlur("name--legalName--firstName", model(i, "firstName"), "legalNameSection_firstName"), model(i, "firstName")),
+        field("legalName--lastName", "Last Name", true, textOnBlur("name--legalName--lastName", model(i, "lastName"), "legalNameSection_lastName"), model(i, "lastName")),
         h("div", { "data-automation-id": "formField-preferredCheck" }, checkbox("name--preferredCheck", model(i, "preferredName"), "I have a preferred name")),
         h("h4", {}, "Address"),
         field("addressLine1", "Address Line 1", false, text("address--addressLine1", model(i, "address1"), "addressSection_addressLine1")),
@@ -311,7 +321,7 @@
         h("h4", {}, "Phone"),
         field("phoneType", "Phone Device Type", true, dropdown("phoneNumber--phoneType", model(i, "phoneType"), ["Home", "Mobile", "Work"]), model(i, "phoneType")),
         field("country-phone-code", "Country Phone Code", true, prompt("phoneNumber--countryPhoneCode", model(i, "phoneCode"), ["Canada (+1)", "India (+91)", "United Kingdom (+44)", "United States of America (+1)"]), model(i, "phoneCode")),
-        field("phoneNumber", "Phone Number", true, text("phoneNumber--phoneNumber", model(i, "phone"), "phone-number"), model(i, "phone")),
+        field("phoneNumber", "Phone Number", true, textOnBlur("phoneNumber--phoneNumber", model(i, "phone"), "phone-number"), model(i, "phone")),
         field("extension", "Phone Extension", false, text("phoneNumber--extension", model(i, "extension"), "phone-extension")),
       )];
     },
@@ -421,8 +431,14 @@
   // What a tool has to get right here: the email route on the chooser, the transparent layer over each
   // submit button (the button itself takes no click), the box "for robots only", and one try per password.
   const ACCOUNT = new URLSearchParams(location.search).get("account");
-  const A = window.__account = { created: 0, signedIn: 0, refused: 0, robot: false, email: "", page: "" };
+  const A = window.__account = { created: 0, signedIn: 0, refused: 0, robot: false, email: "", page: "", activated: 0, pendingToken: "" };
   const KEY = "kestrel-practice-accounts";
+  // Accounts waiting for their email to be confirmed: email → the token their activation link carries.
+  const PENDING = "kestrel-practice-pending";
+  const pending = () => { try { return JSON.parse(localStorage.getItem(PENDING) || "{}"); } catch { return {}; } };
+  const savePending = (p) => localStorage.setItem(PENDING, JSON.stringify(p));
+  // The link in the verification email: Workday's /activate/<token>/ path, or ?account=activate&token=… where the page is served as itself.
+  const activation = (/\/activate\/([\w-]+)\/?$/.exec(location.pathname) || [])[1] || (new URLSearchParams(location.search).get("account") === "activate" && new URLSearchParams(location.search).get("token")) || "";
   const stored = () => { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { return {}; } };
   // Not the password: a fingerprint of it, enough to tell a right one from a wrong one in a practice form.
   const print = (pw) => { let x = 7; for (const c of pw) x = (x * 31 + c.charCodeAt(0)) >>> 0; return `${pw.length}:${x}`; };
@@ -442,6 +458,7 @@
     const fail = (msg) => { A.refused++; account(which, msg); };
     const through = () => { document.querySelector(".foot").hidden = false; document.getElementById("progress").hidden = false; A.page = ""; render(); };
     const kids = [h("h3", {}, which === "create" ? "Create Account" : which === "verify" ? "Verify your email" : "Sign In")];
+    if (which === "signin" && A.activated) kids.push(h("p", { "data-automation-id": "activatedMessage" }, "Your account is verified. Sign in to continue your application."));
     if (error) kids.push(h("div", { "data-automation-id": "errorMessage", role: "alert" }, error));
 
     if (which === "chooser") {
@@ -475,12 +492,19 @@
             all[m.email.toLowerCase()] = print(m.password);
             localStorage.setItem(KEY, JSON.stringify(all));
             A.created++; A.email = m.email;
-            return ACCOUNT === "verify" ? account("verify") : through();
+            if (ACCOUNT === "verify") {
+              const token = Math.random().toString(36).slice(2) + Date.now().toString(36);
+              savePending({ ...pending(), [m.email.toLowerCase()]: token });
+              A.pendingToken = token;
+              return account("verify");
+            }
+            return through();
           })
         : submit("Sign In", "signInSubmitButton", () => {
             if (m.robot) { A.robot = true; return fail("Something went wrong. Please try again."); }
             const have = stored()[m.email.toLowerCase()];
             if (!have || have !== print(m.password)) return fail("ERROR: Invalid Username/Password. Your account will get locked upon 5 consecutive failed login attempts.");
+            if (pending()[m.email.toLowerCase()]) return fail("Your account has not been verified. Open the link in the email we sent you, then sign in.");
             A.signedIn++; A.email = m.email;
             through();
           }));
@@ -495,7 +519,13 @@
     document.getElementById("page").replaceChildren(h("div", { class: "banner" }, "Practice sign-in. Accounts made here exist in this browser only; nothing is sent anywhere."), h("section", { "data-automation-id": "signInContent" }, ...kids));
   }
 
-  if (ACCOUNT) account(ACCOUNT === "chooser" ? "chooser" : "create"); else render();
+  if (activation) {
+    // Opening the emailed link: the account it belongs to now works. Then, as on Workday, sign in.
+    const p = pending();
+    const who = Object.keys(p).find((e) => p[e] === activation);
+    if (who) { delete p[who]; savePending(p); A.activated++; account("signin"); }
+    else account("signin", "This activation link has expired or was already used.");
+  } else if (ACCOUNT) account(ACCOUNT === "chooser" ? "chooser" : "create"); else render();
 })();
 </script>
 </body>

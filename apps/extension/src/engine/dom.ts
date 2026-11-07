@@ -3,7 +3,14 @@
 export const UI_ATTR = "data-kestrel-ui";
 export const ID_ATTR = "data-kestrel-id";
 
-export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/**
+ * How the engine waits. A plain timer by default; the content script swaps in one that keeps time in a tab
+ * Chrome has put in the background, where page timers fire at most once a second and, after five minutes,
+ * once a minute (content/index.ts). Everything in the engine waits through this, never setTimeout directly.
+ */
+let waitImpl: (ms: number) => Promise<void> = (ms) => new Promise<void>((r) => setTimeout(r, ms));
+export function setWait(fn: (ms: number) => Promise<void>): void { waitImpl = fn; }
+export const sleep = (ms: number): Promise<void> => waitImpl(ms);
 
 export async function waitFor<T>(fn: () => T | null | undefined | false, timeout = 1500, step = 50): Promise<T | null> {
   const end = Date.now() + timeout;
@@ -16,16 +23,20 @@ export async function waitFor<T>(fn: () => T | null | undefined | false, timeout
 }
 
 /** Resolves once the DOM has been quiet for `quiet` ms (or `max` ms have passed). */
-export function settle(doc: Document, quiet = 500, max = 4000): Promise<void> {
+export async function settle(doc: Document, quiet = 500, max = 4000): Promise<void> {
   const MO = (doc.defaultView as unknown as { MutationObserver?: typeof MutationObserver })?.MutationObserver;
   if (!MO) return sleep(quiet);
-  return new Promise((resolve) => {
-    let timer = setTimeout(finish, quiet);
-    const hard = setTimeout(finish, max);
-    const obs = new MO(() => { clearTimeout(timer); timer = setTimeout(finish, quiet); });
-    function finish() { clearTimeout(timer); clearTimeout(hard); obs.disconnect(); resolve(); }
-    obs.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
-  });
+  const start = Date.now();
+  let last = start;
+  const obs = new MO(() => { last = Date.now(); });
+  obs.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+  try {
+    for (;;) {
+      const now = Date.now();
+      if (now - last >= quiet || now - start >= max) return;
+      await sleep(Math.max(10, Math.min(quiet - (now - last), max - (now - start), 100)));
+    }
+  } finally { obs.disconnect(); }
 }
 
 /** querySelectorAll that also descends into open shadow roots (SmartRecruiters, Oracle, Phenom...). */
@@ -48,8 +59,15 @@ export function rootOf(el: Element): Document | ShadowRoot {
 
 export function byId(el: Element, id: string): HTMLElement | null {
   if (!id) return null;
-  const root = rootOf(el);
-  return (root.getElementById?.(id) as HTMLElement | null) ?? el.ownerDocument.getElementById(id);
+  // Its own shadow root, then each enclosing one (a web component's menu often lives one level up from its input:
+  // SmartRecruiters' <spl-autocomplete> around <spl-input>), then the document.
+  for (let n: Node | null = el; n; ) {
+    const root = n.getRootNode() as Document | ShadowRoot;
+    const hit = root.getElementById?.(id) as HTMLElement | null;
+    if (hit) return hit;
+    n = (root as ShadowRoot).host ?? null;
+  }
+  return el.ownerDocument.getElementById(id);
 }
 
 export function text(el: Element | null | undefined): string {
@@ -139,16 +157,30 @@ export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement | HTML
   else el.value = value;
 }
 
+/**
+ * Does the browser deliver focus events to this page? Not in a background tab, nor in a window that is not
+ * the one in front: there focus() and blur() move the focus silently. A form that keeps a typed value only
+ * when the box loses focus (Workday's name and phone boxes) then never keeps it, so the events are sent by hand.
+ */
+function silentFocus(doc: Document): boolean {
+  try { return doc.visibilityState === "hidden" || !doc.hasFocus(); } catch { return false; }
+}
+
 export function focus(el: HTMLElement): void {
+  const silent = silentFocus(el.ownerDocument);
   try { el.focus({ preventScroll: true }); } catch { /* detached */ }
-  if (el.ownerDocument.activeElement !== el) fire(el, "focusin");
+  if (silent) {
+    fire(el, "focus", { bubbles: false });
+    fire(el, "focusin");
+  } else if (el.ownerDocument.activeElement !== el) fire(el, "focusin");
 }
 
 export function blur(el: HTMLElement): void {
   const wasActive = el.ownerDocument.activeElement === el;
+  const silent = silentFocus(el.ownerDocument);
   try { el.blur(); } catch { /* detached */ }
-  // A real blur() emits focusout itself; synthesize it only when the element never held focus.
-  if (!wasActive) {
+  // A real blur() emits focusout itself; synthesize it when the element never held focus, or the page hears no focus events.
+  if (!wasActive || silent) {
     fire(el, "blur", { bubbles: false });
     fire(el, "focusout");
   }

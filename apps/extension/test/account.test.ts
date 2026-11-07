@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
-import { accountStep, readAccountPage, type Credentials, type StepOptions } from "../src/engine/account";
+import { REDRAWN, accountStep, enterCode, readAccountPage, type Credentials, type StepOptions } from "../src/engine/account";
 import { detectGate } from "../src/engine/gate";
 import type { AtsId } from "../src/engine/ats";
 
@@ -64,10 +64,41 @@ describe("Workday's account pages (real markup)", () => {
     expect(val(doc, "[data-automation-id='password']")).toBe("");
   });
 
-  it("stops, with a reason, when the password was refused and an account is known to exist", async () => {
+  it("reads 'verify your account before you sign in' as waiting for the emailed link, not as a wrong password", async () => {
+    const doc = gate("workday-sign-in", url);
+    const alert = doc.createElement("div");
+    alert.setAttribute("data-automation-id", "errorMessage");
+    alert.textContent = "Verify your account before you sign in or request a verification email.";
+    doc.body.prepend(alert);
+    const pressed = presses(doc);
+    const page = readAccountPage(doc, "workday")!;
+    expect(page.awaitingEmail).toBe(true);
+    const r = await accountStep(page, creds, fresh({ tried: { signIn: true, create: true }, known: true }));
+    expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/emailed you a link or a code/) });
+    expect(pressed).toEqual([]);
+  });
+
+  it("after a refused password on a site thought to have an account, goes on to Create Account once (the record may be stale: HP, 30 Oct 2026)", async () => {
     const doc = gate("workday-sign-in", url);
     const pressed = presses(doc);
     const r = await accountStep(readAccountPage(doc, "workday")!, creds, fresh({ tried: { signIn: true }, known: true }));
+    expect(r).toEqual({ ok: true, did: "to_create" });
+    expect(pressed).toEqual(["createAccountLink"]);
+  });
+
+  it("after creating the account, signs in to it once even though a sign-in was refused before it existed", async () => {
+    const tried: { signIn?: boolean; create?: boolean } = { signIn: true };
+    const make = gate("workday-create-account", url);
+    expect(await accountStep(readAccountPage(make, "workday")!, creds, fresh({ tried }))).toEqual({ ok: true, did: "created" });
+    expect(tried.signIn).toBe(false);
+    const signIn = gate("workday-sign-in", url);
+    expect(await accountStep(readAccountPage(signIn, "workday")!, creds, fresh({ tried }))).toEqual({ ok: true, did: "signed_in" });
+  });
+
+  it("stops, with a reason, when the password was refused and a new account was refused too", async () => {
+    const doc = gate("workday-sign-in", url);
+    const pressed = presses(doc);
+    const r = await accountStep(readAccountPage(doc, "workday")!, creds, fresh({ tried: { signIn: true, create: true }, known: true }));
     expect(r.ok).toBe(false);
     expect(pressed).toEqual([]);
     expect(JSON.stringify(r)).not.toContain(creds.password);
@@ -102,9 +133,44 @@ describe("Workday's account pages (real markup)", () => {
     const doc = gate("workday-create-account", url);
     const pressed = presses(doc);
     expect(await accountStep(readAccountPage(doc, "workday")!, creds, fresh({ known: true }))).toEqual({ ok: true, did: "to_sign_in" });
-    expect(await accountStep(readAccountPage(doc, "workday")!, creds, fresh({ tried: { create: true } }))).toEqual({ ok: true, did: "to_sign_in" });
+    expect(await accountStep(readAccountPage(doc, "workday")!, creds, fresh({ tried: { create: true, recreate: true } }))).toEqual({ ok: true, did: "to_sign_in" });
     expect(pressed).toEqual(["signInLink", "signInLink"]);
     expect((await accountStep(readAccountPage(doc, "workday")!, creds, fresh({ tried: { create: true, signIn: true } }))).ok).toBe(false);
+  });
+
+  it("presses Create Account once more when the first press got no answer at all, then signs in (WK and Clearesult, 30 Oct 2026)", async () => {
+    const doc = gate("workday-create-account", url);
+    const pressed = presses(doc);
+    const tried: StepOptions["tried"] = { create: true };
+    // Kestrel marked the site as having an account when it pressed Create: the record is not proof of one.
+    expect(await accountStep(readAccountPage(doc, "workday")!, creds, fresh({ tried, known: true }))).toEqual({ ok: true, did: "created_again" });
+    expect(pressed).toEqual(["click_filter"]);
+    expect(val(doc, "[data-automation-id='password']")).toBe(creds.password);
+    expect(await accountStep(readAccountPage(doc, "workday")!, creds, fresh({ tried, known: true }))).toEqual({ ok: true, did: "to_sign_in" });
+  });
+
+  it("an 'already exists' answer to Create Account goes to sign in, not to a second create", async () => {
+    const doc = gate("workday-create-account", url);
+    const err = doc.createElement("div");
+    err.setAttribute("data-automation-id", "errorMessage");
+    err.textContent = "An account with this email address already exists.";
+    doc.body.prepend(err);
+    const pressed = presses(doc);
+    expect(await accountStep(readAccountPage(doc, "workday")!, creds, fresh({ tried: { create: true } }))).toEqual({ ok: true, did: "to_sign_in" });
+    expect(pressed).toEqual(["signInLink"]);
+  });
+
+  it("types nothing into a form the page has drawn again since it was read", async () => {
+    const doc = gate("workday-create-account", url);
+    const pressed = presses(doc);
+    const page = readAccountPage(doc, "workday")!;
+    // Workday swaps the whole form for a fresh copy when the tab comes to the front.
+    const form = page.password!.closest("form") ?? page.password!.parentElement!;
+    form.replaceWith(form.cloneNode(true));
+    expect(await accountStep(page, creds, fresh())).toEqual({ ok: false, reason: REDRAWN });
+    expect(pressed).toEqual([]);
+    const again = readAccountPage(doc, "workday")!;
+    expect(await accountStep(again, creds, fresh())).toEqual({ ok: true, did: "created" });
   });
 
   it("asks for a password to be saved rather than typing an empty one", async () => {
@@ -175,6 +241,19 @@ describe("a page that will not go on", () => {
   });
 });
 
+describe("a bot check after the email", () => {
+  it("says so, instead of 'did not move on', when the page is protected by hCaptcha", async () => {
+    const doc = gate("icims-email", "https://careers-acme.icims.com/jobs/1/x/login");
+    const badge = doc.createElement("div");
+    badge.textContent = "Protected by hCaptcha";
+    doc.body.append(badge);
+    const page = readAccountPage(doc, "icims")!;
+    expect(page.botCheck).toBe(true);
+    const r = await accountStep(page, creds, fresh({ tried: { email: true } }));
+    expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/bot check/) });
+  });
+});
+
 describe("where the candidate's account may be used", () => {
   const at = (u: string) => { const x = new URL(u); return { hostname: x.hostname, pathname: x.pathname, search: x.search }; };
   it("is the pages candidates apply through", async () => {
@@ -222,5 +301,59 @@ describe("a notice in the way", () => {
     expect(pressed).toEqual([]);
     expect(await accountStep(readAccountPage(doc, "adp")!, creds, fresh())).toEqual({ ok: true, did: "agreed" });
     expect(pressed).toEqual(["Consent & Continue"]);
+  });
+});
+
+describe("the page that waits for an emailed code", () => {
+  const ORACLE = "https://fa-acme.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/apply/email";
+  const page = (body: string) => new JSDOM(`<!doctype html><body>${body}</body>`, { url: ORACLE, pretendToBeVisual: true }).window.document;
+
+  it("one box: finds it, types the code, presses Verify", async () => {
+    const doc = page(`<quick-email-verification-form><form><p>We sent a verification code to m***@example.com. Enter the code to confirm your identity.</p>
+      <label for="pin">Verification code</label><input id="pin" type="text" inputmode="numeric" autocomplete="one-time-code">
+      <button type="submit">Verify</button></form></quick-email-verification-form>`);
+    const pressed = presses(doc);
+    const p = readAccountPage(doc, "oracle")!;
+    expect(p.mode).toBe("code");
+    expect(p.code).toHaveLength(1);
+    expect(await accountStep(p, creds, fresh())).toMatchObject({ ok: false, reason: expect.stringMatching(/emailed you a link or a code/) });
+    expect(await enterCode(p, "482913")).toEqual({ ok: true, did: "entered_code" });
+    expect(val(doc, "#pin")).toBe("482913");
+    expect(pressed).toEqual(["Verify"]);
+  });
+
+  it("one box per digit: one character in each, in order", async () => {
+    const boxes = Array.from({ length: 6 }, (_, i) => `<input type="text" maxlength="1" id="d${i}" aria-label="Digit ${i + 1}">`).join("");
+    const doc = page(`<section><h2>Confirm your identity</h2><p>Enter the code we sent to your email.</p><div class="pin">${boxes}</div><button>Continue</button></section>`);
+    const pressed = presses(doc);
+    const p = readAccountPage(doc, "oracle")!;
+    expect(p.mode).toBe("code");
+    expect(p.code).toHaveLength(6);
+    expect(await enterCode(p, "705128")).toEqual({ ok: true, did: "entered_code" });
+    expect([0, 1, 2, 3, 4, 5].map((i) => val(doc, `#d${i}`)).join("")).toBe("705128");
+    expect(pressed).toEqual(["Continue"]);
+    // A code of the wrong length is not forced into the boxes.
+    expect(await enterCode(readAccountPage(page(`<section><p>Enter the code we sent.</p><div>${boxes}</div></section>`), "oracle")!, "1234567")).toMatchObject({ ok: false });
+  });
+
+  it("an email page, a sign-in page and Workday's 'check your inbox' page are not code pages", () => {
+    expect(readAccountPage(gate("oracle-email", ORACLE), "oracle")?.mode).toBe("email");
+    expect(readAccountPage(gate("workday-sign-in", "https://acme.wd5.myworkdayjobs.com/en-US/Careers/login"), "workday")?.mode).toBe("sign_in");
+    const verify = page(`<section data-automation-id="signInContent"><h3>Verify your email</h3><p>We have sent a verification email to the address you gave. Follow the link in it to activate your account, then sign in.</p></section>`);
+    const p = readAccountPage(verify, "workday")!;
+    expect([p.mode, p.awaitingEmail, p.code]).toEqual(["chooser", true, undefined]);
+  });
+});
+
+import { passwordRulesBroken } from "../src/engine/account";
+describe("a site's password rules (Workday create account, CSI, 30 Oct 2026)", () => {
+  const page = "Create Account Password Requirements: An uppercase character A lowercase character A special character An alphabetic character A numeric character A minimum of 8 characters Email Address";
+  it("names each rule a password breaks, never the password", () => {
+    expect(passwordRulesBroken(page, "Abcdefg1!")).toEqual([]);
+    expect(passwordRulesBroken(page, "abcdefgh12")).toEqual(["an uppercase letter", "a special character"]);
+    expect(passwordRulesBroken(page, "Ab1!")).toEqual(["at least 8 characters"]);
+  });
+  it("checks nothing on a page that states no rules", () => {
+    expect(passwordRulesBroken("Create Account Email Password", "x")).toEqual([]);
   });
 });

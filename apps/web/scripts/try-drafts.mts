@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { ProfileSchema, type DraftQuestion } from "@kestrel/shared";
-import { answeredBy, gateway, modelChain } from "../src/lib/llm/index";
+import { answeredBy, claudeModel, gateway, modelChain, type Backend } from "../src/lib/llm/index";
 import { cautions, guards, passages, type Doc } from "../src/lib/llm/knowledge";
 import { draftAnswers, draftPrompt } from "../src/lib/llm/tasks";
 
@@ -18,6 +18,7 @@ try { process.loadEnvFile(".env.local"); } catch { /* no file: the environment i
 
 const args = process.argv.slice(2);
 const flag = (name: string) => { const i = args.indexOf(`--${name}`); return i < 0 ? undefined : args.splice(i, 2)[1]; };
+const always = args.includes("--always") ? !!args.splice(args.indexOf("--always"), 1) : false;
 const promptOnly = args.includes("--prompt") ? !!args.splice(args.indexOf("--prompt"), 1) : false;
 const jobText = flag("job") ?? "";
 const [dir, ...labels] = args;
@@ -43,11 +44,14 @@ const sent = draftPrompt(questions, profile, job, { documents, samples });
 console.log(`\n${sent.passages} passages chosen, ${sent.user.split(/\s+/).length} words to send${sent.held.length ? `, ${sent.held.length} disputed figures held back` : ""}`);
 if (promptOnly) { console.log(`\n${sent.user}`); process.exit(0); }
 
+// Claude when it is asked for (or the only key present); otherwise a gateway.
 const g = gateway();
-if (!g) { console.error("\nNo model gateway is configured. Put OPENROUTER_API_KEY=… in apps/web/.env.local (free at openrouter.ai/keys), or set KESTREL_LLM, KESTREL_LLM_BASE_URL and KESTREL_LLM_API_KEY."); process.exit(1); }
-console.log(`${g.name}: ${(await modelChain(g)).map((m) => m.id).join(" → ") || "no models listed"}\n`);
+const claude = !!process.env.ANTHROPIC_API_KEY && ((process.env.KESTREL_LLM || "").toLowerCase() === "anthropic" || !g);
+if (!claude && !g) { console.error("\nNo model is configured. Put ANTHROPIC_API_KEY=… (with KESTREL_LLM=anthropic) or OPENROUTER_API_KEY=… in apps/web/.env.local, or set KESTREL_LLM, KESTREL_LLM_BASE_URL and KESTREL_LLM_API_KEY."); process.exit(1); }
+const backend: Backend = claude ? { provider: "anthropic" } : { provider: "gateway", gateway: g! };
+console.log(claude ? `Claude API: ${claudeModel()}\n` : `${g!.name}: ${(await modelChain(g!)).map((m) => m.id).join(" → ") || "no models listed"}\n`);
 const started = Date.now();
-const drafts = await draftAnswers(questions, profile, job, { documents, samples, backend: { provider: "gateway", gateway: g } });
+const drafts = await draftAnswers(questions, profile, job, { documents, samples, backend, always });
 for (const q of questions) {
   const d = drafts.find((x) => x.id === q.id);
   console.log(`Q: ${q.label}\n${d?.grounded ? d.answer : `— no draft: ${d?.note ?? "nothing came back"}`}\n`);

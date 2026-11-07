@@ -15,6 +15,7 @@ export const YesNo = z.enum(["yes", "no"]);
 export type YesNo = z.infer<typeof YesNo>;
 
 export const Gender = z.enum(["male", "female", "non_binary", "decline"]);
+export const Orientation = z.enum(["heterosexual", "gay_lesbian", "bisexual", "queer", "asexual", "other", "decline"]);
 export const Race = z.enum([
   "american_indian",
   "asian",
@@ -102,6 +103,8 @@ export const ProfileSchema = z.object({
       usPerson: YesNo.nullable().default(null),
       /** "Do you currently hold an active security clearance?" */
       holdsClearance: YesNo.nullable().default(null),
+      /** "Are you willing and able to obtain a security clearance?" (or "eligible for" one). */
+      clearanceWilling: YesNo.nullable().default(null),
       /** The country to give when a form asks for citizenship or nationality outright. Blank = ask me. */
       citizenship: z.string().default(""),
     })
@@ -117,6 +120,8 @@ export const ProfileSchema = z.object({
       relatedToEmployee: YesNo.nullable().default(null),
       acceptsMarketing: YesNo.nullable().default(null),
       worksOnsite: YesNo.nullable().default(null),
+      /** "Are you willing to work remotely?" — the question some employers ask of remote roles. */
+      worksRemote: YesNo.nullable().default(null),
       /**
        * Tick the acknowledgements a form will not proceed without: "I have read the privacy notice",
        * "the information is accurate", terms and agreements, a typed-name signature.
@@ -132,6 +137,8 @@ export const ProfileSchema = z.object({
       conviction: YesNo.nullable().default(null),
       /** "Do you have a conflict of interest: a financial interest in, or close tie to, a client or competitor?" */
       conflictOfInterest: YesNo.nullable().default(null),
+      /** "Have you been employed by the federal / U.S. government (in the last N years)?" Asked by procurement-minded employers. */
+      governmentEmployee: YesNo.nullable().default(null),
     })
     .prefault({}),
   /**
@@ -159,15 +166,26 @@ export const ProfileSchema = z.object({
       /** "Do you identify as LGBTQ+?" and, declined, any question about sexual orientation. */
       lgbtq: YesNoDecline.nullable().default(null),
       transgender: YesNoDecline.nullable().default(null),
+      /** "How do you identify your sexual orientation?" Unset, it follows `lgbtq` (No → heterosexual, declined → declined). */
+      orientation: Orientation.nullable().default(null),
+      /** Age in years, for surveys that ask an age band; or "decline". Unset, it is declined when gender is. */
+      age: z.union([z.literal("decline"), z.number().int().min(14).max(100)]).nullable().default(null),
     })
     .prefault({}),
   extras: z
     .object({
+      /** Free text from before the range existed ("190000", "150-200K"). Read only when the range is unset. */
       salaryExpectation: z.string().default(""),
+      /** The pay the candidate is after, per year, in `salaryCurrency`. Forms asking per month or per hour are answered from it. */
+      salaryMin: z.number().nullable().default(null),
+      salaryMax: z.number().nullable().default(null),
+      salaryCurrency: z.string().default("USD"),
       noticePeriod: z.string().default(""),
       earliestStart: z.string().default(""),
       howHeard: z.string().default(""),
       willingToRelocate: YesNo.nullable().default(null),
+      /** "Will you require relocation assistance?" A separate question from being willing to move: many candidates who would move need no package. */
+      needsRelocationAssistance: YesNo.nullable().default(null),
       yearsExperience: z.number().nullable().default(null),
       /** What to enter when a form asks for your current employer / title, if it should differ from your latest role. */
       currentCompany: z.string().default(""),

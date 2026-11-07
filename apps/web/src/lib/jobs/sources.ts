@@ -57,7 +57,10 @@ export interface RawJob {
   postedAt: Date | null;
 }
 
-/** Boards verified to respond on 2026-10-09. Adding an employer is a one-line change. */
+/**
+ * The starting list: boards verified to respond on 2026-10-09. It is only where discovery starts:
+ * every board found on these platforms afterwards (discovery.ts) is read too.
+ */
 export const BOARDS: Record<Source, string[]> = {
   greenhouse: [
     "stripe", "airbnb", "figma", "anthropic", "discord", "databricks", "coinbase", "robinhood", "instacart", "lyft", "pinterest", "reddit", "twitch",
@@ -222,7 +225,8 @@ export function htmlToText(html: string): string {
 }
 
 const isRemote = (s: string) => /\bremote\b|anywhere|distributed/i.test(s);
-const titleCase = (s: string) => s.replace(/(^|[-_ ])(\w)/g, (_, a, b) => (a ? " " : "") + b.toUpperCase());
+/** A board's slug as a name: "home-depot" → "Home Depot". A slug of three letters or fewer is an initialism ("hp" → "HP", "ncr" → "NCR"). */
+const titleCase = (s: string) => /^[a-z]{2,3}$/i.test(s) ? s.toUpperCase() : s.replace(/(^|[-_ ])(\w)/g, (_, a, b) => (a ? " " : "") + b.toUpperCase());
 
 const UA = "Mozilla/5.0 (compatible; KestrelJobs/0.1; +job discovery from public employer boards)";
 async function get(url: string, accept: string, init: RequestInit = {}): Promise<Response> {
@@ -240,8 +244,8 @@ function xml(block: string, tag: string): string {
   if (!m) return "";
   return m[1].replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, "$1").replace(/&(amp|lt|gt|quot|#39|apos);/g, (e) => ENTITIES[e] ?? (e === "&apos;" ? "'" : e)).trim();
 }
-/** Boards larger than this are read newest-first up to the cap: one employer should not crowd out the rest. (KESTREL_BOARD_MAX lowers it for a quick look.) */
-const BOARD_MAX = Number(process.env.KESTREL_BOARD_MAX) || 400;
+/** Every posting on a board is read. KESTREL_BOARD_MAX, if set, stops early (a quick look while developing); there is no cap otherwise. */
+const BOARD_MAX = Number(process.env.KESTREL_BOARD_MAX) || Infinity;
 
 /** Every posting is kept and filed under a role family; what a person sees is decided by their own preferences. */
 function keep(title: string): { family: string; level: number } | null {
@@ -601,7 +605,8 @@ async function icims(board: string): Promise<RawJob[]> {
   const origin = `https://${board}.icims.com`;
   const out: RawJob[] = [];
   const seen = new Set<string>();
-  for (let page = 0; page < 8 && out.length < BOARD_MAX; page++) {
+  // Every page, until one adds nothing new (the portal repeats its last page past the end).
+  for (let page = 0; page < 2000 && out.length < BOARD_MAX; page++) {
     const html = await getText(`${origin}/jobs/search?ss=1&in_iframe=1&pr=${page}`);
     const company = htmlToText(/<title>([^<]*)<\/title>/i.exec(html)?.[1] ?? "").replace(/^(careers?|jobs?|job (search|listings?|openings?)|search our job opportunities)\s*(at|[-–|:])\s*/i, "").replace(/\s*[-–|]\s*(careers?|jobs?|job search).*$/i, "").trim();
     // Newer portals list postings as cards, older ones as table rows; both link the title the same way.

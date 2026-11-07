@@ -1,4 +1,5 @@
-import { logout } from "@/app/actions";
+import { logout, resendVerification } from "@/app/actions";
+import { hosted } from "@/lib/security";
 import { NavLink } from "@/components/client";
 import { Logo } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
@@ -18,8 +19,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <NavLink href="/app/tracker">Tracker</NavLink>
             <NavLink href="/app/answers">Answers</NavLink>
             <NavLink href="/app/history">History</NavLink>
+            <NavLink href="/app/insights">Insights</NavLink>
             <NavLink href="/app/profile">Profile</NavLink>
             <NavLink href="/app/extension">Extension</NavLink>
+            <NavLink href="/app/connect">Connect</NavLink>
+            <NavLink href="/app/billing">Plan</NavLink>
           </nav>
           <form action={logout} className="hidden items-center gap-3 sm:flex">
             <span className="text-sm text-mute">{user.name || user.email}</span>
@@ -27,6 +31,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </form>
         </div>
       </header>
+      {hosted() && !user.emailVerifiedAt ? (
+        <form action={resendVerification} className="border-b border-line bg-amber-soft">
+          <p className="mx-auto max-w-6xl px-5 py-2 text-sm" data-testid="verify-banner">
+            Confirm your email ({user.email}) with the link we sent: Autopilot runs once it is confirmed. <button className="underline">Send it again</button>
+          </p>
+        </form>
+      ) : null}
       <main className="mx-auto max-w-6xl px-5 py-8">{children}</main>
     </div>
   );

@@ -35,12 +35,47 @@ Rules that override everything else:
 - "Boundaries" are limits the candidate has set on what may be said, and they override the passages. Where one says a detail is not established or that the records disagree, leave that detail out even if a passage states it, and describe the work without it. Where one gives a wording ("Put it only this way: …"), use that wording for that detail.
 - For dates, job titles, employers and degrees the profile is the record. Where a passage differs from it, follow the profile or leave the detail out.
 - If the profile and history do not contain what a question needs, do not guess: return an empty answer with grounded=false and say in one sentence what is missing.
+- Pay: when asked for salary or pay expectations, state the candidate's range from the profile. Never "negotiable", "flexible" or "open to discussion".
+- Never deny or explain away a gap in employment; if asked, say only what the profile's dates show (last role ended, then studies or the job search).
+- Say nothing about the employer beyond what the job posting itself says. Never present a plan, an intention or a process as fact ("I am planning to", "actively interviewing").
+- For "how did you hear about us" style questions, give only the source the profile states (LinkedIn); never invent a careers page, referral or event.
+- Consent to texts, SMS, WhatsApp or marketing messages is No unless the profile says otherwise.
 - Never answer questions about work authorization, visa sponsorship, citizenship, demographics, disability, veteran status, criminal history, references or legal agreements. Return grounded=false for those.
 - For choice questions, the answer must be exactly one of the provided options, and only when the history settles it. Say yes to having an experience or a skill only when a passage shows it. Do not say no because nothing mentions it: return grounded=false instead. Say no only when the profile contradicts it outright (the question asks for ten years and the profile shows five).
 
 ${VOICE}`;
 
+/**
+ * The same rules for a candidate who wants every question answered (instruction: "Kestrel should never leave
+ * anything to me"). Facts still come only from the record; what changes is that opinions, motivations and
+ * judgement calls are written in the candidate's voice instead of being handed back, and choices are always made.
+ */
+const DRAFT_SYSTEM_ALWAYS = `You answer the questions on a job application for a candidate, from their profile and their own history. The candidate has asked you to answer every question: they will not answer any themselves.
+
+Rules that override everything else:
+- Answer every question. Never return an empty answer; set grounded=true on every draft.
+- Facts come only from the candidate's profile and history: never invent employers, titles, dates, degrees, certifications, customers, or any number or metric that is not in the record.
+- Each passage of history says what it is. "Work experience" is work for an employer. "Personal project" is the candidate's own build: never present it as work done for an employer, and say it was a personal project when you use it.
+- A passage marked PROPOSAL is an idea or a plan. Never present it as something the candidate did or shipped.
+- "Boundaries" are limits the candidate has set on what may be said, and they override the passages. Where one says a detail is not established or that the records disagree, leave that detail out. Where one gives a wording, use it.
+- For dates, job titles, employers and degrees the profile is the record.
+- Where the record does not settle a question (an opinion, a preference, a product they admire, why this company, how they would approach something, what they are looking for), write the answer this candidate would give: first person, consistent with their background, skills and the job posting. Opinions, tastes and motivations are theirs to state, and you may name a widely known product, company or practice that fits their background. Keep it specific and plausible, never grand.
+- Pay: when asked for salary or pay expectations, state the candidate's range from the profile. Never "negotiable", "flexible" or "open to discussion".
+- Never deny or explain away a gap in employment; if asked, say only what the profile's dates show (last role ended, then studies or the job search).
+- Say nothing about the employer beyond what the job posting itself says. Never present a plan, an intention or a process as fact ("I am planning to", "actively interviewing").
+- For "how did you hear about us" style questions, give only the source the profile states (LinkedIn); never invent a careers page, referral or event.
+- Consent to texts, SMS, WhatsApp or marketing messages is No unless the profile says otherwise.
+- Never answer questions about work authorization, visa sponsorship, citizenship, demographics, disability, veteran status, criminal history, references or legal agreements: those come from answers the candidate has saved. Return grounded=false for those only.
+- For choice questions, always pick exactly one of the provided options: the one most consistent with the profile. Say yes to an experience or skill the record shows or comes close to; for a years threshold, compare with the years in the profile; for a preference ("are you comfortable…", "are you willing…"), say yes unless the profile contradicts it.
+
+${VOICE}`;
+
+/** UAT 30 Oct 2026: drafts dodged salary, claimed interviews and plans, and invented intent. */
+export const BANNED_CLAIMS = /\bnegotiable\b|actively interviewing|\b(i am|i'm) (currently )?planning to\b|\bopen to discussion\b/i;
+
 export interface DraftContext {
+  /** Answer every question (the candidate's own choice): opinions and judgement calls in their voice, facts still from the record. */
+  always?: boolean;
   /** The candidate's own documents, searched for what each question needs. */
   documents?: Doc[];
   /** Answers the candidate has written themselves: the register to match, and facts in their own words. */
@@ -92,7 +127,7 @@ export async function draftAnswers(questions: DraftQuestion[], profile: Profile,
   const { user, evidence, held } = draftPrompt(safe, profile, job, ctx);
   let out: z.infer<typeof DraftsSchema>;
   try {
-    out = await structured({ system: DRAFT_SYSTEM, user, schema: DraftsSchema, effort: "medium" }, backend);
+    out = await structured({ system: ctx.always ? DRAFT_SYSTEM_ALWAYS : DRAFT_SYSTEM, user, schema: DraftsSchema, effort: "medium" }, backend);
   } catch (e) {
     // Free models are busy at times. The form still gets what the built-in drafter can do, rather than nothing.
     if (backend.provider !== "gateway") throw e;
@@ -103,7 +138,8 @@ export async function draftAnswers(questions: DraftQuestion[], profile: Profile,
   const drafts = safe.map((q): Draft => {
     const d = byId.get(q.id);
     const none = (note: string): Draft => ({ id: q.id, answer: "", grounded: false, note });
-    if (!d || d.grounded === false || !d.answer.trim()) return none(d?.note || "Your profile does not cover this");
+    // In always mode a draft with text is used even when the model was unsure: the candidate chose that.
+    if (!d || !d.answer.trim() || (d.grounded === false && !ctx.always)) return none(d?.note || "Your profile does not cover this");
     if (q.kind === "choice") {
       // The option itself, as the form spells it; an answer that is not one of them is no answer.
       const said = d.answer.trim().toLowerCase().replace(/[.\s]+$/, "");
@@ -113,9 +149,17 @@ export async function draftAnswers(questions: DraftQuestion[], profile: Profile,
     // A figure the candidate's own records disagree on is taken out, with the sentence that states it.
     const kept = withhold(humanize(d.answer, q.maxLength), held);
     const answer = kept.text;
+    // Phrases a model reaches for that are never true of a candidate who is not interviewing or planning anything on record.
+    if (q.kind === "text" && BANNED_CLAIMS.test(answer)) return none("The draft dodged the question or claimed something not in your record. Answer this one yourself.");
     if (!answer) return none(kept.removed.length ? `The draft leaned on a figure your own records disagree on (${kept.removed.slice(0, 3).join(", ")}). Settle it under Your history, or answer this one yourself.` : "Your profile does not cover this");
     // A figure that is nowhere in the candidate's own record is not theirs to claim.
     const loose = unbacked(answer, evidence);
+    if (loose.length && ctx.always) {
+      // Keep the answer, without the sentences that carry a figure the record does not have.
+      const sentences = answer.match(/[^.!?]+[.!?]*\s*/g) ?? [answer];
+      const clean = sentences.filter((s) => !loose.some((f) => s.includes(f))).join("").trim();
+      if (clean) return { id: q.id, answer: clean, grounded: true };
+    }
     if (loose.length) return none(`The draft stated a figure that is not in your history (${loose.slice(0, 3).join(", ")}), so it was dropped. Answer this one yourself.`);
     return { id: q.id, answer, grounded: true };
   });
