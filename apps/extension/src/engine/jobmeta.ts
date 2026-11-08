@@ -1,3 +1,4 @@
+import { workdayJobPlace } from "@kestrel/shared";
 import { isHidden, text } from "./dom";
 import type { AtsInfo } from "./ats";
 
@@ -69,7 +70,8 @@ export function extractJobMeta(doc: Document, ats: AtsInfo): JobMeta {
       title = first("[data-automation-id='jobPostingHeader']", "[data-automation-id='jobTitleHeading']", "h2[data-automation-id]", "h1");
       // Tenant name is the first label of *.myworkdayjobs.com; on any other host fall back to the page title.
       company = /myworkday/.test(loc?.hostname || "") ? titleCase((loc?.hostname || "").split(".")[0]) : "";
-      where = first("[data-automation-id='locations'] dd", "[data-automation-id='locations']");
+      // The apply pages show no location; the posting's address names it ("/job/Pittsburgh-PA/…"), F.N.B., 8 Nov 2026.
+      where = first("[data-automation-id='locations'] dd", "[data-automation-id='locations']") || workdayJobPlace(loc?.href || "");
       break;
     case "greenhouse":
       title = first(".job__title h1", "h1.app-title", "h1");
