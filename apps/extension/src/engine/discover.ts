@@ -51,6 +51,15 @@ const CONTROLS = "input:not([type='hidden']), textarea, select";
 const GENERIC = /^[\s–—-]*(search|select|choose|pick|please select|select an option|select one|textbox|text box|combobox|dropdown|type here|start typing|enter (your )?text here)[\s.…–—-]*$/i;
 /** Text that is on the page for screen readers or as live status, never a visible question. */
 const NOT_SHOWN = "[data-testid='screen-reader-only'], [class*='sr-only' i], [class*='visually-hidden' i], [class*='visuallyhidden' i], [class*='screen-reader' i], [aria-hidden='true'], [role='alert'], [role='status'], [aria-live]";
+/** Inside a design system's search box for its own list ("<spl-dropdown-search>"), across shadow roots. */
+function inListSearch(el: Element): boolean {
+  for (let n: Element | null = el; n; ) {
+    if (/-(dropdown|select|list|menu)-search$/i.test(n.tagName)) return true;
+    n = n.parentElement ?? ((n.getRootNode() as ShadowRoot).host ?? null);
+  }
+  return false;
+}
+
 /** Site chrome around the form (language pickers, job search). */
 const CHROME = "nav, [role='navigation'], [role='search'], [role='banner'], [role='menubar'], [test-id='navigation-bar'], [data-automation-id='navigationContainer'], [data-automation-id='utilityButtonBar']";
 /** Traps for bots: a person never sees them, and filling one gets the application discarded. */
@@ -646,6 +655,10 @@ export function discoverFields(root: ParentNode): Field[] {
     // The response boxes CAPTCHA widgets keep in the page are not questions.
     if (/^[gh]-(re)?captcha-response/.test(el.getAttribute("name") || "") || /captcha-response/.test(String(el.className))) continue;
     if (tag === "INPUT" && (t === "search" || /^(q|query|search|keyword)s?$/i.test(el.name || "")) && el.getAttribute("role") !== "combobox") continue;
+    // The search box of a component's own list (SmartRecruiters' phone-country <spl-select>, whose <spl-dropdown-search>
+    // asks "Search by country/region or code"): part of that list, which is filled through its button. Taken for a field,
+    // it failed, and Sportradar, Mirantis and Versant stopped at "ready" instead of submitting (8 Nov 2026).
+    if (tag === "INPUT" && inListSearch(el)) continue;
 
     if (tag === "SELECT") {
       const sel = el as unknown as HTMLSelectElement;
