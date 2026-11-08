@@ -97,7 +97,8 @@
       "relatedToEmployee": "no",
       "conflictOfInterest": "no",
       "governmentEmployee": "no",
-      "previouslyEmployed": "no"
+      "previouslyEmployed": "no",
+      "aiPolicy": "yes"
     },
     "education": [
       {
