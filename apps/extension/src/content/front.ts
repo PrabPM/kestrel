@@ -110,8 +110,8 @@ export const PRESS_WAITS = { off: 6000, offFront: 20_000, move: 15_000 };
 export async function pressNext(p: PressPage, f: Front, t = PRESS_WAITS): Promise<Pressed> {
   const before = p.step() ?? p.page();
   const errorsBefore = p.errors();
-  // (A tab brought forward can draw its step again from nothing: no step name meanwhile is not a new step.)
-  const moved = (front: boolean) => { const s = p.step(); return front ? !!s && s !== before : (s ?? p.page()) !== before; };
+  // (A Workday tab brought forward can draw its step again from nothing: no step name meanwhile is not a new step.)
+  const moved = (front: boolean) => { const s = p.step(); return front && p.workday ? !!s && s !== before : (s ?? p.page()) !== before; };
   const answered = (front: boolean) => { if (moved(front) || p.confirmed()) return true; const e = p.errors(); return !!e && e !== errorsBefore; };
   const next = () => { const b = p.button(); return b && b.kind === "next" ? b : null; };
   const on = () => { const b = next(); return !!b && !p.off(b.el); };
@@ -139,11 +139,13 @@ export async function pressNext(p: PressPage, f: Front, t = PRESS_WAITS): Promis
       if (!ok) { out.off = true; return out; }
     }
     await press();
-    if (!out.answered && p.workday && !out.fronted && f.hidden() && (await bringForward())) {
+    // Not Workday's alone: SmartRecruiters' one-click form stayed on its first page after Next in a tab Chrome was not
+    // drawing, and moved on when pressed in front (Sportradar, Mirantis, Versant, 8 Nov 2026).
+    if (!out.answered && !out.fronted && f.hidden() && (await bringForward())) {
       out.answered = !!(await waitFor(() => answered(true), t.move, 300));
     }
     // In front, still on the same step, and the button there to press: the earlier press did not take.
-    if (!out.answered && p.workday && out.fronted && out.presses < 2 && !moved(true) && (await waitFor(on, 3000, 300))) await press();
+    if (!out.answered && out.fronted && out.presses < 2 && !moved(true) && (await waitFor(on, 3000, 300))) await press();
     return out;
   } finally {
     if (out.fronted) await f.ask(false);
