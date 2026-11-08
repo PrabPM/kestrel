@@ -190,6 +190,34 @@ describe("Autopilot: hybrid and the schedule", () => {
     expect(byJob[low.job.id].holdReason).toBeUndefined();
   });
 
+  it("several at once: a run still being worked on is not lost, and a busy kind of site is passed over", async () => {
+    // The extension's lanes (owner, 8 Nov 2026: "can we deploy multiple agents to speed up the process").
+    const user = await makeUser();
+    currentUserId = user.id;
+    const db = await getDb();
+    const R = schema.autopilotRuns;
+    const { POST: next } = await import("@/app/api/ext/autopilot/next/route");
+    const jobs = (await feed(user)).jobs.slice(0, 3);
+    expect(jobs.length).toBe(3);
+    const old = new Date(Date.now() - 20 * 60_000);
+    const [slow] = await db.insert(R).values({ userId: user.id, jobId: jobs[0].job.id, url: "https://acme.wd5.myworkdayjobs.com/en-US/External/job/1", title: "Slow", company: "Acme", state: "running", createdAt: old, updatedAt: old }).returning();
+    await db.insert(R).values({ userId: user.id, jobId: jobs[1].job.id, url: "https://beta.wd1.myworkdayjobs.com/en-US/Careers/job/2", title: "Workday one", company: "Beta", createdAt: new Date(Date.now() - 60_000) });
+    await db.insert(R).values({ userId: user.id, jobId: jobs[2].job.id, url: "https://job-boards.greenhouse.io/gamma/jobs/3", title: "Greenhouse one", company: "Gamma" });
+    const ask = async (body: unknown) => (await (await next(new Request("http://app.test/api/ext/autopilot/next", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } }), undefined as never)).json()) as { run: { id: string; title: string } | null; waiting?: boolean };
+    const a = await ask({ busy: [slow.id], avoid: ["myworkdayjobs.com"] });
+    expect(a.run?.title).toBe("Greenhouse one"); // the older Workday posting was passed over…
+    const [still] = await db.select().from(R).where(eq(R.id, slow.id));
+    expect(still.state).toBe("running"); // …and the slow one, still being worked on, was not written off
+    const b = await ask({ busy: [slow.id, a.run!.id], avoid: ["myworkdayjobs.com"] });
+    expect(b).toMatchObject({ run: null, waiting: true }); // more in the queue, none for that lane
+    const c = await ask({ busy: [slow.id, a.run!.id], only: ["myworkdayjobs.com"] });
+    expect(c.run?.title).toBe("Workday one");
+    // Without `busy` (an older extension, one at a time) a run silent for ten minutes is lost, as before.
+    await ask({});
+    const [lost] = await db.select().from(R).where(eq(R.id, slow.id));
+    expect(lost.state).toBe("failed");
+  });
+
   it("the daily run is due once, at the set time, and queues the best new matches", async () => {
     const user = await makeUser({ autopilot: { schedule: { enabled: true, time: "09:00", count: 3 } } });
     currentUserId = user.id;

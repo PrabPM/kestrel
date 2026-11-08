@@ -78,6 +78,35 @@ describe("Workday's account pages (real markup)", () => {
     expect(pressed).toEqual([]);
   });
 
+  it("reads Workday's 'Account Activated' above the sign-in, after the emailed link, as good news, not a refusal (GHR, 8 Nov 2026)", () => {
+    const doc = gate("workday-sign-in", "https://ghr.wd1.myworkdayjobs.com/us-emplsv/login/ok");
+    const note = doc.createElement("div");
+    note.setAttribute("data-automation-id", "errorMessage");
+    note.textContent = "Account Activated";
+    doc.body.prepend(note);
+    const page = readAccountPage(doc, "workday")!;
+    expect([page.mode, page.error, page.awaitingEmail]).toEqual(["sign_in", "", false]);
+    // A real refusal still is one.
+    note.textContent = "Your account has not been verified. Verify your account before you sign in or request a verification email.";
+    expect(readAccountPage(doc, "workday")!.error).toMatch(/not been verified/);
+  });
+
+  it("finds the page's own way to ask for the confirmation email again, and only on a page that says the account is unconfirmed", () => {
+    const doc = gate("workday-sign-in", url);
+    expect(readAccountPage(doc, "workday")!.resend).toBeUndefined();
+    const alert = doc.createElement("div");
+    alert.setAttribute("data-automation-id", "errorMessage");
+    alert.textContent = "Verify your account before you sign in or request a verification email.";
+    const again = doc.createElement("button");
+    again.textContent = "Request a verification email";
+    doc.body.prepend(alert, again);
+    const page = readAccountPage(doc, "workday")!;
+    expect([page.awaitingEmail, page.resend]).toEqual([true, again]);
+    // A code page's "Resend code" is never it.
+    const code = new JSDOM(`<section><p>Enter the verification code we sent.</p><input autocomplete="one-time-code"><button>Resend code</button></section>`, { pretendToBeVisual: true }).window.document;
+    expect(readAccountPage(code, "oracle")?.resend).toBeUndefined();
+  });
+
   it("after a refused password on a site thought to have an account, goes on to Create Account once (the record may be stale: HP, 30 Oct 2026)", async () => {
     const doc = gate("workday-sign-in", url);
     const pressed = presses(doc);

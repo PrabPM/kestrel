@@ -139,6 +139,16 @@ export const ProfileSchema = z.object({
       conflictOfInterest: YesNo.nullable().default(null),
       /** "Have you been employed by the federal / U.S. government (in the last N years)?" Asked by procurement-minded employers. */
       governmentEmployee: YesNo.nullable().default(null),
+      /** "Have you ever been discharged, terminated or asked to resign from a position?" */
+      discharged: YesNo.nullable().default(null),
+      /** "Do you have a confidentiality / non-disclosure agreement with a current or former employer?" */
+      confidentiality: YesNo.nullable().default(null),
+      /** Accept a candidate arbitration agreement a form will not proceed without (Roblox). */
+      arbitration: YesNo.nullable().default(null),
+      /** May an employer use AI to screen or evaluate the application? yes = allow (and do not opt out). */
+      aiScreening: YesNo.nullable().default(null),
+      /** "Do you have a valid driver's license?" */
+      driversLicense: YesNo.nullable().default(null),
     })
     .prefault({}),
   /**
@@ -168,6 +178,10 @@ export const ProfileSchema = z.object({
       transgender: YesNoDecline.nullable().default(null),
       /** "How do you identify your sexual orientation?" Unset, it follows `lgbtq` (No → heterosexual, declined → declined). */
       orientation: Orientation.nullable().default(null),
+      /** What to answer where gender is declined but a required list offers no way to decline. Unset: the candidate chooses. */
+      genderIfRequired: z.enum(["male", "female", "non_binary"]).nullable().default(null),
+      /** The same for "Are you Hispanic or Latino?". */
+      hispanicIfRequired: YesNo.nullable().default(null),
       /** Age in years, for surveys that ask an age band; or "decline". Unset, it is declined when gender is. */
       age: z.union([z.literal("decline"), z.number().int().min(14).max(100)]).nullable().default(null),
     })

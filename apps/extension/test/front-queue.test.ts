@@ -1,0 +1,95 @@
+import { beforeAll, describe, expect, it } from "vitest";
+
+/**
+ * One Autopilot tab in front at a time (background.ts bringForward). A tab that came forward and then left without giving
+ * the window back (its page went to the account step's confirmation link; its application ended) held it on: every
+ * other tab's request then waited the full 45 s. 5 of the 6 stuck runs whose Save and Continue was off stopped 78.8 s
+ * after the press, which is 15 s + that 45 s + 3 s + 15 s (Sysco, Ensemble, Dataminr, Thyssenkrupp, Rgare, 8 Nov 2026).
+ */
+type Tab = { id: number; windowId: number; active: boolean };
+const tabs = new Map<number, Tab>();
+const session: Record<string, unknown> = {};
+const local: Record<string, unknown> = {};
+let onMessage: ((req: unknown, sender: unknown, reply: (r: unknown) => void) => boolean | void) | undefined;
+
+const event = () => ({ addListener: () => {}, removeListener: () => {} });
+const area = (store: Record<string, unknown>) => ({
+  get: async (k?: string | string[]) => Object.fromEntries((Array.isArray(k) ? k : k ? [k] : Object.keys(store)).map((x) => [x, store[x]])),
+  set: async (o: Record<string, unknown>) => { Object.assign(store, o); },
+  remove: async (k: string) => { delete store[k]; },
+});
+
+beforeAll(async () => {
+  Object.assign(globalThis, {
+    __DEFAULT_APP_ORIGIN__: "http://localhost:3000", __GOOGLE_CLIENT_ID__: "", __MAIL_STUB__: true,
+    chrome: {
+      runtime: { onMessage: { addListener: (fn: typeof onMessage) => { onMessage = fn; } }, onStartup: event(), onInstalled: event(), getManifest: () => ({ version: "0" }) },
+      alarms: { get: async () => null, create: async () => {}, clear: async () => true, onAlarm: event() },
+      storage: { session: area(session), local: area(local), onChanged: event() },
+      tabs: {
+        onRemoved: event(), onUpdated: event(),
+        query: async (q: { active?: boolean; windowId?: number }) => [...tabs.values()].filter((t) => t.windowId === q.windowId && (q.active === undefined || t.active === q.active)),
+        get: async (id: number) => { const t = tabs.get(id); if (!t) throw new Error(`No tab with id: ${id}`); return t; },
+        update: async (id: number, p: { active?: boolean }) => {
+          const t = tabs.get(id)!;
+          if (p.active) for (const o of tabs.values()) if (o.windowId === t.windowId) o.active = o.id === id;
+          return t;
+        },
+      },
+      declarativeNetRequest: { updateSessionRules: async () => {} },
+    },
+  });
+  await import("../src/background");
+});
+
+const lane = (tabId: number, id: string) => ({ run: { id, url: `https://t${tabId}.wd1.myworkdayjobs.com/x/apply`, title: "PM", company: "Acme" }, settings: {}, tabId, account: true, startedAt: Date.now() });
+const ask = (tabId: number, on: boolean) => new Promise<unknown>((resolve) => {
+  onMessage!({ type: "autopilot:front", on }, { tab: tabs.get(tabId) }, (r) => resolve((r as { data: unknown }).data));
+});
+
+describe("bringing an Autopilot tab forward", () => {
+  it("does not wait on a tab whose application is over, and still gives the candidate's tab back", async () => {
+    for (const id of [1, 2, 3]) tabs.set(id, { id, windowId: 7, active: id === 1 });
+    session.autopilot = { running: true, note: "", done: 0, lanes: [lane(2, "a"), lane(3, "b")] };
+    expect(await ask(2, true)).toBe(true); // tab 2 in front; the candidate was on tab 1
+    expect(tabs.get(2)!.active).toBe(true);
+    // Tab 2's page went to the account confirmation link without giving the window back, and its run then ended.
+    session.autopilot = { running: true, note: "", done: 1, lanes: [lane(3, "b")] };
+    const t0 = Date.now();
+    expect(await ask(3, true)).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(tabs.get(3)!.active).toBe(true);
+    await ask(3, false);
+    expect(tabs.get(1)!.active).toBe(true);
+  });
+
+  it("does not wait on a tab that was closed", async () => {
+    tabs.clear();
+    for (const id of [1, 4, 5]) tabs.set(id, { id, windowId: 7, active: id === 1 });
+    session.autopilot = { running: true, note: "", done: 0, lanes: [lane(4, "c"), lane(5, "d")] };
+    await ask(4, true);
+    tabs.delete(4);
+    tabs.get(1)!.active = true;
+    const t0 = Date.now();
+    await ask(5, true);
+    expect(Date.now() - t0).toBeLessThan(2000);
+    await ask(5, false);
+  });
+
+  it("still waits for a tab at work in front to give the window back", async () => {
+    tabs.clear();
+    for (const id of [1, 6, 8]) tabs.set(id, { id, windowId: 7, active: id === 1 });
+    session.autopilot = { running: true, note: "", done: 0, lanes: [lane(6, "e"), lane(8, "f")] };
+    await ask(6, true);
+    let second = false;
+    const waiting = ask(8, true).then(() => { second = true; });
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(second).toBe(false);
+    expect(tabs.get(6)!.active).toBe(true);
+    await ask(6, false);
+    await waiting;
+    expect(tabs.get(8)!.active).toBe(true);
+    await ask(8, false);
+    expect(tabs.get(1)!.active).toBe(true);
+  });
+});

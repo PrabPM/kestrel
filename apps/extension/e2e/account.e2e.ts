@@ -30,6 +30,16 @@ const savePassword = async (context: BrowserContext, password: string) => {
   await page.getByText(/A job-site password is saved/).waitFor();
   await page.close();
 };
+/** The older password, for accounts made under it before: saved beside the job-site password, in the same popup. */
+const saveOlder = async (context: BrowserContext, older: string) => {
+  const sw = context.serviceWorkers()[0];
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${new URL(sw.url()).host}/popup.html`);
+  await page.getByTestId("account-fallback").fill(older);
+  await page.getByRole("button", { name: /Save older password|Replace older password/ }).click();
+  await page.getByText(/An older password is saved too/).waitFor();
+  await page.close();
+};
 /** Nothing is pressed: the extension meets the account page by itself. Resolves when it has stopped working on the page. */
 async function fillAndWait(page: Page) {
   // Either the form behind the account page gets filled, or the panel says why it stopped.
@@ -113,6 +123,41 @@ try {
   const why = await gateNote(page);
   check("the panel says why", /did not accept your saved email and password/i.test(why), why);
   check("…without showing the password", !why.includes(password));
+  eq("the form was not filled", (await info(page)).firstName, "");
+  await page.close();
+
+  console.log("\n5b. The older password is saved too: one sign-in with it, once the site says the account exists");
+  await saveOlder(context, password);
+  page = await context.newPage();
+  await page.goto(`${BASE}?account=1`);
+  await fillAndWait(page);
+  a = await acct(page);
+  eq("create refused (it exists), the job-site password refused, then signed in with the older one", [a.created, a.refused, a.signedIn], [0, 2, 1]);
+  eq("…and the form behind it was filled", (await info(page)).firstName, "Maya");
+  await page.waitForTimeout(3500); // the tab tells the extension it is through once the form has stayed a form
+  const kept = await context.serviceWorkers()[0].evaluate(async () => ((await chrome.storage.local.get("account")).account as { fallbackSites?: Record<string, number> }).fallbackSites ?? {});
+  check("the site is remembered as one the older password gets into", !!kept["acme.wd5.myworkdayjobs.com"], JSON.stringify(Object.keys(kept)));
+  await page.close();
+
+  console.log("\n5c. Next visit: the older password goes first there, and nothing is refused");
+  page = await context.newPage();
+  await page.goto(`${BASE}?account=1`);
+  await fillAndWait(page);
+  a = await acct(page);
+  eq("signed in once, nothing created, nothing refused", [a.signedIn, a.created, a.refused], [1, 0, 0]);
+  eq("the form was filled", (await info(page)).firstName, "Maya");
+  await page.close();
+
+  console.log("\n5d. An older password that is not the account's either: each tried as before, then a clear stop");
+  await saveOlder(context, made());
+  page = await context.newPage();
+  await page.goto(`${BASE}?account=1`);
+  await fillAndWait(page);
+  a = await acct(page);
+  eq("nothing signed in, nothing created", [a.signedIn, a.created], [0, 0]);
+  const neither = await gateNote(page);
+  check("the panel says neither password was accepted", /Neither of your saved passwords was accepted/.test(neither), neither);
+  check("…without showing either password", !neither.includes(password));
   eq("the form was not filled", (await info(page)).firstName, "");
   await page.close();
 

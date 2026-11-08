@@ -51,6 +51,22 @@ async function render() {
     el("button", saved ? "Replace" : "Save in this browser", "", async () => { if (!box.value) return; await send({ type: "account:set", password: box.value }); void render(); }),
     ...(saved ? [el("button", "Remove saved password", "link", async () => { await send({ type: "account:clear" }); void render(); })] : []),
   );
+  // An older password, for accounts made under it long ago (17 Workday sites turned the job-site password down, 8 Nov 2026).
+  if (saved) {
+    const older = acct.data.fallback;
+    const box2 = document.createElement("input");
+    Object.assign(box2, { type: "password", autocomplete: "new-password", placeholder: older ? "Replace the older password" : "Older password (optional)" });
+    box2.setAttribute("data-testid", "account-fallback");
+    const said = el("p", "", "mute");
+    const set = async (fallback: string) => { const r = await send({ type: "account:set", fallback }); if (r.ok) void render(); else said.textContent = r.error; };
+    app.append(
+      el("p", `${older ? `An older password is saved too${acct.data.fallbackSites ? ` (it got through on ${acct.data.fallbackSites} site${acct.data.fallbackSites === 1 ? "" : "s"})` : ""}.` : "Accounts made long ago with another password? Save that one too."} Kestrel tries it once per site, on the site's sign-in, where the job-site password was turned down on an account that already existed (and first there, once it has got in). Never for a new account.`, "mute"),
+      box2,
+      el("button", older ? "Replace older password" : "Save older password", "", () => { if (box2.value) void set(box2.value); }),
+      ...(older ? [el("button", "Remove older password", "link", () => void set(""))] : []),
+      said,
+    );
+  }
   await gmailSection();
   app.append(el("button", "Disconnect", "link", async () => { await send({ type: "disconnect" }); void render(); }));
 }

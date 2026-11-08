@@ -1,17 +1,1358 @@
 [
   {
+    "question": ". Are you available to work during the US timezone required for this position?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Address",
+    "answer": "1264 Barnes St NW, Atlanta, Georgia 30318, United States",
+    "kind": "choice"
+  },
+  {
+    "question": "Address 2",
+    "answer": "1264 Barnes St NW, Atlanta, Georgia 30318, United States",
+    "kind": "text"
+  },
+  {
+    "question": "Address 3",
+    "answer": "1264 Barnes St NW, Atlanta, Georgia 30318, United States",
+    "kind": "text"
+  },
+  {
+    "question": "Address Line 2",
+    "answer": "1264 Barnes St NW, Atlanta, Georgia 30318, United States",
+    "kind": "text"
+  },
+  {
+    "question": "Address line 3",
+    "answer": "1264 Barnes St NW, Atlanta, Georgia 30318, United States",
+    "kind": "text"
+  },
+  {
+    "question": "Applicant Privacy Statement",
+    "answer": "By clicking this box and submitting your application, you consent to our Applicant Privacy Statement.; By clicking this box and submitting your application, you consent to Strider Technologies conducting third-party background checks and utilizing advanced tools to assess potential risks as part of your application process.",
+    "kind": "choice"
+  },
+  {
+    "question": "Are you Indigenous?",
+    "answer": "Prefer not to answer",
+    "kind": "choice"
+  },
+  {
+    "question": "Are you a current contractor for Lucid, or any of its entities?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Are you able to work from Ramp’s New York City or San Francisco office?",
+    "answer": "Yes — New York City",
+    "kind": "choice"
+  },
+  {
+    "question": "Are you at years 18 years of age?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Are you available to attend an in-person interview if requested as part of the hiring process?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Are you currently (or previously) engaged with Pebl or its affiliate partners/clients as an employee, supported employee or any engagement type?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Are you currently located in Chicago?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Are you in the USA or Canada",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Are you local to Los Angeles and willing to work in our Playa Vista HQ office 3 days a week? (Tuesday, Wednesday, & Thursday)",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Are you located in San Francisco or New York City?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Are you located in eastern time zone?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Are you okay to keep your candidate data for 2 years?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Are you open to helping clients with standard virtual assistant/admin tasks in addition to the specialized tasks associated with this role?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Are you willing and able to travel domestically and internationally periodically to support customer engagements, partners, and internal teams?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Are you willing to take on additional responsibilities and allow your role to evolve based on your skillset, previous experience, and the needs of the client to ensure a successful working relationship?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Are your salary expectations aligned with the posted range for this role?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "At the time of application, are you 18+ years of age?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Based on your current impression, how would you rate Plaid’s position in AI compared to other tech companies?",
+    "answer": "N/A - Not enough information on Plaid's AI work to say",
+    "kind": "choice"
+  },
+  {
+    "question": "Be advised that if a job offer is extended, it may be submitted to you electronically and delivered to the email address you have provided while registering. Please indicate if this is acceptable to y",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "CERTIFICATION: By initialing below, you hereby agree that all information you provided on this application is true and complete.",
+    "answer": "PSA",
+    "kind": "text"
+  },
+  {
+    "question": "Can you complete the pre-employment hiring process (including completing an employment application, any required testing or interviewing) with or without reasonable accommodation?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Can you generally work 9am–7pm, including occasional late customer meetings or deadlines and work lunches or dinners? Wonderschool covers travel home when you work late.",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Can you start full-time on 2 February 2027?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Category",
+    "answer": "Prefer not to answer",
+    "kind": "choice"
+  },
+  {
+    "question": "City",
+    "answer": "Atlanta, GA",
+    "kind": "text"
+  },
+  {
+    "question": "County",
+    "answer": "Fulton",
+    "kind": "choice"
+  },
+  {
+    "question": "County/Borough",
+    "answer": "Fulton",
+    "kind": "choice"
+  },
+  {
+    "question": "Current and past performance within SEI may be assessed for readiness and role suitability. Performance evaluation may include, but is not limited to, mid-year and annual reviews, performance metrics,",
+    "answer": "Not applicable, I am not a prior worker",
+    "kind": "choice"
+  },
+  {
+    "question": "Current/Last Company",
+    "answer": "WebMD",
+    "kind": "text"
+  },
+  {
+    "question": "Do yo have experience with product analytics, experimentation, A/B testing or product measurement?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you consider yourself a member of the Lesbian, Gay or Bisexual (LGB) community?",
+    "answer": "I don't wish to answer",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you currently have the appropriate State Insurance License?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you currently have, or do you anticipate having, any outside employment, consulting, or advisory commitments outside of TRM Labs? If \"Yes\", please review our Outside Work and Advisory Policy.",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you currently live in California, Hawaii, New Jersey, New York, Pennsylvania, Rhode Island, Washington, DC, Alaska, Washington or outside of the US?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you currently reside within Canada?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you currently reside within the continental United States?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have 2+ years of experience in driving rigorous prioritization processes?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have 3-5+ years of experience in a Product Management or adjacent role?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have 5+ years of experience leading cross-functional work?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have a foundational understanding of software development and technology concepts?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have a minimum of 3 years of product management experience?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have any particular salary expectations?",
+    "answer": "175000",
+    "kind": "text"
+  },
+  {
+    "question": "Do you have at least 3+ years of core product management experience?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have at least one year of experience in product management, product ownership, technical product management or a related product delivery role in school, internships or professional work?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have both an Engineering and Product Management background?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have experience in Supply Chain/Logistics industry?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have experience using Teamworks?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have experience with AI Security products or adding AI security related features into products?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have experience with e-commerce, digital commerce, online purchasing journeys or conversion optimization?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have hands-on experience building or specifying products that use AI agents?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have more than 2 years recent experience working in financial crime systems?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have more than 4 years working directly as a Product Manager?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have prior experience prospecting or selling into AI, robotics, autonomous systems, or other deep-tech companies?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have prior experience prospecting or selling into healthcare or life sciences organizations such as health systems, pharma, biotech, medtech, payers, or digital health companies?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you have school based experience?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Do you want to work in a 100% remote environment on a long-term basis?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Does the posted salary range match your requirements? What are you expecting in a full-time base salary?",
+    "answer": "150000-200000",
+    "kind": "text"
+  },
+  {
+    "question": "Earliest month you'd be able to join",
+    "answer": "December 2026",
+    "kind": "text"
+  },
+  {
+    "question": "Education: In the event this job requires a specific education degree, failure to provide education details may disqualify you from further consideration. Do you have a completed education degree or d",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Education: School/Institution Name (please enter N/A if ‘No’ is selected)",
+    "answer": "Georgia Institute of Technology",
+    "kind": "text"
+  },
+  {
+    "question": "For compliance with Federal and State Business Transparency Laws such as the Federal Sunshine Act, please inform BD if you are currently a physician licensed to practice medicine (MD, DO, Dentist, Den",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "For each day you've selected above, indicate hours you are available to work (For example, Mon-Fri 8-5; Sat 8-1; Sun Noon - 5):",
+    "answer": "Mon-Fri, any hours including occasional evenings",
+    "kind": "text"
+  },
+  {
+    "question": "Has software you built or helped build generated more than $100 in sales?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Have you already left Active Duty, or will you leave Active Duty in the near future by separation with a favorable characterization of discharge OR return to part-time service in the Guard/Reserve? Ap",
+    "answer": "Not Applicable",
+    "kind": "choice"
+  },
+  {
+    "question": "Have you been the product manager over SaaS products, in the identity security space?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Have you been the product manager over endpoint security products, EDR, ITDR, XDR, or other detection response products?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Have you built or owned products used by clinicians, care teams, or healthcare operations staff?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Have you led a service management (ITSM or ESM) implementation or migration through go-live?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Have you owned a product with an API or developer-facing interface from spec through launch?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Have you previously held a position at Socure?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Have you previously interviewed for a role at Teamworks or a Teamworks acquired company?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Have you worked at 1 or more of the following companies within the last 12 months? Accenture Dentsu International/Merkle Publicis Groupe/Epsilon Experian Marketing Services Citi",
+    "answer": "I have not worked at one of these companies.",
+    "kind": "choice"
+  },
+  {
+    "question": "Have you worked cross-functionally with engineering, design, and customer success teams in an agile environment.?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Have you worked on a consortium, data cooperative, or data-exchange product, where multiple organizations share data?",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "Have you worked on a product involving FDA, HIPAA, medical devices, privacy regulations, or another highly regulated environment?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Have you worked on products in fintech, financial crime, identity, or data platforms?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Have you worked with products involving machine learning, algorithms, computer vision, facial recognition, voice technology, sensors, or similar advanced technology?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "High Performance Environment: TRM is a high intensity, high ownership company. We move with urgency, solve hard problems, and maintain exceptionally high standards. The work is demanding, the pace is",
+    "answer": "I have read and understand the expectations of working at TRM. I understand this is a high intensity, high ownership env",
+    "kind": "choice"
+  },
+  {
+    "question": "Home Address - Line 1",
+    "answer": "1264 Barnes St NW",
+    "kind": "text"
+  },
+  {
+    "question": "Home Address - Line 2",
+    "answer": "1264 Barnes St NW, Atlanta, Georgia 30318, United States",
+    "kind": "text"
+  },
+  {
+    "question": "How Did You Hear About Us?",
+    "answer": "LinkedIn",
+    "kind": "choice"
+  },
+  {
+    "question": "How comfortable are you working on highly technical product areas and informing design decisions (e.g., APIs, data models, integrations)?",
+    "answer": "Somewhat comfortable",
+    "kind": "choice"
+  },
+  {
+    "question": "How did you find out about this job?",
+    "answer": "LinkedIn",
+    "kind": "choice"
+  },
+  {
+    "question": "How have you used AI/LLMs in your product work? (select all that apply)",
+    "answer": "Led development of AI-enabled product features; Integrated AI into software development workflows or internal tools",
+    "kind": "choice"
+  },
+  {
+    "question": "How many years of experience do you have?",
+    "answer": "5-10",
+    "kind": "choice"
+  },
+  {
+    "question": "How many years of product management experience do you have",
+    "answer": "3-4 years",
+    "kind": "choice"
+  },
+  {
+    "question": "How many years of professional product management experience do you have?",
+    "answer": "3-4 years",
+    "kind": "choice"
+  },
+  {
+    "question": "I identify as:",
+    "answer": "I don't wish to answer",
+    "kind": "choice"
+  },
+  {
+    "question": "If 'Pebl Employee' is selected as the above, please provide the employee name.",
+    "answer": "NA",
+    "kind": "text"
+  },
+  {
+    "question": "If referred by a Verifone employee, please let us know who referred you?",
+    "answer": "NA",
+    "kind": "text"
+  },
+  {
+    "question": "If selected for a follow-up interview, are you willing to do a trial project?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "If you are based in the US, what city/metro area do you reside in or closest to?",
+    "answer": "Atlanta, Georgia, United States",
+    "kind": "text"
+  },
+  {
+    "question": "If you were introduced to Weave by a current employee and would like to be considered a referral, the employee must submit you as a referral in Ashby.",
+    "answer": "LinkedIn",
+    "kind": "choice"
+  },
+  {
+    "question": "In what industry was your most recent employment?",
+    "answer": "Healthcare",
+    "kind": "choice"
+  },
+  {
+    "question": "Location",
+    "answer": "Atlanta, GA",
+    "kind": "text"
+  },
+  {
+    "question": "Location Preference",
+    "answer": "Atlanta , GA | Any Location",
+    "kind": "choice"
+  },
+  {
+    "question": "Name of Latest Employer",
+    "answer": "WebMD",
+    "kind": "choice"
+  },
+  {
+    "question": "Please add where you are based",
+    "answer": "Atlanta, Georgia, United States",
+    "kind": "choice"
+  },
+  {
+    "question": "Please identify your highest COMPLETED degree.",
+    "answer": "Master's degree",
+    "kind": "text"
+  },
+  {
+    "question": "Please mention your Top 5 programming skills.",
+    "answer": "Python, SQL, React, FastAPI, Docker",
+    "kind": "text"
+  },
+  {
+    "question": "Please mention your relevant years of experience.",
+    "answer": "4 Years",
+    "kind": "choice"
+  },
+  {
+    "question": "Please provide your current home address.",
+    "answer": "1264 Barnes St NW, Atlanta, Georgia 30318, United States",
+    "kind": "text"
+  },
+  {
+    "question": "Please review and acknowledge BeyondTrust's",
+    "answer": "Acknowledge/Confirm",
+    "kind": "choice"
+  },
+  {
+    "question": "Please select the location you'll work from",
+    "answer": "SF",
+    "kind": "choice"
+  },
+  {
+    "question": "Please select the option 'I read this' below",
+    "answer": "I read this",
+    "kind": "choice"
+  },
+  {
+    "question": "Please select your Walmart Associate Status/Affiliation:",
+    "answer": "Have never been an employee of Walmart Inc or any of its subsidiaries",
+    "kind": "choice"
+  },
+  {
+    "question": "Please select your age category:",
+    "answer": "18 years of age and Over",
+    "kind": "choice"
+  },
+  {
+    "question": "Please select your location preference.",
+    "answer": "San Francisco, CA",
+    "kind": "choice"
+  },
+  {
+    "question": "Preferred Location",
+    "answer": "San Francisco HQ",
+    "kind": "choice"
+  },
+  {
+    "question": "Remote work",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Rho has offices in NYC, San Francisco, Salt Lake City, and Belgrade (Serbia).",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "San Francisco, CA New York City, NY Seattle, WA Miami, FL",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "San Francisco, CANew York City, NYSeattle, WAMiami, FL",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "School or University",
+    "answer": "Georgia Institute of Technology",
+    "kind": "text"
+  },
+  {
+    "question": "Select your highest level of conferred degree. If education is required or preferred in the job description, copies of unofficial transcripts must be attached to the prior resume section.",
+    "answer": "Master’s",
+    "kind": "choice"
+  },
+  {
+    "question": "State/Province",
+    "answer": "Georgia",
+    "kind": "choice"
+  },
+  {
+    "question": "Street and House Number",
+    "answer": "1264 Barnes St NW",
+    "kind": "text"
+  },
+  {
+    "question": "This is a hybrid role, working out of our Boston, MA office 4 days per week. Does this setup align to the working environment you are seeking in your next opportunity?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "This remote role requires being physically located in the US. For tax purposes, please share the location you would be working from.",
+    "answer": "Atlanta, Georgia, USA",
+    "kind": "choice"
+  },
+  {
+    "question": "This role requires in-person attendance in Overland Park, KS for interviews, orientation, and quarterly meetings. Do you currently reside in the U.S. and can attend onsite as needed?",
+    "answer": "Yes, I currently live in the US, and can attend in person onsite",
+    "kind": "choice"
+  },
+  {
+    "question": "Unfortunately we are unable to hire employees residing in these states.",
+    "answer": "No",
+    "kind": "choice"
+  },
+  {
+    "question": "We are filling this position in Santa Barbara, CA or Seattle, WA, and relocation assistance is not provided. Are you able to attend interviews and work in a hybrid onsite/remote model in Santa Barbara",
+    "answer": "Yes",
+    "kind": "text"
+  },
+  {
+    "question": "We are filling this position in Santa Barbara, CA or Seattle, WA, and relocation assistance is not provided. Are you able to attend interviews and work in a hybrid onsite/remote model in Santa Barbara or Seattle if selected?",
+    "answer": "Yes",
+    "kind": "text"
+  },
+  {
+    "question": "We’re an in-person team and do our best work together at our office in the San Francisco Bay Area. We’d love to hear from you whether or not you’re local today.",
+    "answer": "I’m not local now, but I’m open to relocating.",
+    "kind": "choice"
+  },
+  {
+    "question": "What are your base salary requirements? This role comes with a performance bonus (based on company performance), full comprehensive benefits in line with industry standards, and it is 100% remote work",
+    "answer": "175000",
+    "kind": "text"
+  },
+  {
+    "question": "What are your base salary requirements? This role comes with a performance bonus (based on company performance), full comprehensive benefits in line with industry standards, and it is 100% remote working normal business hours in your time zone (North American Times)",
+    "answer": "175000",
+    "kind": "text"
+  },
+  {
+    "question": "What are your total annual salary requirements, including bonus or other forms of compensation? Please include a specific number or range.",
+    "answer": "$150,000–$200,000 USD base salary per year.",
+    "kind": "text"
+  },
+  {
+    "question": "What days of the week are you available to work? (Check all that apply.)",
+    "answer": "Monday | Tuesday | Wednesday | Thursday | Friday",
+    "kind": "choice"
+  },
+  {
+    "question": "What experience level do you have for this position?",
+    "answer": "2-4 years",
+    "kind": "choice"
+  },
+  {
+    "question": "What is the notice period you would need to give your current employer?",
+    "answer": "2 weeks",
+    "kind": "text"
+  },
+  {
+    "question": "What is your current availability to start?",
+    "answer": "Within 3–4 weeks",
+    "kind": "choice"
+  },
+  {
+    "question": "What is your current home address?",
+    "answer": "1264 Barnes St NW, Atlanta, Georgia 30318, United States",
+    "kind": "text"
+  },
+  {
+    "question": "What is your current location",
+    "answer": "Atlanta, Georgia, USA",
+    "kind": "text"
+  },
+  {
+    "question": "What is your current location? Are you open to relocation to our Chicago office (relocation support provided)?",
+    "answer": "Atlanta, Georgia, United States",
+    "kind": "text"
+  },
+  {
+    "question": "What is your current notice period (if applicable)?",
+    "answer": "1-2 weeks",
+    "kind": "choice"
+  },
+  {
+    "question": "What is your desired salary range for this role, including base and any variable or on-target earnings?",
+    "answer": "$150,000 to $200,000 base salary per year (USD).",
+    "kind": "text"
+  },
+  {
+    "question": "What is your highest level of completed education?",
+    "answer": "Master’s Degree",
+    "kind": "choice"
+  },
+  {
+    "question": "What is your highest level of education?",
+    "answer": "College Degree",
+    "kind": "choice"
+  },
+  {
+    "question": "What is your salary requirement for this type of role? (Number only please)",
+    "answer": "150000",
+    "kind": "text"
+  },
+  {
+    "question": "What is your state of residence within the United States?",
+    "answer": "Georgia",
+    "kind": "text"
+  },
+  {
+    "question": "What is your work location",
+    "answer": "Atlanta, GA",
+    "kind": "text"
+  },
+  {
+    "question": "What location do you plan to work from?",
+    "answer": "Atlanta, Georgia, USA",
+    "kind": "choice"
+  },
+  {
+    "question": "What team are you interested in?",
+    "answer": "Product & Program",
+    "kind": "choice"
+  },
+  {
+    "question": "What type of role are you seeking?",
+    "answer": "Hybrid",
+    "kind": "choice"
+  },
+  {
+    "question": "What types of products have you worked on? (Select all that apply)",
+    "answer": "AI-assisted tools; Internal operational tools; Platforms / infrastructure",
+    "kind": "choice"
+  },
+  {
+    "question": "WhatsApp",
+    "answer": "No - I do not consent to receiving WhatsApp messages",
+    "kind": "choice"
+  },
+  {
+    "question": "When are you available to start?",
+    "answer": "4 Weeks",
+    "kind": "choice"
+  },
+  {
+    "question": "When will you be available to work as a full-time, permanent employee? Full-time means working 40 hours per week while being based in our San Mateo, CA headquarters.",
+    "answer": "Winter 2026",
+    "kind": "choice"
+  },
+  {
+    "question": "Which AI capabilities have you deployed in a service desk? (Select all that apply)",
+    "answer": "Agent assist.; Knowledge and analytics.",
+    "kind": "choice"
+  },
+  {
+    "question": "Which best describes the most advanced stage of a technical data product you personally owned?",
+    "answer": "Launched to external customers, then owned adoption, measurement, and further improvements",
+    "kind": "choice"
+  },
+  {
+    "question": "Which best describes your experience owning a B2B SaaS product used by external customers?",
+    "answer": "Owned strategy, discovery, prioritization, delivery, and post-launch adoption",
+    "kind": "choice"
+  },
+  {
+    "question": "Which best describes your experience with soccer products or soccer data?",
+    "answer": "No experience working with soccer products, soccer data, or other sports data products",
+    "kind": "choice"
+  },
+  {
+    "question": "Which industries have you worked in? (Select all that apply.)",
+    "answer": "IT/Tech",
+    "kind": "choice"
+  },
+  {
+    "question": "Which location are you applying for?",
+    "answer": "Remote US",
+    "kind": "choice"
+  },
+  {
+    "question": "Which of these fields have you worked in?",
+    "answer": "None",
+    "kind": "choice"
+  },
+  {
+    "question": "Which office are you applying to? (Select both if appropriate)",
+    "answer": "San Francisco HQ - 181 Fremont Street",
+    "kind": "choice"
+  },
+  {
+    "question": "Which problem area(s) do you have experience with? (Select all that apply)",
+    "answer": "Building unified single sources of truth from fragmented tools; Automating and designing efficient workflows for operational teams",
+    "kind": "choice"
+  },
+  {
+    "question": "Which product area are you most interested in exploring at Ashby?",
+    "answer": "AI Platform",
+    "kind": "choice"
+  },
+  {
+    "question": "Who referred you to this position? Enter their first and last name here.",
+    "answer": "No",
+    "kind": "text"
+  },
+  {
+    "question": "Why are you interested in Runpod?",
+    "answer": "Product & Program",
+    "kind": "text"
+  },
+  {
+    "question": "Why are you interested in working at Plaid? Select all that apply.",
+    "answer": "Passion for Fintech Industry",
+    "kind": "choice"
+  },
+  {
+    "question": "Will you return to school for at least one more term after this internship?",
+    "answer": "No",
+    "kind": "text"
+  },
+  {
+    "question": "Wing Assistants are enrolled in a screen monitoring program for Quality Assurance purposes. Are you okay with this arrangement?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Would you be willing to make phone calls on behalf of the client, as needed, if required?",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "Years of product or program management experience",
+    "answer": "3-4 years",
+    "kind": "text"
+  },
+  {
+    "question": "Your response will not impact your consideration for this position; however, dogfooding is a requirement for everyone once they join Kraken, so get started today!",
+    "answer": "Yes",
+    "kind": "choice"
+  },
+  {
+    "question": "ZIP Code",
+    "answer": "30318",
+    "kind": "choice"
+  },
+  {
+    "company": "Abundant",
+    "question": "Anything else you'd like to share?",
+    "answer": "I am a senior product manager with 5 years of experience, currently at WebMD. I hold Master of Science in Computer Science (AI Specialization) (Georgia Institute of Technology) and Master of Business Administration in Marketing (Faculty of Management Studies (FMS), University of Delhi).",
+    "kind": "text"
+  },
+  {
+    "company": "Acme",
+    "question": "Tell us about a project you are proud of.",
+    "answer": "At WebMD I work on data products and onboarding. Earlier, at Paytm, I managed 2 PMs and 1 Data Analyst. Led requirement gathering, sprint planning, OKRs and stakeholder alignment.",
+    "kind": "text"
+  },
+  {
+    "company": "Acme",
+    "question": "Why do you want to work at Acme?",
+    "answer": "I am applying for Forward Deployed Engineer, Enterprise AI because it is the work I have been doing and want to keep doing: as Senior Product Manager at WebMD, I work on data products and onboarding. The posting's emphasis on stakeholder management matches where I have spent the last 5 years. My Master of Science in Computer Science (AI Specialization) (Georgia Institute of Technology) and Master of Business Administration in Marketing (Faculty of Management Studies (FMS), University of Delhi) lets me work with both engineering and the business, which is what this role at Acme asks for.",
+    "kind": "text"
+  },
+  {
+    "company": "Aditude",
+    "question": "Why would you like to join the Aditude team?",
+    "answer": "Aditude's in-app work sits where publisher revenue depends on pricing and measurement, which is the part of my work I know best. At Paytm I owned the pricing engine for 30M merchants and $440M in annual revenue streams, and I built charging solutions for BNPL and super-premium cards that added about $0.5M in annualized profit. I use SQL on large merchant datasets and have run A/B tests, so I make product decisions from the numbers. I have not worked in mobile gaming or ad SDKs, so I would need to learn your publishers and mediation stack first.",
+    "kind": "text"
+  },
+  {
+    "company": "Adyen",
+    "question": "Please describe your motivation for applying to this specific role",
+    "answer": "I want to move into card issuing, where the decisions I have made on payments economics and reconciliation apply directly. At Paytm I owned the pricing engine for 30M merchants, including charging for BNPL and super-premium cards, launched RuPay card journeys, and built a rule-based interchange cost and reconciliation system that processed $320M. I also led the central system of record for 30M accounts, which handled 80K+ daily back-office workflows. I have not worked on disputes or card issuing directly, so I would start by learning Servicing's dispute and program workflows with your Operations and Compliance teams.",
+    "kind": "text"
+  },
+  {
+    "company": "Ashby",
+    "question": "Describe something you learned directly from customers (not a dashboard, sales request, or Fullstory session) that changed what your team built. What did you hear? What did you do differently as a result, and what was the impact?",
+    "answer": "I ran more than 60 interviews with merchants in three verticals: online education apps, SIP investment platforms and dating apps. Nobody had asked for recurring billing, and support tickets showed no pattern. Every merchant described a manual workaround to charge their customers monthly, and I learned what they would pay for a clean automated version. Because those interviews were qualitative and I had no hard demand data, I did not ask for a full build. I proposed a 5-merchant pilot costing 2 engineer-weeks, which validated the charging logic end to end before the full build was approved. All three target categories adopted the product, creating $2M in new annual revenue.",
+    "kind": "text"
+  },
+  {
+    "company": "Ashby",
+    "question": "Describe the product decision you are most proud of. What was the problem, what did you personally decide or do, and how do you know it worked?",
+    "answer": "At Paytm I led the migration of merchant onboarding from Salesforce to a custom onboarding engine that acquires about 2.5M merchants a year. The migration eliminated $540K in licensing costs and reduced fraud by 60%, and those two measured results are how I know it worked.",
+    "kind": "text"
+  },
+  {
+    "company": "Ashby",
+    "question": "What excites you about the opportunity to work at Ashby?",
+    "answer": "Ashby is building a multi-product platform, and the AI Platform scope, including the Ashby Assistant and MCP, lines up with work I have shipped. At Paytm I launched an internal LLM operations assistant built on MCP-compliant tool APIs and deployed as a Slack bot for 180 merchant operations agents, which cut average handling time from 12 minutes to 3.5. I have also built churn scoring that triggered a LangChain and RAG-based workflow, and I build hands-on with React and FastAPI. I want to help define the shared AI primitives that let product teams ship on top.",
+    "kind": "text"
+  },
+  {
+    "company": "Bedrock Robotics Inc",
+    "question": "Why are you interested in Bedrock Robotics?",
+    "answer": "I have no robotics or construction-autonomy background, so I want to be plain about that. My closest work is LLM agents at Paytm. I led product design for BOSS-GPT, an internal assistant for 180 merchant operations agents in Slack. I kept its role bounded: read-only tools, cited sources, masked merchant PII, and a log of every interaction. Handling time fell from 12 minutes to 3.5 minutes, and 64% of queries were resolved without further agent action. I also led the design of a nightly retention agent behind a human review gate, which reached 78% 30-day retention against 61% in a 500-merchant pilot with matched controls. The part of this role I care about most is deciding when an agent should not be trusted, and a live fleet gives that question a physical ground truth.",
+    "kind": "text"
+  },
+  {
+    "company": "Blackbird Labs Inc",
+    "question": "Why are you interested in Blackbird Labs?",
+    "answer": "I am applying for Product Manager, Consumer because it is the work I have been doing and want to keep doing: as Senior Product Manager at WebMD, I own product outcomes end to end. The posting's emphasis on payments, fintech, roadmapping matches where I have spent the last 5 years. My Master of Science in Computer Science (AI Specialization) (Georgia Institute of Technology) and Master of Business Administration in Marketing (Faculty of Management Studies (FMS), University of Delhi) lets me work with both engineering and the business, which is what this role at Blackbird Labs Inc asks for.",
+    "kind": "text"
+  },
+  {
+    "company": "Bland",
+    "question": "Why are you a fit for this role?",
+    "answer": "I have led product on internal LLM tools, which is the closest experience I have to building for developers through an API. At Paytm I led product design for BOSS-GPT, an assistant that reached data only through MCP-compliant, read-only tool APIs and ran as a Slack bot for 180 merchant operations agents. Average handling time dropped from 12 minutes to 3.5. Earlier I built a tool-calling layer where an LLM answered analytics questions through pre-approved tools, which cut ad-hoc analysis from 3-5 days to 20-40 minutes. I have not built voice AI products, so the call side would be new to me. I build hands-on with React, FastAPI and Docker, and I want to shorten the path from a developer's first API call to a working agent.",
+    "kind": "text"
+  },
+  {
+    "company": "Clasp",
+    "question": "A participant’s eligibility changes mid-month, so they now qualify for a lower benefit amount. Before you’d let that change go live, what questions would you ask? Think about timing, payments already scheduled, and anything else in the system that might need to update.",
+    "answer": "I am a senior product manager with 5 years of experience, currently at WebMD. Most recently I work on data products and onboarding. I hold Master of Science in Computer Science (AI Specialization) (Georgia Institute of Technology) and Master of Business Administration in Marketing (Faculty of Management Studies (FMS), University of Delhi).",
+    "kind": "text"
+  },
+  {
+    "company": "Clasp",
+    "question": "Answer the following questions in 150-250 words: Tell us about a dashboard or analysis you built that people actually used. What question did it answer, what tools did you use (SQL, PostHog, Amplitude, Mixpanel, etc.), and how did you check that the numbers were right?",
+    "answer": "The dashboard that changed a decision was a merchant activation funnel I rebuilt in Looker during a BI proof of concept at Paytm. The question was where merchants stopped before they could turn on a new payment method. The funnel ran from app open, to the Payment Charges page view, to the instrument toggle click, to activation success. I defined each step as a dimension in LookML and measured the share of merchants who finished each step within a seven-day window. The breakdown showed that the roughly 80% drop-off at the My Settings step was concentrated in Android users on older app versions. That turned a vague conversion problem into a specific navigation bug. Engineering fixed it in one sprint, which addressed about 60% of the drop-off volume with little design effort. The lesson I took is that the segment cut mattered more than the headline rate, and that a funnel is only useful if it names the next fix. The main caveat is that this was a proof of concept, so I did not run it as a long-lived team dashboard.",
+    "kind": "text"
+  },
+  {
+    "company": "Clasp",
+    "question": "Describe a time a user or customer asked for one thing but actually needed something different. How did you work that out, and what happened next?",
+    "answer": "At WebMD I work on data products and onboarding. Earlier, at Paytm, I managed 2 PMs and 1 Data Analyst. Led requirement gathering, sprint planning, OKRs and stakeholder alignment.",
+    "kind": "text"
+  },
+  {
+    "company": "Clasp",
+    "question": "Pick a feature you shipped, supported or studied. How did you (or would you) define success before launch, and how did you tell a real result from noise afterward?",
+    "answer": "I shipped usage-based fee pricing for over 10 million mPOS devices at Paytm. Before launch, I defined success as higher merchant retention, with support tickets as the guardrail, and I set up a strict A/B test: a treatment cohort on usage-based fees and a control cohort on the legacy fixed rate. Both cohorts ran under the same seasonality and competitor activity, so outside noise hit both equally. The treatment showed a 1.3% retention improvement over control, and the change prevents about 120K device returns a year. I credit that 1.3% to the pricing change that was tested, not to the churn-scoring model that picks who gets offers, since the charging itself runs on deterministic rules.",
+    "kind": "text"
+  },
+  {
+    "company": "Clasp Group",
+    "question": "Answer the following questions in 150-250 words: Tell us about a dashboard or analysis you built that people actually used. What question did it answer, what tools did you use (SQL, PostHog, Amplitude",
+    "answer": "The dashboard that changed a decision was a merchant activation funnel I rebuilt in Looker during a BI proof of concept at Paytm. The question was where merchants stopped before they could turn on a new payment method. The funnel ran from app open, to the Payment Charges page view, to the instrument toggle click, to activation success. I defined each step as a dimension in LookML and measured the share of merchants who finished each step within a seven-day window. The breakdown showed that the roughly 80% drop-off at the My Settings step was concentrated in Android users on older app versions. That turned a vague conversion problem into a specific navigation bug. Engineering fixed it in one sprint, which addressed about 60% of the drop-off volume with little design effort. The lesson I took is that the segment cut mattered more than the headline rate, and that a funnel is only useful if it names the next fix. The main caveat is that this was a proof of concept, so I did not run it as a long-lived team dashboard.",
+    "kind": "text"
+  },
+  {
+    "company": "Clasp Group",
+    "question": "How would your experience shape your work at Clasp? (150 words or less)",
+    "answer": "At Paytm I owned merchant onboarding, where I led the move from Salesforce to a custom onboarding engine that acquired about 2.5M merchants a year, and I built the activation journeys and funnels for our merchant products. That taught me to measure each step of a funnel and A/B test changes before scaling them, which is what I would bring to candidate activation, conversion and retention at Clasp. My background is payments and merchant onboarding rather than healthcare or recruiting, so I would learn the employer and student-loan context from your team and customers. I have managed PMs and a data analyst and run sprint planning and stakeholder alignment, which I expect to help on a two-sided platform that has to earn both candidate and employer trust.",
+    "kind": "text"
+  },
+  {
+    "company": "Clasp Group",
+    "question": "Pick a feature you shipped, supported or studied. How did you (or would you) define success before launch, and how did you tell a real result from noise afterward?",
+    "answer": "I shipped usage-based fee pricing for over 10 million mPOS devices at Paytm. Before launch, I defined success as higher merchant retention, with support tickets as the guardrail, and I set up a strict A/B test: a treatment cohort on usage-based fees and a control cohort on the legacy fixed rate. Both cohorts ran under the same seasonality and competitor activity, so outside noise hit both equally. The treatment showed a 1.3% retention improvement over control, and the change prevents about 120K device returns a year. I credit that 1.3% to the pricing change that was tested, not to the churn-scoring model that picks who gets offers, since the charging itself runs on deterministic rules.",
+    "kind": "text"
+  },
+  {
+    "company": "ClickUp",
+    "question": "Why did you decide to apply to this role at ClickUp?",
+    "answer": "I am applying for Senior Product Manager because it is the work I have been doing and want to keep doing: as Senior Product Manager at WebMD, I own product outcomes end to end. The posting's emphasis on figma, payments, roadmapping matches where I have spent the last 5 years. My Master of Science in Computer Science (AI Specialization) (Georgia Institute of Technology) and Master of Business Administration in Marketing (Faculty of Management Studies (FMS), University of Delhi) lets me work with both engineering and the business, which is what this role at ClickUp asks for.",
+    "kind": "text"
+  },
+  {
+    "company": "Exa",
+    "question": "What motivates you?",
+    "answer": "I am applying for Product Manager, Forward Deployed because it is the work I have been doing and want to keep doing: as Senior Product Manager at WebMD, I work on data products and onboarding. The posting's emphasis on roadmapping, retention, ai agents matches where I have spent the last 5 years. My Master of Science in Computer Science (AI Specialization) (Georgia Institute of Technology) and Master of Business Administration in Marketing (Faculty of Management Studies (FMS), University of Delhi) lets me work with both engineering and the business, which is what this role at Exa asks for.",
+    "kind": "text"
+  },
+  {
+    "company": "Exa",
+    "question": "What's something you worked on that you were proud of?",
+    "answer": "At WebMD I work on data products and onboarding. Earlier, at Paytm, I managed 2 PMs and 1 Data Analyst. Led requirement gathering, sprint planning, OKRs and stakeholder alignment.",
+    "kind": "text"
+  },
+  {
+    "company": "Exa",
+    "question": "Why are you interested in working at Exa? (can be short)",
+    "answer": "I am applying for Product Manager, Forward Deployed because it is the work I have been doing and want to keep doing: as Senior Product Manager at WebMD, I work on data products and onboarding. The posting's emphasis on roadmapping, retention, ai agents matches where I have spent the last 5 years. My Master of Science in Computer Science (AI Specialization) (Georgia Institute of Technology) and Master of Business Administration in Marketing (Faculty of Management Studies (FMS), University of Delhi) lets me work with both engineering and the business, which is what this role at Exa asks for.",
+    "kind": "text"
+  },
+  {
+    "company": "Gallup",
+    "question": "What are your career plans?",
+    "answer": "I am aiming for product management roles at the Product Manager, Senior Product Manager, Technical Product Manager and AI Product Manager levels. I want to keep building on the work I have done so far: owning roadmaps from discovery through launch, using data and experiments to set priorities, and working closely with engineers on technical products.",
+    "kind": "text"
+  },
+  {
+    "company": "Gen Digital",
+    "question": "What are your thoughts on the future of finance?",
+    "answer": "I think finance is moving into the product itself. Pricing, invoicing and reconciliation used to be spreadsheet work done after the money had moved. At Paytm, when I turned a $320M interchange cost center into an automated reconciliation system, it prevented $400K a year in fund losses that a manual check of the top 50 merchants could not see. The next step is letting software make routine decisions under clear rules, with a maker-checker approval so a person still owns the judgment calls. I expect that pattern to spread across consumer and small business finance, with AI handling triage and humans approving anything that moves money. That is the problem I would want to own at MoneyLion.",
+    "kind": "text"
+  },
+  {
+    "company": "Gen Digital Inc.",
+    "question": "Additional Information",
+    "answer": "I am a senior product manager with 5 years of experience, currently at WebMD. I hold Master of Science in Computer Science (AI Specialization) (Georgia Institute of Technology) and Master of Business Administration in Marketing (Faculty of Management Studies (FMS), University of Delhi).",
+    "kind": "text"
+  },
+  {
+    "company": "Gen Digital Inc.",
+    "question": "What are your thoughts on the future of finance?",
+    "answer": "I think finance is moving into the product itself. Pricing, invoicing and reconciliation used to be spreadsheet work done after the money had moved. At Paytm, when I turned a $320M interchange cost center into an automated reconciliation system, it prevented $400K a year in fund losses that a manual check of the top 50 merchants could not see. The next step is letting software make routine decisions under clear rules, with a maker-checker approval so a person still owns the judgment calls. I expect that pattern to spread across consumer and small business finance, with AI handling triage and humans approving anything that moves money. That is the problem I would want to own at MoneyLion.",
+    "kind": "text"
+  },
+  {
+    "company": "Gen Digital Inc.",
+    "question": "Why Gen Digital?",
+    "answer": "I am applying for Product Manager - MoneyLion because it is the work I have been doing and want to keep doing: as Senior Product Manager at WebMD, I work on data products and onboarding. The posting's emphasis on fintech, roadmapping, a/b testing matches where I have spent the last 5 years. My Master of Science in Computer Science (AI Specialization) (Georgia Institute of Technology) and Master of Business Administration in Marketing (Faculty of Management Studies (FMS), University of Delhi) lets me work with both engineering and the business, which is what this role at Gen Digital Inc. asks for.",
+    "kind": "text"
+  },
+  {
+    "company": "Genesis",
+    "question": "What are your most significant accomplishments?",
+    "answer": "At Paytm I turned a manual, Excel-based finance process into BINARY, an invoicing platform that automated 10M invoices per month. The cycle went from 9 days to 1 day, the manual team went from 50 people to 5, and it generated about $2.4M in annual savings. I defined the rules, controls and exception handling the system needed, and I tracked the business impact against a baseline so every release had to show a measurable result. That habit of writing down the rules and the success metric before building is what I would bring to a roadmap where a robot either works on a customer floor or does not.",
+    "kind": "text"
+  },
+  {
+    "company": "Genesis",
+    "question": "Why do you want to work at Genesis?",
+    "answer": "Genesis is asking a PM to define what \"ready for a customer site\" means before a robot goes out, and that is the same kind of question I answered in software. I have not built robots and I have not worked in physical AI, so I would be learning the hardware and sim-to-real side from your team. What I have done is own automation where a bad decision costs real money. At Paytm I led product design for a merchant retention agent that proposed interventions for at-risk merchants. Anything above a risk or confidence threshold went to a human review queue, and the agent was piloted with 500 merchants against 500 matched controls before rollout. Setting a measured bar, and a gate for the cases that fail it, is the part of Genesis's roadmap work I can contribute to now.",
+    "kind": "text"
+  },
+  {
+    "company": "Great Question",
+    "question": "What’s the most unique way you’re using AI in your day-to-day work right now, and why do you find it helpful?",
+    "answer": "I am applying for Product Manager because it is the work I have been doing and want to keep doing: as Senior Product Manager at WebMD, I own product outcomes end to end. The posting's emphasis on roadmapping, data analysis, llms matches where I have spent the last 5 years. My Master of Science in Computer Science (AI Specialization) (Georgia Institute of Technology) and Master of Business Administration in Marketing (Faculty of Management Studies (FMS), University of Delhi) lets me work with both engineering and the business, which is what this role at Great Question asks for.",
+    "kind": "text"
+  },
+  {
+    "company": "Greptile",
+    "question": "We believe every person at Greptile has something extraordinarily meaningful to contribute. What do you bring to the table and why is Greptile the right place for you?",
+    "answer": "I bring about four years of product management, most of it at Paytm, where I owned the pricing engine for 30M merchants and shipped an internal LLM operations assistant used by 180 merchant operations agents, cutting average handling time from 12 minutes to 3.5. I build hands-on with React, FastAPI and Docker and hold an MS in Computer Science with an AI specialization from Georgia Tech. Greptile's work with finance and healthcare teams fits my payments background, and I want to turn customer pain into measured product bets with your engineers.",
+    "kind": "text"
+  },
+  {
+    "company": "Higharc",
+    "question": "Why Higharc?",
+    "answer": "I am applying for Sr. Product Manager, Studio because it is the work I have been doing and want to keep doing: as Senior Product Manager at WebMD, I work on data products and onboarding. The posting's emphasis on roadmapping, activation, apis matches where I have spent the last 5 years. My Master of Science in Computer Science (AI Specialization) (Georgia Institute of Technology) and Master of Business Administration in Marketing (Faculty of Management Studies (FMS), University of Delhi) lets me work with both engineering and the business, which is what this role at Higharc asks for.",
+    "kind": "text"
+  },
+  {
+    "company": "Iceye",
+    "question": "In one short paragraph, outline (in your own words) the exact skills or experiences that make you a strong fit for our first RPM cohort",
+    "answer": "I have a technical academic base and four years of product management. I earned an MS in Computer Science with an AI specialization from Georgia Tech (3.8 GPA, 2026), after a B.Tech in Information Technology and one year as a Senior Software Engineer at Infosys, where I built an end-to-end e-commerce progressive web app and architected high-level designs for a service-agent system. As a Product Manager at Paytm I owned the pricing engine for 30M merchants and led the central system of record for 30M accounts, so I have taken products from requirements through launch and tracked their results. I have no satellite or ground-system experience, and I would use the rotations to learn that domain from your engineers and scientists.",
+    "kind": "text"
+  },
+  {
+    "company": "Inclined",
+    "question": "Are you currently living in the Denver area",
+    "answer": "No, I live in Atlanta, GA and am willing to relocate to Denver.",
+    "kind": "text"
+  },
+  {
+    "company": "Keyfactorinc",
+    "question": "Have you ever launched a product? If so, briefly describe that experience in 3-5 sentences: what the product was, your specific role, the outcome, and a challenge that came up.",
+    "answer": "Yes. At Paytm I took recurring billing from zero to one. Paytm had no native subscription billing, so I ran 60+ merchant interviews across online education, SIP investment and dating apps, then proposed a 5-merchant pilot costing two engineer-weeks before committing a full team. I owned the business case, the pricing model and the go-to-market plan with sales. All three segments adopted it, creating about $2M in new annual revenue. The challenge was that there was no hard demand data, only qualitative signals, so the pilot was the gate that made the full build defensible.",
+    "kind": "text"
+  },
+  {
+    "company": "Keyfactorinc",
+    "question": "Have you personally used and setup the product you managed? If so, what's one thing you noticed only because you used it yourself (a bug, friction point, confusing",
+    "answer": "No. I have not used or set up a Keyfactor product, so I have nothing firsthand to point to, and I would rather not invent an observation. The closest real experience is at Paytm, where I owned merchant dashboards and onboarding flows and talked to merchants directly during 60+ interviews, which taught me that friction shows up in setup steps and error states, not in feature lists. If I joined Keyfactor, my first step would be to set up the certificate and machine identity workflows end to end in a test environment and log every point where an admin has to leave the product to finish a task.",
+    "kind": "text"
+  },
+  {
+    "company": "Kira",
+    "question": "Are you comfortable coming into the office 4 days per week? The days are Mon, Tues, Thurs and Fri.",
+    "answer": "Yes. I am comfortable in the office four days a week, on Monday, Tuesday, Thursday and Friday. I live in Atlanta, and I am willing to relocate to New York at my own cost.",
+    "kind": "text"
+  },
+  {
+    "company": "Kraken",
+    "question": "Why are you interested in working at Kraken?",
+    "answer": "I am applying for Product Manager II - Financial Crime Operations because it is the work I have been doing and want to keep doing: as Senior Product Manager at WebMD, I work on data products and onboarding. The posting's emphasis on accounting, compliance, roadmapping matches where I have spent the last 5 years. My Master of Science in Computer Science (AI Specialization) (Georgia Institute of Technology) and Master of Business Administration in Marketing (Faculty of Management Studies (FMS), University of Delhi) lets me work with both engineering and the business, which is what this role at Kraken asks for.",
+    "kind": "text"
+  },
+  {
+    "company": "LeoLabs, Inc.",
+    "question": "Briefly describe your experience in the space industry, aerospace, defense, or national security, including any relevant missions, customers, technologies, or operational environments you have support",
+    "answer": "I have no professional experience in the space industry, aerospace, defense, or national security, so I have not supported those customers, missions or technologies. My background is regulated B2B fintech. At Paytm I led the central System of Record for 30M accounts, processing 80K+ daily back-office workflows, and I integrated AML and KYB APIs into merchant onboarding.",
+    "kind": "text"
+  },
+  {
+    "company": "LeoLabs, Inc.",
+    "question": "Describe your experience managing products that integrate hardware, software, data, sensing technologies, or operational systems. How have you balanced technical performance, deployment complexity, co",
+    "answer": "I have not managed radar, sensing hardware or space products, so I can speak only to adjacent work. At Paytm I defined the charging design for more than 10 million devices, Soundboxes and card machines on fixed monthly rentals. The hardware, billing system and merchant experience all had to work together. When merchant volume dipped, the fixed rental drove churn, so I changed the pricing and charging design rather than the hardware, and tested it against a control group with support tickets as a guardrail. Radar deployment tradeoffs in coverage, tasking and maintenance would be new to me, and I would learn them from your operators before proposing changes.",
+    "kind": "text"
+  },
+  {
+    "company": "Leolabsinc",
+    "question": "Briefly describe your professional experience in the space industry, aerospace, defense, intelligence, or national security, including the customers, missions, or technologies you have supported.",
+    "answer": "I have no professional experience in the space industry, aerospace, defense, intelligence or national security, and I have not supported those customers, missions or technologies. My background is regulated B2B fintech. At Paytm I owned merchant onboarding, the KYB and AML control points in that flow, and a Central Data Store that many downstream systems read through APIs. I am a US citizen and eligible to obtain a clearance. I know the work depends on domain depth I do not yet have, and I would build that with the engineers and customers on day one.",
+    "kind": "text"
+  },
+  {
+    "company": "Leolabsinc",
+    "question": "How many years of product management experience do you have, and briefly describe a technical or software product you owned from strategy and discovery through launch and commercialization.",
+    "answer": "About 4 years: about 3.5 years as a Product Manager at Paytm (April 2022 to December 2025, the last 9 months as Senior PM), then Senior PM at WebMD since August 2026. The technical product I owned most end to end was Paytm's merchant onboarding platform. I defined the merchant data model and a Central Data Store as the single system of record that pricing, invoicing, charging and SAP read through APIs. It replaced a Salesforce CRM that cost $540K a year in licenses and had no KYB checks. I sequenced the rollout in three phases: shadow mode, partial cutover for new signups, then batch migration of historical records. Salesforce was then decommissioned, the license cost was eliminated, onboarding fraud fell 60%, and completion rates held flat.",
+    "kind": "text"
+  },
+  {
+    "company": "Life",
+    "question": "What skills, talents, passions, and experience do you have that align with this position?",
+    "answer": "I have about four years of product management, most of it at Paytm, where I owned merchant monetization, payment infrastructure and merchant dashboards for 30M merchants. I work from discovery into delivery: in a retention project, segmentation showed that churn tracked volume dips, which turned a vague ask into a pricing change that I tested against a control group. I also know how to hold a launch steady. For the RuPay credit card launch on UPI, leadership wanted a full launch quickly, so I committed to their plan and built a real-time conversion dashboard and a kill switch, and the instrument reached 200,000 new activations a month within three months. I bring data fluency, clear stakeholder alignment and a habit of defining outcomes before building.",
+    "kind": "text"
+  },
+  {
+    "company": "Lilasciences",
+    "question": "Why Lila, why this role, and why at this moment in your life?",
+    "answer": "I am applying for Research Product Manager, Post Training because it is the work I have been doing and want to keep doing: as Senior Product Manager at WebMD, I own product outcomes end to end. The posting's emphasis on compliance, roadmapping, stakeholder management matches where I have spent the last 5 years. My Master of Science in Computer Science (AI Specialization) (Georgia Institute of Technology) and Master of Business Administration in Marketing (Faculty of Management Studies (FMS), University of Delhi) lets me work with both engineering and the business, which is what this role at Lilasciences asks for.",
+    "kind": "text"
+  },
+  {
+    "company": "Mirantis",
+    "question": "Let the company know about your interest working there",
+    "answer": "I want to work on Kubernetes services because I have spent my career on the systems that keep payments running. At Paytm I owned a Salesforce-to-custom onboarding migration, which I ran in three phases with shadow mode and parallel routing, and it kept 2.5M+ merchants a year onboarding with no degradation in completion rates. I also used Grafana dashboards daily, including a fallback-rate alert that flagged a gap early. I have not run Kubernetes services myself, but I build with Docker, FastAPI and React, and I want to learn the platform layer well enough to write precise technical requirements for it.",
+    "kind": "text"
+  },
+  {
+    "company": "NewsBreak",
+    "question": "Briefly describe your hands-on experience building or managing ads tracking, attribution, or measurement products (e.g., pixels, Conversions API/server-to-server integrations, MMP integrations, advert",
+    "answer": "I have not built or managed ads tracking, attribution, pixel, Conversions API or MMP products. My closest measurement work is in payments at Paytm, where I revamped MIS and the data warehouse to deliver 10M automated invoices and a 4% decrease in contact center volume, and I ran SQL analysis on a 30M-merchant base that corrected 35K profiling issues. Those products served merchants, not advertisers, and I have not owned advertiser reporting or reporting APIs.",
+    "kind": "text"
+  },
+  {
+    "company": "Newsbreak",
+    "question": "Briefly describe your hands-on experience building or managing ads tracking, attribution, or measurement products (e.g., pixels, Conversions API/server-to-server integrations, MMP integrations, advertiser reporting). What was your role and impact?",
+    "answer": "I have not built or managed ads tracking, attribution, pixel, Conversions API or MMP products, so I want to be direct about that. My closest hands-on work is event measurement on Paytm's merchant app. I defined the activation funnel in Pulse, our internal event analytics, with events such as App Open, My Settings, Payment Charges Page, Instrument Toggle and Activation Success, each carrying merchant ID, timestamp, device OS and app version. That funnel showed an 80% drop-off at My Settings, and the Payments Settings page that followed was linked to 300K monthly activations for newly supported payment instruments. For RuPay Credit Card, I built a real-time conversion-monitoring dashboard with a kill switch that would revert new merchants if conversion dropped more than 0.5% in a rolling four-hour window. I also wrote data contracts covering field types, nullable flags and error codes before engineering started.",
+    "kind": "text"
+  },
+  {
+    "company": "OpenAI",
+    "question": "Additional Information",
+    "answer": "I am a senior product manager with 5 years of experience, currently at WebMD. I hold Master of Science in Computer Science (AI Specialization) (Georgia Institute of Technology) and Master of Business Administration in Marketing (Faculty of Management Studies (FMS), University of Delhi).",
+    "kind": "text"
+  },
+  {
+    "company": "Oura",
+    "question": "What is the most complex solution you've configured or scripted in a service management platform?",
+    "answer": "I have not configured a service management platform, so this is the closest thing I have built. At Paytm I led product design for BOSS-GPT, an internal assistant for merchant operations agents. It interprets a question, gathers missing parameters, calls read-only tools, retrieves runbook passages from a FAISS index and replies in Slack with sources and a recommended action. The tool layer moved to MCP servers, one per data domain (transaction, merchant, settlement, compliance), with PII masking and a log of every call. Assisted queries went from 12 minutes to 3.5 minutes, and 64% were fully resolved with the agent only reviewing and confirming.",
+    "kind": "text"
+  },
+  {
+    "company": "Pditechnologies",
+    "question": "What is your target total compensation (OTE)? Please include: Your desired base salary range (annual, in USD — e.g., $XX,000–$XXX,000).",
+    "answer": "USD 150,000 to 200,000 base salary per year. Open to the posted range.",
+    "kind": "text"
+  },
+  {
+    "company": "Perplexity",
+    "question": "How do you use AI in your day-to-day work? What are some of the underappreciated benefits and/or pain points of your favorite AI tools?",
+    "answer": "I use AI every day in three ways: prompt engineering for specs and analysis, Figma AI for early design exploration, and hands-on builds with n8n, FastAPI and React. I also build RAG pipelines on OpenSearch, so I see the retrieval layer as well as the chat layer. The underappreciated benefit is speed to a first draft, which lets a PM test more options before engineering starts. The pain point I see most is the confident wrong answer. In a RAG system, a fluent answer built on the wrong passage reads just like a correct one, so I check retrieved sources before I trust an output. That habit matters even more on a mobile product, where users cannot easily scan a long answer for errors.",
+    "kind": "text"
+  },
+  {
+    "company": "Perplexity",
+    "question": "What are the most interesting aspects of Perplexity that you are excited to work on?",
+    "answer": "The part I most want to work on is making AI behavior easy to control on a small screen. At Paytm I shipped an internal LLM operations assistant that cut merchant operations handling time from 12 minutes to 3.5 minutes, and 64% of queries were self-resolved. The other 36% still needed a person, so the handoff design mattered as much as the model. Perplexity's mobile apps raise the same question at consumer scale: when an agent should act, when it should ask, and how a user sees and corrects what it did. I worked on a merchant app that runs on both Android and iOS, and I would bring that platform detail and the funnel discipline from my merchant front-end work, where I found an 80% drop-off.",
+    "kind": "text"
+  },
+  {
     "company": "Ramp",
     "question": "Can you share an example of how you’ve integrated an AI tool into your product development workflow (e.g., research, PRDs, data analysis, design brainstorming)?",
-    "answer": "Yes. The clearest example is from Paytm, where I was Senior Product Manager. Merchant operations agents averaged 12 minutes of handling time per query. I shipped an internal LLM operations assistant, built on DeepSeek V3 with MCP-compliant tool APIs and deployed as a Slack bot for 180 agents. Average handling time fell from 12 minutes to 3.5 minutes, and 64% of queries were self-resolved.\n\nA second example is on the analysis side. As Product Manager I built Gradient Boosting and PU-learning churn-propensity scoring for merchant subscriptions that triggered a LangChain and RAG-based workflow for personalized discounts. A/B tested, it prevented 120K returns a year, about $420K a month.\n\nBeyond those two launches, AI tooling is part of my regular toolkit: prompt engineering, RAG pipelines on OpenSearch, Figma AI, and hands-on builds with n8n, FastAPI and React."
+    "answer": "Yes. The clearest example is from Paytm, where I was Senior Product Manager. Merchant operations agents averaged 12 minutes of handling time per query. I shipped an internal LLM operations assistant, built on DeepSeek V3 with MCP-compliant tool APIs and deployed as a Slack bot for 180 agents. Average handling time fell from 12 minutes to 3.5 minutes, and 64% of queries were self-resolved.\n\nA second example is on the analysis side. As Product Manager I built Gradient Boosting and PU-learning churn-propensity scoring for merchant subscriptions that triggered a LangChain and RAG-based workflow for personalized discounts. A/B tested, it prevented 120K returns a year, about $420K a month.\n\nBeyond those two launches, AI tooling is part of my regular toolkit: prompt engineering, RAG pipelines on OpenSearch, Figma AI, and hands-on builds with n8n, FastAPI and React.",
+    "kind": "text"
+  },
+  {
+    "company": "Ramp",
+    "question": "Describe an experiment you led. What was your hypothesis, primary success metric, and decision based on the results?",
+    "answer": "My hypothesis was that mPOS merchants whose payment volume had dipped were leaving because a fixed monthly rental no longer made sense for them, so a fee that fell with actual usage would keep them. The primary success metric was retention, measured as treatment against a control group on the legacy fixed-rate plan, with identical market conditions for both groups. Support tickets were the guardrail, to confirm automated deductions were not causing billing confusion. Treatment retention came out 1.3% higher than control. That lift was clean enough to back the change, and the dynamic charging system went on to automate offer-based deductions for over 10 million devices. The lesson was that the segment and the problem definition mattered more than the feature.",
+    "kind": "text"
+  },
+  {
+    "company": "Ramp",
+    "question": "Have you shipped an AI-powered customer experience? If yes, describe the customer problem, your role, and how you evaluated quality and impact. If not, describe how you would evaluate an AI-powered re",
+    "answer": "Yes, though the assistant was internal. At Paytm, as Senior Product Manager, I shipped an LLM operations assistant built on DeepSeek V3 with MCP-compliant tool APIs, deployed as a Slack bot for 180 merchant operations agents. The problem was handling time, which averaged 12 minutes per query. Impact was measured as average handling time, which fell to 3.5 minutes, with 64% of queries self-resolved. Separately, the churn-propensity scoring I built for merchant subscriptions triggered a personalized discount workflow built on LangChain and RAG, which I A/B tested to prevent 120K returns per year.",
+    "kind": "text"
+  },
+  {
+    "company": "Ramp",
+    "question": "Have you shipped an AI-powered customer experience? If yes, describe the customer problem, your role, and how you evaluated quality and impact. If not, describe how you would evaluate an AI-powered recommendation that helps a Ramp customer discover a relevant product.",
+    "answer": "Yes, though the assistant was internal. At Paytm, as Senior Product Manager, I shipped an LLM operations assistant built on DeepSeek V3 with MCP-compliant tool APIs, deployed as a Slack bot for 180 merchant operations agents. The problem was handling time, which averaged 12 minutes per query. Impact was measured as average handling time, which fell to 3.5 minutes, with 64% of queries self-resolved. Separately, the churn-propensity scoring I built for merchant subscriptions triggered a personalized discount workflow built on LangChain and RAG, which I A/B tested to prevent 120K returns per year.",
+    "kind": "text"
+  },
+  {
+    "company": "Ramp",
+    "question": "Please describe a product you helped build that you are most proud of.",
+    "answer": "One product I led end to end was the merchant onboarding platform at Paytm. I led the legacy migration from Salesforce to a custom onboarding engine, which now acquires about 2.5M merchants a year. The move eliminated $540K in licensing costs and reduced fraud by 60%. The work combined product requirements with AML and KYB API integration, which is the same kind of high-stakes, data-dense financial product work Ramp describes.",
+    "kind": "text"
   },
   {
     "company": "Ramp",
     "question": "Tell us about a product you launched in an international market. What market, what you owned, etc.",
-    "answer": "My launches at Paytm were all for the Indian market. Two examples:\n\nRuPay card journeys. As Senior Product Manager I launched RuPay card journeys on the web and in the merchant apps. RuPay is India's domestic card network, comparable to Visa. The launch enabled about 0.2M monthly activations.\n\nSubscription payments. As Product Manager I ran Voice of Customer and proof-of-concept studies and then launched subscription payments, which added $2M in revenue.\n\nI led both as the product manager. In the same period I owned the pricing engine for 30M payment gateway merchants, covering 10B transactions and $440M in annual revenue."
+    "answer": "My launches at Paytm were all for the Indian market. Two examples:\n\nRuPay card journeys. As Senior Product Manager I launched RuPay card journeys on the web and in the merchant apps. RuPay is India's domestic card network, comparable to Visa. The launch enabled about 0.2M monthly activations.\n\nSubscription payments. As Product Manager I ran Voice of Customer and proof-of-concept studies and then launched subscription payments, which added $2M in revenue.\n\nI led both as the product manager. In the same period I owned the pricing engine for 30M payment gateway merchants, covering 10B transactions and $440M in annual revenue.",
+    "kind": "text"
   },
   {
-    "company": "",
-    "question": "Do you have 5+ years of experience leading cross-functional work?",
-    "answer": "Yes"
+    "company": "Roblox",
+    "question": "Roblox occupies a rare position: it is simultaneously a gaming platform, a social network, a creation engine, and a user generated- content marketplace. Our product serves audiences from age 5 to 25+",
+    "answer": "The part I would focus on is the creator marketplace, because creators only invest when they trust the money. At Paytm I owned pricing for about 30M merchants. I found merchants being charged 0.65% on UPI Credit Card transactions while the dashboard still showed 0.35%. The business case for staying quiet looked reasonable, but I framed the fix as a trust and regulatory risk, and the page was corrected within 48 hours. For a platform with players from age 5 to 25 and creators earning from them, I would apply the same rule: make prices, payouts and rules visible before anyone commits time or money.",
+    "kind": "text"
+  },
+  {
+    "company": "Roblox",
+    "question": "Roblox occupies a rare position: it is simultaneously a gaming platform, a social network, a creation engine, and a user generated- content marketplace. Our product serves audiences from age 5 to 25+ and over 130 million daily active users. That breadth creates both opportunity and meaningful product complexity. Identify a Roblox feature that you believe would be beneficial for Roblox to build and why?",
+    "answer": "The part I would focus on is the creator marketplace, because creators only invest when they trust the money. At Paytm I owned pricing for about 30M merchants. I found merchants being charged 0.65% on UPI Credit Card transactions while the dashboard still showed 0.35%. The business case for staying quiet looked reasonable, but I framed the fix as a trust and regulatory risk, and the page was corrected within 48 hours. For a platform with players from age 5 to 25 and creators earning from them, I would apply the same rule: make prices, payouts and rules visible before anyone commits time or money.",
+    "kind": "text"
+  },
+  {
+    "company": "Sardine",
+    "question": "What excites you about the opportunity to join Sardine?",
+    "answer": "Sonar sits where fraud, AML and AI agents meet, and I have worked in each of those areas. At Paytm I integrated AML and KYB APIs into merchant onboarding and led the migration to a custom onboarding engine, which cut onboarding fraud by 60%. I also shipped an internal LLM assistant built on MCP-compliant tool APIs, which is close to the agent access and governed data problems in Sonar's roadmap. I want to own that roadmap and work with Legal and Engineering on the governed sharing and audit layers.",
+    "kind": "text"
+  },
+  {
+    "company": "Socure",
+    "question": "Why are you interested in this job at Socure?",
+    "answer": "Watchlist screening is the part of compliance I have already built on the merchant side. At Paytm I added AML screening before merchant activation: logic that flagged merchants matching sanctions watchlists, along with low-vintage IDs and abnormal chargeback ratios, and routed them to Compliance for review before they went live. I kept a human in the loop for high-risk cases. I want to own the match accuracy and false positive trade-offs in Watchlist, because that is where a control either protects the business or buries compliance teams in alerts. I have also seen how mismatched tax IDs across millions of merchant profiles caused real errors, so I would work closely with Data Science on ingestion quality.",
+    "kind": "text"
+  },
+  {
+    "company": "SpecterOps",
+    "question": "Why would you like to work with SpecterOps?",
+    "answer": "BloodHound Enterprise turns millions of Active Directory attack paths into a prioritized list, and I want to work on that prioritization problem. At Paytm I ran OKRs, sprint planning and stakeholder alignment, and I led the migration from Salesforce to a custom onboarding engine that reduced fraud by 60%. I have also done SQL-based data analysis and Voice of Customer studies to decide what to build before committing to a launch. My background is payments and fintech rather than cybersecurity, so I would learn attack path management from your customers and engineers and bring a disciplined, data-driven approach to the SaaS roadmap.",
+    "kind": "text"
+  },
+  {
+    "company": "Specterops",
+    "question": "Why would you like to work with SpecterOps?",
+    "answer": "BloodHound Enterprise turns millions of Active Directory attack paths into a prioritized list that defenders can act on, and prioritization under competing demands is the problem I have worked on most. At Paytm I led the move of merchant onboarding off Salesforce to a custom engine that onboarded 2.5M merchants a year. I added duplicate tax ID detection and velocity checks, which cut onboarding fraud by 60%, and I sequenced the migration through shadow mode, partial cutover and batch migration so the live funnel never went down. I have not worked in cybersecurity full time, so I would be learning attack path management from your customers and engineers. I want to bring that sequencing discipline and fraud-rule thinking to SaaS features that help defenders act first.",
+    "kind": "text"
+  },
+  {
+    "company": "Supabase",
+    "question": "Tell us about your experience working in an async and/or remote environment. What practices or approaches have worked well for you? What challenges have you faced?",
+    "answer": "Most of my async work ran through writing. At Paytm I sent a one-page PM Digest every week to my manager and Director covering what shipped, what was blocked, what changed in the roadmap and what I needed from leadership. It replaced most ad-hoc update requests. For each non-trivial feature I wrote a data contract before engineering started, covering inputs, outputs, failure modes and behavior when data is missing, which removed most mid-sprint surprises. I also ran a daily async blockers check over Slack with the engineering lead, and protected two to three hours a day for writing with no meetings unless unavoidable. The main challenge was specs with gaps: the primary metric changed twice between design and launch, and edge-case states were left for designers to invent. Now the metric is frozen in the PRD before design starts, and PRDs include an Edge Case States section.",
+    "kind": "text"
+  },
+  {
+    "company": "Surge Ai",
+    "question": "Please provide 2-3 sentences describing your interest in Surge. We love personal projects and writings too!",
+    "answer": "Surge's view that human judgment should shape AI systems is the problem I have worked on most. At Paytm I led the product design of BOSS-GPT, an internal assistant for 180 merchant operations agents, where the model interprets questions and cites read-only sources while people keep authority over decisions. I also built AI prototypes such as SignalMap and InsightDraft, each with a human review step, and I completed an MS in Computer Science with an AI specialization at Georgia Tech.",
+    "kind": "text"
+  },
+  {
+    "company": "Synechron",
+    "question": "What are your Industry and Domain Experience?",
+    "answer": "My domain is merchant payments in India. At Paytm I owned the pricing engine for 30M payment gateway merchants, covering 10B transactions and $440M in annual revenue, across card machine, QR and BNPL instruments. For bank rails, I led multi-bank onboarding: penny-drop and name-match verification across four banks, with async callbacks, retries and a circuit breaker at 80% callback success. I also built a rule-based interchange cost and reconciliation system that processed $320M. I have not worked on open banking APIs or debit-specific products, so I would ramp on those first.",
+    "kind": "text"
+  },
+  {
+    "company": "Teamworks",
+    "question": "Why do you want to work at Teamworks?",
+    "answer": "I am applying for Product Manager II (Soccer) because it is the work I have been doing and want to keep doing: as Senior Product Manager at WebMD, I work on data products and onboarding. The posting's emphasis on roadmapping, product strategy, pricing matches where I have spent the last 5 years. My Master of Science in Computer Science (AI Specialization) (Georgia Institute of Technology) and Master of Business Administration in Marketing (Faculty of Management Studies (FMS), University of Delhi) lets me work with both engineering and the business, which is what this role at Teamworks asks for.",
+    "kind": "text"
+  },
+  {
+    "company": "The Allen Institute for Artificial Intelligence",
+    "question": "Give one example of turning a vague, research-driven ask into a concrete engineering specification.",
+    "answer": "The ask I turned into a spec was \"improve merchant retention\" at Paytm. That was a symptom. Segmenting about 9M active mPOS devices by transaction volume against fixed rental fees showed churn concentrated in merchants whose volume had dipped, and cancellation codes and billing tickets agreed. I rewrote the ask as a recurring charging problem and wrote the spec engineers built: an hourly charging job, offer validation before every deduction, retries at T+24h and T+48h, a partial-deduction report for Finance instead of silent failure, and one plan data model. We tested it against a control cohort, with support tickets as the guardrail, and saw a 1.3% retention improvement. I would start at Ai2 the same way, sitting with researchers before writing a single requirement.",
+    "kind": "text"
+  },
+  {
+    "company": "The Allen Institute for Artificial Intelligence",
+    "question": "Name one agentic framework or LLM orchestration tool you've used or followed?",
+    "answer": "LangChain. I used it in a RAG-based workflow that triggered personalized merchant discounts at Paytm.",
+    "kind": "text"
+  },
+  {
+    "company": "The Allen Institute for Artificial Intelligence",
+    "question": "This role is in Seattle. If you are not currently local, are you willing to relocate?",
+    "answer": "Yes. I am based in Atlanta, Georgia, and I am willing to relocate to Seattle.",
+    "kind": "text"
+  },
+  {
+    "company": "Thealleninstitute",
+    "question": "Give one example of turning a vague, research-driven ask into a concrete engineering specification.",
+    "answer": "The ask I turned into a spec was \"improve merchant retention\" at Paytm. That was a symptom. Segmenting about 9M active mPOS devices by transaction volume against fixed rental fees showed churn concentrated in merchants whose volume had dipped, and cancellation codes and billing tickets agreed. I rewrote the ask as a recurring charging problem and wrote the spec engineers built: an hourly charging job, offer validation before every deduction, retries at T+24h and T+48h, a partial-deduction report for Finance instead of silent failure, and one plan data model. We tested it against a control cohort, with support tickets as the guardrail, and saw a 1.3% retention improvement. I would start at Ai2 the same way, sitting with researchers before writing a single requirement.",
+    "kind": "text"
+  },
+  {
+    "company": "Thealleninstitute",
+    "question": "Name one agentic framework or LLM orchestration tool you've used or followed?",
+    "answer": "LangChain. I used it in a RAG-based workflow that triggered personalized merchant discounts at Paytm.",
+    "kind": "text"
+  },
+  {
+    "company": "Thealleninstitute",
+    "question": "This role is in Seattle. If you are not currently local, are you willing to relocate?",
+    "answer": "Yes. I am based in Atlanta, Georgia, and I am willing to relocate to Seattle.",
+    "kind": "text"
+  },
+  {
+    "company": "Trm Labs",
+    "question": "Describe the fastest #1 measurable outcome you initiated and delivered in the past 12 months.",
+    "answer": "In my Senior Product Manager role at Paytm (April to December 2025), I shipped an internal LLM operations assistant built on DeepSeek V3 with MCP-compliant tool APIs. It was deployed as a Slack bot for 180 merchant operations agents. Average handling time fell from 12 minutes to 3.5 minutes, and 64% of queries were self-resolved.",
+    "kind": "text"
+  },
+  {
+    "company": "Trm Labs",
+    "question": "We are a distributed company. What are your preferred working hours, and what hours are you willing to work? Please include your time zone.",
+    "answer": "I can work any hours, including occasional evenings. My time zone is US Eastern (Atlanta, Georgia).",
+    "kind": "text"
+  },
+  {
+    "company": "Trm Labs",
+    "question": "What is your current job search timeline? Are there any deadlines or competing processes we should be aware of?",
+    "answer": "My notice period is two weeks, and my earliest start date is 1 December 2026.",
+    "kind": "text"
+  },
+  {
+    "company": "Verifone",
+    "question": "Describe a hardware payment device (e.g., payment terminal, mPOS, handheld POS, rugged mobile device, or similar) that you have owned or managed as a Product Manager.",
+    "answer": "I have not owned or managed a hardware product as a PM, and I want to be clear about that. At Paytm I owned the commercial and billing side of the devices merchants rent: Soundbox and POS units, plus card machines. The rental charges ran through the invoicing platform I designed, where Device Rental was its own SAP business partner role feeding one invoice per merchant. In onboarding I defined device allocation as one step in the merchant data model. Card machine merchants were routed to a specific acquiring bank through a rule table I designed. I understand how these devices are deployed and billed, but firmware, hardware engineering, certification and the device roadmap sat with other teams.",
+    "kind": "text"
+  },
+  {
+    "company": "Verifone",
+    "question": "Please describe your experience working with payment products or solutions. Include the types of payment ecosystems you supported (e.g., acquirers, payment service providers, merchants, ISVs, or fintechs), your specific role, and an example of a payment-related product decision you influenced or owned. What was the outcome?",
+    "answer": "At Paytm I owned payment and merchant products for about 3.5 years, across the gateway, card acceptance and QR. The ecosystem included acquiring banks (card machine merchants went to one bank and QR-only merchants to another), enterprise merchants with parent and outlet hierarchies, and the Finance and SAP teams that billed them. A decision I owned: pricing had been a static spreadsheet, and a missing rule meant a zero fee on unmatched transactions. I defined a rule-based pricing engine with instrument-level logic (card network, card type, BNPL and super-premium cards) and catch-all fallbacks, covering 30M merchants and $440M in annual revenue streams. Outcome: silent zero-fee leakage eliminated, $0.5M in net new annualized profit, card machine pricing corrected for 700,000+ merchants, and exact fees visible to merchants in the app.",
+    "kind": "text"
+  },
+  {
+    "company": "Wonderschool",
+    "question": "Describe a complex payments problem you worked on and the outcome.",
+    "answer": "At Paytm, acquiring banks invoiced us $320M a year and Finance could only check the top 50 merchants by hand. A SQL query I ran found one bank overcharging us $3,000 on a single merchant. I reused our commercial charging system as a shadow calculation engine: it recomputed the expected cost of every transaction across roughly 15,000 pricing rule combinations and reconciled the result against the bank's file by transaction ID, emailing discrepancy reports to Finance. The outcome was $400K a year in fund losses prevented, $300K of acquirer overcharging uncovered, and $100K where we had been undercharging merchants.",
+    "kind": "text"
+  },
+  {
+    "company": "Wonderschool",
+    "question": "In 1–2 sentences, what makes you a fit for this role?",
+    "answer": "At Paytm I designed an automated reconciliation layer that checked a $320M-a-year acquiring bill against our own pricing rules, preventing $400K in annual losses. I have also led a three-phase migration of merchant onboarding off Salesforce with zero downtime, the same consolidate-and-cut-over work this role describes.",
+    "kind": "text"
   }
 ]

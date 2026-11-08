@@ -7,135 +7,38 @@
   ],
   "profile": {
     "basics": {
-      "firstName": "Prabhjot",
-      "lastName": "Singh Ahluwalia",
+      "city": "Atlanta",
       "email": "ahluwaliaps@gmail.com",
       "phone": "4706312844",
-      "city": "Atlanta",
+      "github": "https://github.com/PrabPM",
       "region": "Georgia",
-      "country": "United States",
-      "linkedin": "https://www.linkedin.com/in/prabhjot-ahluwalia/",
-      "headline": "Product Manager, fintech and AI",
-      "summary": "Product Manager with about 5 years of experience, including 3.5 years at Paytm owning monetization, payment infrastructure, merchant dashboards and reconciliation systems for 30M merchants and $440M in annual revenue streams. MBA from FMS Delhi and an MS in Computer Science (AI specialization) from Georgia Tech. Builds hands-on with React, FastAPI, Docker and n8n.",
-      "pronouns": "he/him",
       "address": "1264 Barnes St NW",
+      "country": "United States",
+      "summary": "Product Manager with about 5 years of experience, including 3.5 years at Paytm owning monetization, payment infrastructure, merchant dashboards and reconciliation systems for 30M merchants and $440M in annual revenue streams. MBA from FMS Delhi and an MS in Computer Science (AI specialization) from Georgia Tech. Builds hands-on with React, FastAPI, Docker and n8n.",
+      "twitter": "",
+      "headline": "Product Manager, fintech and AI",
+      "lastName": "Ahluwalia",
+      "linkedin": "https://www.linkedin.com/in/prabhjot-ahluwalia/",
+      "pronouns": "he/him",
+      "firstName": "Prabhjot Singh",
+      "portfolio": "",
       "postalCode": "30318",
-      "github": "https://github.com/PrabPM"
+      "preferredName": ""
     },
-    "experience": [
-      {
-        "title": "Senior Product Manager",
-        "company": "WebMD",
-        "location": "",
-        "startDate": "2026-08",
-        "endDate": "",
-        "current": true,
-        "bullets": []
-      },
-      {
-        "company": "Paytm",
-        "title": "Senior Product Manager",
-        "location": "Noida, India",
-        "startDate": "2025-04",
-        "endDate": "2025-12",
-        "current": false,
-        "bullets": [
-          "Managed 2 PMs and 1 Data Analyst; led requirement gathering, sprint planning, OKRs and stakeholder alignment",
-          "Shipped an internal LLM ops assistant (DeepSeek V3 + MCP-compliant tool APIs) deployed as a Slack bot for 180 merchant ops agents; reduced average handling time from 12 min to 3.5 min and achieved 64% query self-resolution",
-          "Owned the pricing engine for 30M payment gateway merchants (10B transactions and $440M annual revenue); discovered and built charging solutions for BNPL and super-premium cards resulting in $0.5M additional annualized PAT",
-          "Led the central System of Record for 30M accounts, processing 80K+ daily back-office workflows",
-          "Launched RuPay card journeys on web and merchant apps, enabling 0.2M monthly activations"
-        ]
-      },
-      {
-        "company": "Paytm",
-        "title": "Product Manager",
-        "location": "Noida, India",
-        "startDate": "2022-04",
-        "endDate": "2025-03",
-        "current": false,
-        "bullets": [
-          "Built Gradient Boosting and PU-learning churn-propensity scoring for merchant subscriptions to trigger a LangChain and RAG-based workflow for personalized discounts; A/B tested to prevent 120K returns per year (about $420K per month)",
-          "Led legacy system migration from Salesforce to a custom onboarding engine and acquired about 2.5M merchants annually, eliminating $540K in licensing costs and reducing fraud by 60%",
-          "Built a rule-based bank interchange cost computation and reconciliation system (processing $320M), preventing $400K in cost leakage and resolving the organization's second-biggest cost driver",
-          "Owned the merchant-facing payment acceptance front end (400K DAU); built DIY activation journeys and funnels to up-sell BNPL products to QR merchants",
-          "Led invoice automation for 30M merchants and revamped MIS and the data warehouse to deliver 10M automated invoices and a 4% decrease in contact center volume",
-          "Performed data analysis via SQL on a 30M base to correct 35K profiling issues and integrated AML/KYB APIs",
-          "Conducted Voice of Customer and POC studies to launch subscription payments, resulting in $2M additional revenue"
-        ]
-      },
-      {
-        "company": "Infosys",
-        "title": "Senior Software Engineer, Specialist Programmer",
-        "location": "Hyderabad, India",
-        "startDate": "2019-08",
-        "endDate": "2020-08",
-        "current": false,
-        "bullets": [
-          "Managed SDLC and architected HLDs to serve 25x service agents and improved CSAT by 50%",
-          "Built an end-to-end e-commerce progressive web app using the MERN full stack and automation testing to ship in 6 sprints"
-        ]
-      },
-      {
-        "company": "Georgia Tech",
-        "title": "Graduate Assistant",
-        "location": "Atlanta, GA",
-        "startDate": "2026-01",
-        "endDate": "2026-04",
-        "current": false,
-        "bullets": [
-          "Revamped the MBA Technology Strategy curriculum at Scheller College of Business by creating business case studies incorporating GenAI and ML applications"
-        ]
-      },
-      {
-        "company": "Georgia Tech",
-        "title": "Researcher, Smart Stadium (iOS App Development and Market Research)",
-        "location": "Atlanta, GA",
-        "startDate": "2026-01",
-        "endDate": "2026-04",
-        "current": false,
-        "bullets": [
-          "Built a fan engagement engine for a 55K-capacity stadium using Spring Boot and drove PMF strategy to increase CTR by 64%"
-        ]
-      },
-      {
-        "company": "HSBC India",
-        "title": "Project Manager, MBA Summer Intern",
-        "location": "Mumbai, India",
-        "startDate": "2021-05",
-        "endDate": "2021-06",
-        "current": false,
-        "bullets": [
-          "Led competitive benchmarking of the payroll portfolio to build a value proposition discovery tool for retail customers"
-        ]
-      }
-    ],
-    "education": [
-      {
-        "school": "Georgia Institute of Technology",
-        "degree": "Master of Science",
-        "field": "Computer Science (AI Specialization)",
-        "startDate": "2025-01",
-        "endDate": "2026-05",
-        "gpa": "3.8"
-      },
-      {
-        "school": "Faculty of Management Studies (FMS), University of Delhi",
-        "degree": "Master of Business Administration",
-        "field": "Marketing",
-        "startDate": "2020-09",
-        "endDate": "2022-04",
-        "gpa": "8.15/10"
-      },
-      {
-        "school": "Delhi Technological University",
-        "degree": "Bachelor of Technology",
-        "field": "Information Technology",
-        "startDate": "2015-08",
-        "endDate": "2019-05",
-        "gpa": "7.57/10"
-      }
-    ],
+    "extras": {
+      "howHeard": "LinkedIn",
+      "salaryMax": 200000,
+      "salaryMin": 150000,
+      "currentTitle": "Senior Product Manager",
+      "noticePeriod": "2 weeks",
+      "earliestStart": "2026-12-01",
+      "currentCompany": "WebMD",
+      "salaryCurrency": "USD",
+      "yearsExperience": 5,
+      "salaryExpectation": "",
+      "willingToRelocate": "yes",
+      "needsRelocationAssistance": "no"
+    },
     "skills": [
       "Product management",
       "Product strategy",
@@ -172,6 +75,156 @@
       "Docker",
       "n8n"
     ],
+    "account": {
+      "email": "ahluwaliaps@gmail.com",
+      "signIn": "yes",
+      "username": "ahluwaliaps8"
+    },
+    "standing": {
+      "conviction": "no",
+      "discharged": "no",
+      "nonCompete": "no",
+      "referredBy": "NA",
+      "acknowledge": "yes",
+      "aiScreening": "yes",
+      "arbitration": "yes",
+      "worksOnsite": "yes",
+      "worksRemote": "yes",
+      "driversLicense": "yes",
+      "backgroundCheck": "yes",
+      "confidentiality": "no",
+      "acceptsMarketing": "yes",
+      "relatedToEmployee": "no",
+      "conflictOfInterest": "no",
+      "governmentEmployee": "no",
+      "previouslyEmployed": "no"
+    },
+    "education": [
+      {
+        "gpa": "3.8",
+        "field": "Computer Science (AI Specialization)",
+        "degree": "Master of Science",
+        "school": "Georgia Institute of Technology",
+        "endDate": "2026-05",
+        "startDate": "2025-01"
+      },
+      {
+        "gpa": "8.15/10",
+        "field": "Marketing",
+        "degree": "Master of Business Administration",
+        "school": "Faculty of Management Studies (FMS), University of Delhi",
+        "endDate": "2022-04",
+        "startDate": "2020-09"
+      },
+      {
+        "gpa": "7.57/10",
+        "field": "Information Technology",
+        "degree": "Bachelor of Technology",
+        "school": "Delhi Technological University",
+        "endDate": "2019-05",
+        "startDate": "2015-08"
+      }
+    ],
+    "experience": [
+      {
+        "title": "Senior Product Manager",
+        "bullets": [
+          "Work on data products and onboarding"
+        ],
+        "company": "WebMD",
+        "current": true,
+        "endDate": "",
+        "location": "Atlanta, GA",
+        "startDate": "2026-08"
+      },
+      {
+        "title": "Senior Product Manager",
+        "bullets": [
+          "Managed 2 PMs and 1 Data Analyst; led requirement gathering, sprint planning, OKRs and stakeholder alignment",
+          "Shipped an internal LLM ops assistant (DeepSeek V3 + MCP-compliant tool APIs) deployed as a Slack bot for 180 merchant ops agents; reduced average handling time from 12 min to 3.5 min and achieved 64% query self-resolution",
+          "Owned the pricing engine for 30M payment gateway merchants (10B transactions and $440M annual revenue); discovered and built charging solutions for BNPL and super-premium cards resulting in $0.5M additional annualized PAT",
+          "Led the central System of Record for 30M accounts, processing 80K+ daily back-office workflows",
+          "Launched RuPay card journeys on web and merchant apps, enabling 0.2M monthly activations"
+        ],
+        "company": "Paytm",
+        "current": false,
+        "endDate": "2025-12",
+        "location": "Noida, India",
+        "startDate": "2025-04"
+      },
+      {
+        "title": "Product Manager",
+        "bullets": [
+          "Built Gradient Boosting and PU-learning churn-propensity scoring for merchant subscriptions to trigger a LangChain and RAG-based workflow for personalized discounts; A/B tested to prevent 120K returns per year (about $420K per month)",
+          "Led legacy system migration from Salesforce to a custom onboarding engine and acquired about 2.5M merchants annually, eliminating $540K in licensing costs and reducing fraud by 60%",
+          "Built a rule-based bank interchange cost computation and reconciliation system (processing $320M), preventing $400K in cost leakage and resolving the organization's second-biggest cost driver",
+          "Owned the merchant-facing payment acceptance front end (400K DAU); built DIY activation journeys and funnels to up-sell BNPL products to QR merchants",
+          "Led invoice automation for 30M merchants and revamped MIS and the data warehouse to deliver 10M automated invoices and a 4% decrease in contact center volume",
+          "Performed data analysis via SQL on a 30M base to correct 35K profiling issues and integrated AML/KYB APIs",
+          "Conducted Voice of Customer and POC studies to launch subscription payments, resulting in $2M additional revenue"
+        ],
+        "company": "Paytm",
+        "current": false,
+        "endDate": "2025-03",
+        "location": "Noida, India",
+        "startDate": "2022-04"
+      },
+      {
+        "title": "Senior Software Engineer, Specialist Programmer",
+        "bullets": [
+          "Managed SDLC and architected HLDs to serve 25x service agents and improved CSAT by 50%",
+          "Built an end-to-end e-commerce progressive web app using the MERN full stack and automation testing to ship in 6 sprints"
+        ],
+        "company": "Infosys",
+        "current": false,
+        "endDate": "2020-08",
+        "location": "Hyderabad, India",
+        "startDate": "2019-08"
+      },
+      {
+        "title": "Graduate Assistant",
+        "bullets": [
+          "Revamped the MBA Technology Strategy curriculum at Scheller College of Business by creating business case studies incorporating GenAI and ML applications"
+        ],
+        "company": "Georgia Tech",
+        "current": false,
+        "endDate": "2026-04",
+        "location": "Atlanta, GA",
+        "startDate": "2026-01"
+      },
+      {
+        "title": "Researcher, Smart Stadium (iOS App Development and Market Research)",
+        "bullets": [
+          "Built a fan engagement engine for a 55K-capacity stadium using Spring Boot and drove PMF strategy to increase CTR by 64%"
+        ],
+        "company": "Georgia Tech",
+        "current": false,
+        "endDate": "2026-04",
+        "location": "Atlanta, GA",
+        "startDate": "2026-01"
+      },
+      {
+        "title": "Project Manager, MBA Summer Intern",
+        "bullets": [
+          "Led competitive benchmarking of the payroll portfolio to build a value proposition discovery tool for retail customers"
+        ],
+        "company": "HSBC India",
+        "current": false,
+        "endDate": "2021-06",
+        "location": "Mumbai, India",
+        "startDate": "2021-05"
+      }
+    ],
+    "eligibility": {
+      "over18": "yes",
+      "usPerson": "yes",
+      "usCitizen": "yes",
+      "citizenship": "United States",
+      "holdsClearance": "no",
+      "authorizedToWork": "yes",
+      "clearanceWilling": "yes",
+      "needsSponsorship": "no"
+    },
     "preferences": {
       "titles": [
         "Product Manager",
@@ -179,11 +232,12 @@
         "AI Product Manager",
         "Technical Product Manager"
       ],
+      "workMode": "any",
       "locations": [
         "Atlanta",
         "Remote"
       ],
-      "workMode": "any",
+      "minSalary": null,
       "excludeTitles": [
         "product marketing manager",
         "product marketing",
@@ -205,7 +259,6 @@
         "group product manager",
         "lead"
       ],
-      "maxYearsRequired": 4,
       "excludeCompanies": [
         "1komma5°",
         "23andme",
@@ -287,11 +340,13 @@
         "bain & company",
         "bank of america",
         "barco",
-        "barnes & noble education, inc.",
+        "barnes & noble education",
+        "inc.",
         "basepoint group inc.",
         "bdo",
         "bdo usa",
-        "bealls, inc.",
+        "bealls",
+        "inc.",
         "beauty industry group",
         "beckman coulter life sciences",
         "becu",
@@ -335,7 +390,8 @@
         "cable one/sparklight careers",
         "cambium assessment",
         "cambridge investme",
-        "cambridge investment research, inc.",
+        "cambridge investment research",
+        "inc.",
         "campspot",
         "candid",
         "cantor fitzg",
@@ -344,7 +400,8 @@
         "captech",
         "cardinal",
         "cardinal health",
-        "caremetx, llc",
+        "caremetx",
+        "llc",
         "caresource",
         "carestream dental",
         "carmax",
@@ -483,7 +540,8 @@
         "endava",
         "engen",
         "enlyte",
-        "ensco, inc.",
+        "ensco",
+        "inc.",
         "entegral",
         "enterprise mobility",
         "entrust",
@@ -588,7 +646,8 @@
         "granicus",
         "gravity9",
         "greensky®",
-        "gridx, inc.",
+        "gridx",
+        "inc.",
         "guardian life",
         "guidestone financial resources",
         "gymreapers",
@@ -628,7 +687,8 @@
         "iccu",
         "icd portal",
         "ice",
-        "ideal industries, inc",
+        "ideal industries",
+        "inc",
         "igs energy",
         "iherb",
         "ihg hotels & resorts",
@@ -651,7 +711,8 @@
         "intuit",
         "intuitive",
         "invesco",
-        "investcloud, inc.",
+        "investcloud",
+        "inc.",
         "isn",
         "jacuzzi group",
         "jerry",
@@ -712,11 +773,13 @@
         "local hero",
         "lofty",
         "log",
-        "logile, inc.",
+        "logile",
+        "inc.",
         "logisnext americas inc.",
         "lola blankets",
         "loopme",
-        "lowe's companies, inc.",
+        "lowe's companies",
+        "inc.",
         "lpl financial",
         "lseg",
         "lt zero asia pacific",
@@ -743,20 +806,24 @@
         "mass markets",
         "massmutual",
         "mastercard",
-        "mattel, inc.",
-        "mclane company, inc.",
+        "mattel",
+        "inc.",
+        "mclane company",
+        "inc.",
         "mcmaster-c",
         "mcmaster-ca",
         "mcmaster-car",
         "mcmaster-carr",
         "mdaedge",
         "medica",
-        "medisolv, inc.",
+        "medisolv",
+        "inc.",
         "medscape",
         "menlo research",
         "mercury",
         "meridianlink",
-        "mesa laboratories, inc.",
+        "mesa laboratories",
+        "inc.",
         "meta",
         "microsoft",
         "microsoft ai",
@@ -783,7 +850,8 @@
         "nasdaq",
         "nationwide",
         "navan",
-        "navitas business consulting, inc.",
+        "navitas business consulting",
+        "inc.",
         "navy federal credit union",
         "nbcuniversal",
         "ncino",
@@ -798,7 +866,8 @@
         "new american funding",
         "new york life",
         "nextera energy resources",
-        "nextera energy, inc.",
+        "nextera energy",
+        "inc.",
         "niagara bottling",
         "nike",
         "no",
@@ -821,7 +890,8 @@
         "ntt data north america",
         "nue.io",
         "nutanix",
-        "nuveen, a tiaa company",
+        "nuveen",
+        "a tiaa company",
         "nvent",
         "nvidia",
         "nyc department of health and mental hygiene",
@@ -859,7 +929,8 @@
         "panagora asset management",
         "panoramic health",
         "parameta solutions",
-        "partner's consulting, inc.",
+        "partner's consulting",
+        "inc.",
         "patientpoint®",
         "payjunction",
         "paypal",
@@ -873,7 +944,8 @@
         "people c",
         "people culture talent",
         "performance foodservice",
-        "phil, inc.",
+        "phil",
+        "inc.",
         "pincamp",
         "pinpoint",
         "pinterest",
@@ -904,7 +976,8 @@
         "q2",
         "qed investors",
         "qu",
-        "quadax, inc.",
+        "quadax",
+        "inc.",
         "quest diagnostics",
         "quicken loans",
         "quidelortho",
@@ -915,7 +988,8 @@
         "raytheon",
         "rbc",
         "re",
-        "realpage, inc.",
+        "realpage",
+        "inc.",
         "red ventures",
         "redfin",
         "regional finance (regional management corp.)",
@@ -941,7 +1015,8 @@
         "rust-oleum corporation",
         "rwe",
         "rws group",
-        "rxo, inc.",
+        "rxo",
+        "inc.",
         "s&p global",
         "s&p global mobility",
         "safe-guard products international",
@@ -990,12 +1065,14 @@
         "springs window fashions",
         "sps commerce",
         "spx fl",
-        "spx flow, inc.",
+        "spx flow",
+        "inc.",
         "srs distribution inc.",
         "st. jude children's research hospital - alsac",
         "stanley black & decke",
-        "stanley black & decker,",
-        "stanley black & decker, inc.",
+        "stanley black & decker",
+        "stanley black & decker",
+        "inc.",
         "starbucks",
         "state street",
         "stavtar solutions",
@@ -1016,7 +1093,8 @@
         "superhuman",
         "supermicro",
         "swift",
-        "swire coca-cola, usa",
+        "swire coca-cola",
+        "usa",
         "symetra",
         "symplr",
         "t-mobile",
@@ -1112,7 +1190,8 @@
         "veteran benefits guide",
         "victory capital",
         "visa",
-        "vision government solutions, inc.",
+        "vision government solutions",
+        "inc.",
         "vistar",
         "volkswagen financial services",
         "vultr",
@@ -1133,7 +1212,8 @@
         "westrock company",
         "wevideo",
         "wex",
-        "wheels, llc",
+        "wheels",
+        "llc",
         "winnebago industries",
         "wintrust financial corporation",
         "wisdomai",
@@ -1161,62 +1241,23 @@
         "zumper",
         "zuora",
         "zurn elkay water solutions"
-      ]
-    },
-    "eligibility": {
-      "authorizedToWork": "yes",
-      "needsSponsorship": "no",
-      "over18": "yes",
-      "usCitizen": "yes",
-      "usPerson": "yes",
-      "holdsClearance": "no",
-      "citizenship": "United States",
-      "clearanceWilling": "yes"
-    },
-    "standing": {
-      "previouslyEmployed": "no",
-      "relatedToEmployee": "no",
-      "acceptsMarketing": "no",
-      "worksOnsite": "yes",
-      "referredBy": "NA",
-      "acknowledge": "yes",
-      "worksRemote": "yes",
-      "nonCompete": "no",
-      "backgroundCheck": "yes",
-      "conflictOfInterest": "no",
-      "conviction": "no",
-      "governmentEmployee": "no"
-    },
-    "extras": {
-      "howHeard": "LinkedIn",
-      "willingToRelocate": "yes",
-      "yearsExperience": 5,
-      "currentCompany": "WebMD",
-      "currentTitle": "Senior Product Manager",
-      "earliestStart": "2026-12-01",
-      "salaryMin": 150000,
-      "salaryMax": 200000,
-      "salaryCurrency": "USD",
-      "salaryExpectation": "",
-      "needsRelocationAssistance": "no"
-    },
-    "account": {
-      "signIn": "yes",
-      "email": "psahluwalia7@gmail.com",
-      "username": "ahluwaliaps8"
+      ],
+      "maxYearsRequired": 4
     },
     "demographics": {
-      "gender": "decline",
+      "age": null,
       "race": "decline",
-      "hispanic": "decline",
-      "veteran": "decline",
-      "disability": "decline",
       "lgbtq": "no",
+      "gender": "decline",
+      "veteran": "decline",
+      "hispanic": "decline",
+      "disability": "decline",
+      "orientation": "heterosexual",
       "transgender": "no",
-      "orientation": "heterosexual"
+      "genderIfRequired": "male",
+      "hispanicIfRequired": "no"
     }
   },
-  "answers": [],
   "_note_handsoff": "2026-10-09: owner asked for acknowledgement, self-identification and pronoun fields to be filled hands-off. No values for pronouns or self-identification were given, so they are set to 'decline' (the only answer that asserts nothing); change them here or under Profile.",
   "_note_blocklist": "954 employers imported from config/blocklist.seed.json in jobright-autopilot (its 'allowed' exceptions removed).",
   "_note_account": "Kestrel creates and signs in to accounts on employers' sites for this profile (owner's instruction, 2026-10-10), registering with the profile email and, where a site wants one, this user name. The password is not here and must never be: the owner types it once into the extension (toolbar button, or Profile → Employer-site accounts), which keeps it in their browser only.",

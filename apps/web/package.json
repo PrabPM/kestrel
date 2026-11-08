@@ -10,6 +10,7 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "seed": "node scripts/seed.mjs",
+    "export": "node scripts/export.mjs",
     "drafts": "tsx scripts/try-drafts.mts",
     "knowledge": "node scripts/import-knowledge.mjs"
   },

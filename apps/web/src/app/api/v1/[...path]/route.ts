@@ -1,9 +1,11 @@
-import { APPLICATION_STATUSES, type ApplicationStatus } from "@kestrel/shared";
+import { eq } from "drizzle-orm";
+import { APPLICATION_STATUSES, ProfileSchema, type ApplicationStatus } from "@kestrel/shared";
+import { getDb, schema } from "@/lib/db";
 import { enqueue } from "@/lib/autopilot";
 import { ext, HttpError } from "@/lib/ext";
 import { discover } from "@/lib/jobs/discovery";
 import { ingestProgress, startIngest } from "@/lib/jobs/ingest";
-import { applicationsOf, requestStart, runsOf, setStatus, setVote } from "@/lib/ops";
+import { applicationsOf, requestStart, retryRuns, runsOf, setStatus, setVote } from "@/lib/ops";
 import { outcomeStats } from "@/lib/outcomes";
 import { feed, jobById, type ScoredJob } from "@/lib/queries";
 import { reliability } from "@/lib/reliability";
@@ -26,6 +28,21 @@ async function route(method: string, user: Parameters<Parameters<typeof ext>[0]>
   const url = new URL(req.url);
   const q = (k: string) => url.searchParams.get(k) ?? undefined;
 
+  // Part of the profile, section by section ({ standing: { discharged: "no" } }): merged, checked as the Profile page's save is.
+  if (head === "profile" && !id && method === "PATCH") {
+    const patch = await body(req);
+    const next: Record<string, unknown> = { ...user.profile };
+    for (const [section, value] of Object.entries(patch)) {
+      const cur = (user.profile as Record<string, unknown>)[section];
+      if (cur === undefined) throw new HttpError(400, `No profile section "${section}"`);
+      next[section] = value && typeof value === "object" && !Array.isArray(value) && cur && typeof cur === "object" && !Array.isArray(cur) ? { ...cur, ...value } : value;
+    }
+    const parsed = ProfileSchema.safeParse(next);
+    if (!parsed.success) throw new HttpError(400, `Not a valid profile: ${parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
+    const db = await getDb();
+    await db.update(schema.users).set({ profile: parsed.data }).where(eq(schema.users.id, user.id));
+    return { ok: true, sections: Object.keys(patch) };
+  }
   if (method === "GET" && head === "me") return { email: user.email, name: user.name, plan: user.plan, autopilot: { mode: user.autopilot.mode, guard: user.autopilot.guard, schedule: user.autopilot.schedule } };
 
   if (head === "roles" && !id && method === "GET") {
@@ -53,7 +70,13 @@ async function route(method: string, user: Parameters<Parameters<typeof ext>[0]>
     // The reputation rules are applied when Autopilot opens each one (api/ext/autopilot/next), and it says why it skips any.
     return { queued: await enqueue(user.id, ids, user.profile.preferences.excludeCompanies) };
   }
-  if (head === "autopilot" && !id && method === "GET") return { settings: user.autopilot, runs: await runsOf(user.id) };
+  if (head === "autopilot" && !id && method === "GET") return { settings: user.autopilot, runs: await runsOf(user.id, { limit: Number(q("limit")) || undefined, detail: q("detail") === "1" }) };
+  // Try again for several runs at once: what each run's own "Try again" does (actions.ts runAction), for the caller's runs only.
+  if (head === "autopilot" && id === "retry" && method === "POST") {
+    const ids = ((await body(req)).ids as unknown[] | undefined)?.map(String).filter(Boolean).slice(0, 500) ?? [];
+    if (!ids.length) throw new HttpError(400, "Give ids: the runs to try again");
+    return { queued: await retryRuns(user.id, ids) };
+  }
   if (head === "autopilot" && id === "start" && method === "POST") {
     await requestStart(user);
     return { ok: true, note: "Autopilot starts in your browser within five minutes, if Chrome is open with the Kestrel extension connected." };

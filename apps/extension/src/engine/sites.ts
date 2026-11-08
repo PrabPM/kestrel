@@ -1,6 +1,6 @@
 import type { Profile } from "@kestrel/shared";
 import type { AtsId } from "./ats";
-import { isHidden, text } from "./dom";
+import { UI_ATTR, isHidden, sleep, text, waitFor } from "./dom";
 import { prepareWorkday, workdayStep } from "./workday";
 
 /**
@@ -17,8 +17,30 @@ interface Site {
   fileRole?(input: HTMLInputElement): "resume" | "cover_letter" | null;
 }
 
+/**
+ * Oracle Recruiting draws a section's address block (Country first, then the address lines once a country is set) as a
+ * component of its own, after the rest of the section. Filled before it had appeared, Country was never seen and Oracle
+ * refused the page: "The Country field is required" (Photon, and Subaru on its retry, 8 Nov 2026). So: let the section
+ * stop growing, then let any address block draw its fields.
+ */
+async function prepareOracle(doc: Document): Promise<void> {
+  if (!/\/apply\/section\//.test(doc.location?.pathname ?? "")) return;
+  const count = () => doc.querySelectorAll("input, select, textarea, [role='combobox']").length;
+  let last = -1;
+  let stableSince = Date.now();
+  for (const end = Date.now() + 8000; Date.now() < end; ) {
+    const n = count();
+    if (n !== last) { last = n; stableSince = Date.now(); }
+    else if (n > 0 && Date.now() - stableSince >= 1200) break;
+    await sleep(150);
+  }
+  const blocks = () => Array.from(doc.querySelectorAll("address-form, address-form-v2"));
+  if (blocks().length) await waitFor(() => blocks().every((b) => !!b.querySelector("input, select, [role='combobox']")), 8000, 150);
+}
+
 const SITES: Partial<Record<AtsId, Site>> = {
   workday: { step: workdayStep, prepare: prepareWorkday },
+  oracle: { prepare: prepareOracle },
 
   dayforce: {
     // Candidate Info → Questionnaire → Submit; the current one carries the "current step" icon.
@@ -72,4 +94,26 @@ export async function prepareSite(doc: Document, ats: AtsId, profile: Profile): 
 
 export function fileRole(input: HTMLInputElement, ats: AtsId): "resume" | "cover_letter" | null {
   return SITES[ats]?.fileRole?.(input) ?? null;
+}
+
+/**
+ * iCIMS draws the posting and the whole application inside a frame of its own (#icims_content_iframe); the page around
+ * it is the employer's, with forms of its own. CAPTRUST's holds a hidden "Contact us" form (names, email, phone) that
+ * Autopilot took for the application and "filled" with nothing, then stopped as ready with no button, while the real
+ * posting sat unopened in the frame (8 Nov 2026). On such a page the frame is the application, never the page itself.
+ */
+export function icimsShell(doc: Document): boolean {
+  return !!doc.querySelector("iframe#icims_content_iframe, iframe[name='icims_content_iframe']");
+}
+
+/**
+ * Is a frame of this page at work on the application? Kestrel's script there puts its own panel up as soon as it meets a
+ * form or an account step, and reports the run itself. FUJIFILM, URBN and H&R Block were reported "no form" by the page
+ * around iCIMS's frame after a fixed 40 s, though that frame holds the email step and then the profile (8 Nov 2026). A
+ * frame of another origin cannot be looked into, and does not count.
+ */
+export function framesAtWork(doc: Document): boolean {
+  return Array.from(doc.querySelectorAll("iframe")).some((f) => {
+    try { return !!f.contentDocument?.querySelector(`[${UI_ATTR}]`); } catch { return false; }
+  });
 }

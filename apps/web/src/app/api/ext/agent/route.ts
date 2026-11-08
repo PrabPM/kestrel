@@ -1,4 +1,6 @@
+import { and, eq } from "drizzle-orm";
 import type { AgentStepRequest, AgentStepResponse } from "@kestrel/shared";
+import { getDb, schema } from "@/lib/db";
 import { agentFor, agentStep } from "@/lib/agent/harness";
 import { ProviderError } from "@/lib/agent/providers";
 import { ext, HttpError } from "@/lib/ext";
@@ -26,6 +28,14 @@ export const POST = ext(async (user, req): Promise<AgentStepResponse> => {
     await spend(user, "agent", 1, application);
   }
 
+  // An application's own pages (Workday's /apply/…) rarely show the posting: an Autopilot run's job has it.
+  if (!body.session && (body.job?.description ?? "").trim().length < 200 && application.startsWith("run:")) {
+    const db = await getDb();
+    const [row] = await db.select({ title: schema.jobs.title, company: schema.jobs.company, description: schema.jobs.description })
+      .from(schema.autopilotRuns).innerJoin(schema.jobs, eq(schema.jobs.id, schema.autopilotRuns.jobId))
+      .where(and(eq(schema.autopilotRuns.id, application.slice(4)), eq(schema.autopilotRuns.userId, user.id))).limit(1).catch(() => []);
+    if (row?.description) body.job = { ...body.job, title: body.job?.title || row.title, company: body.job?.company || row.company, description: row.description };
+  }
   const work = agentStep(user, { ...body, observation: { ...body.observation, fields: body.observation.fields.slice(0, 120) } }, who);
   const quick = await Promise.race([work.then((r) => ({ r }), (e: unknown) => ({ e })), new Promise<null>((r) => setTimeout(() => r(null), 2000))]);
   const why = (e: unknown) => (e instanceof ProviderError || e instanceof HttpError ? e.message : "The agent failed");

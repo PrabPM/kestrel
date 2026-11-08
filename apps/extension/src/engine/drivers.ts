@@ -1,6 +1,6 @@
 import { matchOption, type FieldKey } from "@kestrel/shared";
-import { blur, byId, click, deepQueryAll, fire, focus, inOwnUi, isHidden, press, setNativeValue, setText, sleep, text, typeKeys, waitFor } from "./dom";
-import type { Field } from "./discover";
+import { blur, byId, click, deepQueryAll, fire, focus, inOwnUi, isHidden, key as keyEvent, press, setNativeValue, setText, sleep, text, typeKeys, waitFor } from "./dom";
+import { ICIMS_DROPDOWN, type Field } from "./discover";
 
 /**
  * Fill drivers: one per control kind. Every write is followed by a read-back,
@@ -23,7 +23,9 @@ export interface Bridge {
 
 export type WriteResult = { ok: true; shown: string } | { ok: false; reason: string; noMatch?: boolean; /** What the list offered, when none of it matched. */ options?: string[] };
 
-const PLACEHOLDER = /^(select|choose|please select|pick|search|type|start typing|none|n\/a|-+|—+|\.\.\.)\b|^$/i;
+// iCIMS's lists show "— Make a Selection —", and "Loading..." while they fetch the saved choice: both were read as answers,
+// so its required lists ("Highest Level of Education", IDEMIA, 8 Nov 2026) were reported as already answered and left empty.
+const PLACEHOLDER = /^(select|choose|please select|pick|search|type|start typing|none|n\/a|make a selection|loading|-+|—+|\.\.\.)\b|^$/i;
 const fail = (reason: string, noMatch = false, options?: string[]): WriteResult => ({ ok: false, reason, noMatch, ...(options?.length ? { options: options.slice(0, 60) } : {}) });
 
 /** A dropdown that could not be answered: what it showed and what was on screen. For supervised runs on live forms. */
@@ -213,7 +215,12 @@ async function writeTextNow(f: Field, el: HTMLInputElement | HTMLTextAreaElement
 
 // ---- choices --------------------------------------------------------------
 
-const OPTION = "[role='option'], [data-automation-id='promptOption'], [data-automation-id='promptLeafNode']";
+/**
+ * A dropdown's rows. Oracle Recruiting's single-choice lists ("cx-select") draw theirs as grid cells
+ * in a role="grid" list, not options: ADI's ZIP Code, "How did you find out", Gender and Veteran all
+ * read as lists with nothing in them (8 Nov 2026).
+ */
+const OPTION = "[role='option'], [data-automation-id='promptOption'], [data-automation-id='promptLeafNode'], [role='gridcell'].cx-select__list-item";
 /** What a Workday prompt has already chosen is drawn as a pill with role="option": a value, not a choice on offer. */
 const CHOSEN = "[data-automation-id='selectedItem'], [data-automation-id='selectedItemList'], [data-uxi-widget-type='selectinputlistitem']";
 
@@ -300,17 +307,27 @@ function visibleOptions(anchor: HTMLElement, stale?: Set<HTMLElement>): HTMLElem
   return [];
 }
 
-async function settledOptions(anchor: HTMLElement, timeout: number, stale?: Set<HTMLElement>): Promise<HTMLElement[]> {
-  // Async typeaheads repaint as results arrive; wait until the list stops changing.
+/**
+ * Async typeaheads repaint as results arrive; wait until the list stops changing. `before` is what the list
+ * showed before anything was typed: a search that has not come back yet still shows that, so it is not taken
+ * for the answer until `patience` has passed. Oracle's City and Postal Code lists keep their first page of rows
+ * ("A and M College, Brazos, TX", "00501, Holtsville, …") on screen while the search runs, and Kestrel chose
+ * from those, found nothing, and left Atlanta and 30318 for the candidate (GCI, Subaru, 8 Nov 2026).
+ */
+async function settledOptions(anchor: HTMLElement, timeout: number, stale?: Set<HTMLElement>, before?: string, patience = 1800): Promise<HTMLElement[]> {
   let last = "";
-  let stableSince = Date.now();
-  const end = Date.now() + timeout;
+  const start = Date.now();
+  let stableSince = start;
+  const end = start + timeout;
   let opts: HTMLElement[] = [];
+  // Oracle's list says when a search found nothing: no need to wait out the rest.
+  const none = () => !!byId(anchor, anchor.getAttribute("aria-controls") || "")?.querySelector(".cx-select__list-item--no-results");
   while (Date.now() < end) {
     opts = visibleOptions(anchor, stale);
     const sig = opts.map((o) => text(o)).join("|");
     if (sig !== last) { last = sig; stableSince = Date.now(); }
-    else if (opts.length && Date.now() - stableSince >= 250) break;
+    else if (opts.length && Date.now() - stableSince >= 250 && (sig !== before || Date.now() - start >= patience)) break;
+    else if (!opts.length && before !== undefined && Date.now() - stableSince >= 250 && none()) break;
     await sleep(60);
   }
   return opts;
@@ -331,19 +348,68 @@ function chooseIndex(key: FieldKey, value: string, opts: HTMLElement[], typed: s
 let employer = "";
 export function setEmployer(name: string): void { employer = name; }
 
+/** Where the candidate lives, for lists that name the same town in several states. */
+let home = { region: "", state: "" };
+/** The county of the row last chosen for the candidate's city or ZIP code ("30318, Atlanta, Fulton, GA" → Fulton), on this page. */
+let county = "";
+export function setHome(region: string, stateCode: string): void { home = { region: region.trim(), state: stateCode.trim() }; county = ""; }
+export function homeCounty(): string { return county; }
+
+/** Rows written "Town, County, ST" or "ZIP, Town, County, ST" (Oracle's address lists): the county, or "". */
+function countyOf(label: string): string {
+  const parts = label.split(",").map((p) => p.trim());
+  return parts.length >= 3 && /^[A-Z]{2}$/.test(parts[parts.length - 1]) ? parts[parts.length - 2] : "";
+}
+
 function chooseLabel(key: FieldKey, value: string, labels: string[], typed: string): number {
   let idx = matchOption(key, value, labels, { employer });
   // Location / school typeaheads return "San Francisco, California, United States": accept the first hit that starts with what we typed.
-  if (idx < 0 && typed && (key === "location" || key === "city" || key === "school" || key === "edu_school" || key === "edu_field" || key === "field_of_study")) {
+  // A postal-code search answers "94107 San Francisco, CA" (Oracle's ZIP Code): the row that starts with the code.
+  if (idx < 0 && typed && (key === "location" || key === "city" || key === "postal_code" || key === "school" || key === "edu_school" || key === "edu_field" || key === "field_of_study")) {
     const q = typed.toLowerCase();
     idx = labels.findIndex((l) => l.toLowerCase().startsWith(q));
   }
+  // A town of that name in several states ("Atlanta, Cass, TX", "Atlanta, Fulton, GA"): the one in the candidate's
+  // state, or none. A list's first "Atlanta" is not hers.
+  if (idx >= 0 && (key === "city" || key === "location") && (home.state || home.region)) {
+    const town = (typed || value.split(",")[0]).trim().toLowerCase();
+    const parts = (l: string) => l.split(",").map((p) => p.trim().toLowerCase());
+    const same = labels.map((l, i) => (parts(l)[0] === town && parts(l).length > 1 ? i : -1)).filter((i) => i >= 0);
+    const inState = same.filter((i) => parts(labels[i]).slice(1).some((p) => p === home.state.toLowerCase() || p === home.region.toLowerCase()));
+    const elsewhere = (i: number) => { const last = labels[i].split(",").pop()!.trim(); return /^[A-Z]{2}$/.test(last) && /^[A-Z]{2}$/.test(home.state) && last !== home.state; };
+    // One town in several counties of her state ("Atlanta, Clayton, GA", "Atlanta, Fulton, GA"): the county of her ZIP
+    // code, or none. The first one set Subaru's County to Clayton for a Fulton County address (8 Nov 2026).
+    const counties = new Set(inState.map((i) => countyOf(labels[i]).toLowerCase()).filter(Boolean));
+    const mine = counties.size > 1 ? inState.find((i) => !!county && countyOf(labels[i]).toLowerCase() === county.toLowerCase()) : inState[0];
+    if (mine !== undefined) idx = mine;
+    else if (inState.length > 1 || same.length > 1 || (same.includes(idx) && elsewhere(idx))) idx = -1;
+  }
   return idx;
+}
+
+/** After a row is chosen for the candidate's city or ZIP: keep its county for a County list further down. */
+export function notePlace(key: FieldKey, chosen: string): void {
+  if (key === "city" || key === "postal_code") county = countyOf(chosen) || county;
 }
 
 function closePopup(anchor: HTMLElement): void {
   press(anchor, "Escape");
   blur(anchor);
+}
+
+/**
+ * Empties what a list has chosen, as a person would: its own "Remove value for the … field" button (Oracle's cx-select
+ * draws one beside a chosen value, id "<input id>-reset-button"), else Escape on the closed list, which Oracle's takes as
+ * "remove" too. True once the box reads empty.
+ */
+export async function clearChoice(f: Field): Promise<boolean> {
+  if (!readValue(f)) return true;
+  const input = f.el as HTMLInputElement;
+  const own = input.id ? input.ownerDocument.getElementById(`${input.id}-reset-button`) : null;
+  const reset = own ?? input.closest(".input-row, .cx-select-container")?.querySelector<HTMLElement>("button[aria-label^='Remove value' i]") ?? null;
+  if (reset && !isHidden(reset)) click(reset);
+  else { focus(input); press(input, "Escape"); }
+  return !!(await waitFor(() => !f.el.isConnected || !readValue(f), 1500));
 }
 
 /**
@@ -437,8 +503,13 @@ async function writeCombobox(f: Field, key: FieldKey, value: string): Promise<Wr
   if (idx < 0) {
     typed = query(key, value);
     if (typed) {
+      const before = opts.map((o) => text(o)).join("|");
       typeKeys(input, typed);
-      opts = await settledOptions(input, 3000, stale);
+      // Oracle's lists (cx-select) search after a half-second pause and a redraw that Chrome holds back in a background
+      // tab, their first page on screen all the while: Subaru's Postal Code was read off that page, before its search
+      // had begun, and 30318 was "not one of the options" (8 Nov 2026). They are given longer.
+      const slow = input.classList.contains("cx-select-input");
+      opts = await settledOptions(input, slow ? 9000 : 3500, stale, opts.length ? before : undefined, slow ? 5000 : undefined);
       // A list that is always on screen (no popup at all) was there before we started: use it after all.
       if (!opts.length && stale.size) opts = await settledOptions(input, 300);
       idx = chooseIndex(key, value, opts, typed);
@@ -457,6 +528,7 @@ async function writeCombobox(f: Field, key: FieldKey, value: string): Promise<Wr
   }
   const chosen = text(opts[idx]);
   click(opts[idx]);
+  notePlace(key, chosen);
   await sleep(80);
   const shown = readValue(f);
   if (shown) return { ok: true, shown };
@@ -479,8 +551,48 @@ async function pickWithoutMenu(f: Field, key: FieldKey, value: string, bridge?: 
   return { ok: true, shown: shown || items[idx] };
 }
 
+/**
+ * iCIMS's own dropdown (its script/common/icimsDropdown.js): a link standing in for a hidden <select>, opened by a mousedown
+ * on it, with a search box over a list of rows that the server fills as you type (li.result-selectable); a click on a row
+ * chooses it. The rows sit in a container that names them as its own (aria-owns), which the general path reads as another
+ * control's list: it never saw them ("The dropdown did not open": IDEMIA's Country and State/Province, 8 Nov 2026).
+ */
+async function writeIcimsDropdown(f: Field, key: FieldKey, value: string): Promise<WriteResult> {
+  const btn = f.el;
+  const doc = btn.ownerDocument;
+  const list = doc.getElementById(`${btn.id.replace(/_icimsDropdown$/, "")}_dropdown-results`);
+  const search = (doc.getElementById(`${btn.id}_ctnr`) ?? btn.nextElementSibling)?.querySelector<HTMLInputElement>("input.dropdown-search") ?? null;
+  if (!list) return fail("The dropdown did not open");
+  const open = () => btn.getAttribute("aria-expanded") === "true";
+  const shut = () => { if (open()) doc.body.dispatchEvent(new (doc.defaultView as unknown as { MouseEvent: typeof MouseEvent }).MouseEvent("mousedown", { bubbles: true, cancelable: true })); };
+  const rows = () => Array.from(list.querySelectorAll<HTMLElement>("li.result-selectable")).filter((r) => !isPlaceholder(text(r)));
+  const labels = () => rows().map((r) => text(r)).join("|");
+  if (!open()) click(btn);
+  // The first page of rows comes from the server.
+  let opts = (await waitFor(() => (rows().length ? rows() : null), 3000)) ?? [];
+  let idx = chooseIndex(key, value, opts, "");
+  // Not among the first rows (a long list comes 25 at a time): search for it, as a person would.
+  const q = query(key, value);
+  if (idx < 0 && search && /[\p{L}\p{N}]/u.test(q)) {
+    const before = labels();
+    search.value = q;
+    fire(search, "input");
+    keyEvent(search, "keyup", q.slice(-1));
+    await waitFor(() => labels() !== before, 3500);
+    opts = (await waitFor(() => (rows().length ? rows() : null), 1500)) ?? [];
+    idx = chooseIndex(key, value, opts, q);
+  }
+  if (idx < 0) { note(btn, "no match", opts); shut(); return fail("No option matches your saved answer", true, opts.map((o) => text(o))); }
+  const chosen = text(opts[idx]);
+  click(opts[idx]);
+  const shown = await waitFor(() => readValue(f), 1500);
+  shut();
+  return shown ? { ok: true, shown } : fail(`Could not select "${chosen}"`);
+}
+
 async function writeListboxButton(f: Field, key: FieldKey, value: string, bridge?: Bridge): Promise<WriteResult> {
   const btn = f.el;
+  if (btn.matches(ICIMS_DROPDOWN)) return writeIcimsDropdown(f, key, value);
   focus(btn);
   // Kits differ in what opens them: a full pointer sequence, a bare click (one that toggles on both
   // mousedown and click would open and shut again), or the keyboard.
@@ -511,9 +623,14 @@ async function writeListboxButton(f: Field, key: FieldKey, value: string, bridge
 }
 
 /** Search terms to try in a prompt field, most specific first ("Company careers page" → "Company careers" → "Company"). */
-function promptQueries(value: string): string[] {
+function promptQueries(value: string, key?: FieldKey): string[] {
   const words = value.trim().split(/\s+/);
   const out = [value.trim()];
+  // "Faculty of Management Studies (FMS), University of Delhi": a school list names the university. Searched by its
+  // first words, Copeland's list offered "Adam Mickiewicz University Faculty of Theology" and the school was left (8 Nov 2026).
+  if (key === "edu_school" || key === "school") {
+    for (const part of value.split(/\s*,\s*/).slice(1).reverse()) if (part.length >= 4 && !out.includes(part)) out.push(part);
+  }
   for (const n of [3, 2, 1]) {
     const q = words.slice(0, n).join(" ");
     if (n < words.length && q.length >= 4 && !out.includes(q)) out.push(q);
@@ -529,7 +646,15 @@ const sharesWord = (a: string, b: string) => {
 
 async function writeMultiselect(f: Field, key: FieldKey, value: string, bridge?: Bridge): Promise<WriteResult> {
   const input = f.members[0] as HTMLInputElement;
-  const selected = () => readValue(f);
+  // A pill already there is not this search's answer. Workday sets Country Phone Code from the browser's locale, and its
+  // "India (+91)" was read as the form's pick for "United States": failed wherever it was not already +1 (Caris, Collectors
+  // Universe, Cohesity, 8 Nov 2026). Cleared first, as a person would; where it will not clear, only a new pick counts.
+  if (readValue(f)) {
+    for (const x of Array.from(f.el.querySelectorAll<HTMLElement>("[data-automation-id='DELETE_charm']"))) click(x);
+    await waitFor(() => !readValue(f), 1500);
+  }
+  const was = readValue(f);
+  const selected = () => { const v = readValue(f); return v !== was ? v : ""; };
   const rows = () => promptRows(f.el) ?? visibleOptions(f.el);
   const labelsOf = (list: HTMLElement[]) => list.map((o) => text(o));
   const settled = () => selected() || (rows().length ? "options" : null);
@@ -537,19 +662,52 @@ async function writeMultiselect(f: Field, key: FieldKey, value: string, bridge?:
   let sawOptions = false;
   let offered: string[] = [];
 
+  const here = () => labelsOf(rows()).join("|");
+  /** The click took: a pill, or another list in place of the one clicked in. */
+  const moved = (from: string) => !!selected() || (rows().length > 0 && here() !== from);
+  /**
+   * Click a row. The label is not always what takes the click: in the second level of Myhrabc's "How Did You Hear
+   * About Us?" a click on the name changed nothing and Kestrel gave up, "Could not select the option" (8 Nov 2026).
+   * So, when nothing happens, its row, its radio, then the list item. A branch fetches its rows: given time to come.
+   */
+  const activate = async (row: HTMLElement, from: string): Promise<boolean> => {
+    const parts = rowParts(row);
+    for (let n = 0; n < parts.length; n++) {
+      if (n > 0 && !parts[n].isConnected) break;
+      click(parts[n]);
+      if (await waitFor(() => moved(from), n === 0 ? 2500 : 1200)) return true;
+    }
+    return !!(await waitFor(() => moved(from), 2500));
+  };
+  /** Workday keeps a prompt's list open after Escape (its "No Items." too, which hides the list behind it); a click outside closes it. */
+  const popups = () => deepQueryAll<HTMLElement>(input.ownerDocument, "[data-automation-widget='wd-popup']").filter((p) => !isHidden(p) && !inOwnUi(p));
+  const shut = async () => {
+    closePopup(input);
+    if (rows().length || popups().length) { click(input.ownerDocument.body); await waitFor(() => !rows().length && !popups().length, 800); }
+  };
+  const open = async (): Promise<HTMLElement[] | null> => {
+    focus(input);
+    click(input);
+    let top = await waitFor(() => { const r = rows(); return r.length ? r : null; }, 1200);
+    if (!top) {
+      const icon = f.el.querySelector<HTMLElement>("[data-automation-id='promptIcon'], [data-automation-id='promptSearchButton']");
+      if (icon) { click(icon); top = await waitFor(() => { const r = rows(); return r.length ? r : null; }, 1500); }
+    }
+    return top;
+  };
+
   /**
    * Click a row. On some prompts that chooses it; on others the row is a branch ("Website") and a
    * second list opens inside it: follow the answer down. Null when the click changed nothing.
    */
   const take = async (level: HTMLElement[], idx: number): Promise<WriteResult | null> => {
     for (let depth = 1; depth <= 3; depth++) {
-      const here = labelsOf(level).join("|");
-      click(level[idx]);
-      await waitFor(() => selected() || (rows().length > 0 && labelsOf(rows()).join("|") !== here), 2500);
+      const from = labelsOf(level).join("|");
+      const went = await activate(level[idx], from);
       if (selected()) { const shown = selected(); closePopup(input); return { ok: true, shown }; }
       level = rows();
       const labels = labelsOf(level);
-      if (!level.length || labels.join("|") === here) return null;
+      if (!went || !level.length || labels.join("|") === from) return null;
       offered = labels;
       idx = chooseLabel(key, value, labels, "");
       // Inside the right branch, a lone leaf is the answer whatever it is called.
@@ -560,7 +718,51 @@ async function writeMultiselect(f: Field, key: FieldKey, value: string, bridge?:
     return null;
   };
 
-  for (const q of promptQueries(value)) {
+  /**
+   * The answer is a level down, under a branch that does not say so: "Job Board" › "LinkedIn" (Adobe, Blue Origin), where
+   * the first level of "How Did You Hear About Us?" is all branches. Each likely branch is opened and its rows read; the
+   * answer is taken only under its own name (never a branch's "Other"), and the list is put back between tries.
+   */
+  const lookInside = async (top: HTMLElement[]): Promise<WriteResult | null> => {
+    if (key !== "how_heard") return null;
+    const first = labelsOf(top);
+    const leafOnly = (r: HTMLElement) => !!(r.closest<HTMLElement>(LEAF) ?? r).querySelector(TICK);
+    const ranked = top.map((r, i) => ({ label: first[i], rank: leafOnly(r) ? 2 : SOURCE_BRANCH.test(first[i]) ? 0 : opensBranch(r) ? 1 : 2 }))
+      .filter((b) => b.rank < 2 && !OTHER_ROW.test(b.label)).sort((a, b) => a.rank - b.rank).slice(0, 6);
+    const root = first.join("|");
+    const backToTop = async (): Promise<HTMLElement[] | null> => {
+      if (here() === root) return rows();
+      const back = deepQueryAll<HTMLElement>(input.ownerDocument, "[data-automation-id='backButton']").find((b) => !isHidden(b) && !inOwnUi(b));
+      if (back) { click(back); if (await waitFor(() => here() === root, 1500)) return rows(); }
+      await shut();
+      const again = await open();
+      return again && labelsOf(again).join("|") === root ? again : null;
+    };
+    for (const b of ranked) {
+      const level = await backToTop();
+      const row = level?.find((r) => text(r) === b.label);
+      if (!row) break;
+      if (!(await activate(row, root))) continue;
+      if (selected()) {
+        // An answer of its own, not a branch: taken back, as a person would.
+        for (const x of Array.from(f.el.querySelectorAll<HTMLElement>("[data-automation-id='DELETE_charm']"))) click(x);
+        await waitFor(() => !selected(), 1500);
+        if (selected()) return fail(`The form picked "${selected()}" — check it`);
+        continue;
+      }
+      const kids = rows();
+      const labels = labelsOf(kids);
+      const idx = chooseLabel(key, value, labels, "");
+      note(input, `looking inside "${b.label}"${idx >= 0 ? `: taking "${labels[idx]}"` : ""}`, kids);
+      if (idx < 0 || (OTHER_ROW.test(labels[idx]) && !OTHER_ROW.test(value))) continue;
+      const r = await take(kids, idx);
+      if (r?.ok) return r;
+    }
+    await shut();
+    return null;
+  };
+
+  for (const q of promptQueries(value, key)) {
     focus(input);
     setNativeValue(input, q);
     fire(input, "input");
@@ -580,35 +782,65 @@ async function writeMultiselect(f: Field, key: FieldKey, value: string, bridge?:
     const idx = chooseIndex(key, value, opts, q);
     if (idx >= 0) {
       const r = await take(opts, idx);
-      if (!r) closePopup(input);
-      return r ?? fail("Could not select the option");
+      if (r) return r;
+      // A search result that would not take a click (a branch, listed among the results): walk the list instead.
+      if (selected()) return fail(`The form picked "${selected()}" — check it`);
+      break;
     }
     closePopup(input);
   }
+  await shut();
   setNativeValue(input, "");
   fire(input, "input");
 
   // Searching found nothing. Some prompts are a short menu to walk instead: open it without a query.
-  focus(input);
-  click(input);
-  let top = await waitFor(() => { const r = rows(); return r.length ? r : null; }, 1200);
-  if (!top) {
-    const icon = f.el.querySelector<HTMLElement>("[data-automation-id='promptIcon'], [data-automation-id='promptSearchButton']");
-    if (icon) { click(icon); top = await waitFor(() => { const r = rows(); return r.length ? r : null; }, 1500); }
-  }
+  const top = await open();
   if (top) {
     sawOptions = true;
-    offered = labelsOf(top);
-    const idx = chooseLabel(key, value, offered, "");
-    note(input, `browsing${idx >= 0 ? `: taking "${offered[idx]}"` : ""}`, top);
-    if (idx >= 0) {
+    const first = labelsOf(top);
+    offered = first;
+    const idx = chooseLabel(key, value, first, "");
+    // "Other" is the answer only when no branch holds the real one.
+    const other = idx >= 0 && OTHER_ROW.test(first[idx]) && !OTHER_ROW.test(value);
+    note(input, `browsing${idx >= 0 ? `: taking "${first[idx]}"` : ""}`, top);
+    if (idx >= 0 && !other) {
       const r = await take(top, idx);
       if (r) return r;
+    } else {
+      const inside = await lookInside(top);
+      if (inside) return inside;
+      const again = other ? await open() : null;
+      const row = again?.find((r) => text(r) === first[idx]);
+      if (again && row) {
+        const r = await take(again, again.indexOf(row));
+        if (r) return r;
+      }
+      offered = first;
     }
   }
-  closePopup(input);
+  await shut();
   return fail(sawOptions ? "No option matches your saved answer" : "No results for this value", true, offered);
 }
+
+/** A Workday prompt row: menuItem › promptLeafNode › promptOption, and a chevron beside a row that opens a list of its own. */
+const LEAF = "[data-automation-id='promptLeafNode']";
+const TICK = "[data-automation-id='radioBtn'], [data-automation-id='checkboxPanel'], input[type='radio'], input[type='checkbox']";
+
+/** The parts of a prompt row a click can land on, its label first. */
+function rowParts(row: HTMLElement): HTMLElement[] {
+  const leaf = row.closest<HTMLElement>(LEAF) ?? row;
+  const parts = [row, leaf, leaf.querySelector<HTMLElement>(TICK), leaf.parentElement?.closest<HTMLElement>("[role='option'], [data-automation-id='menuItem']") ?? null];
+  return parts.filter((p, i): p is HTMLElement => !!p && parts.indexOf(p) === i);
+}
+
+/** A row drawn with a chevron and no radio opens a list of its own. (Some branches have no chevron: Blue Origin's "Job Sites".) */
+function opensBranch(row: HTMLElement): boolean {
+  const leaf = row.closest<HTMLElement>(LEAF) ?? row;
+  return !!leaf.querySelector("[class*='chevron' i], [data-automation-id*='chevron' i]") && !leaf.querySelector(TICK);
+}
+
+/** Branches of a "How did you hear?" list that hold the sites themselves: "Job Board" › "LinkedIn", "Social Media" › "LinkedIn". */
+const SOURCE_BRANCH = /\b(job ?(boards?|sites?|search(es)?|postings?)|online|internet|social|media|advertis\w*|digital)\b/i;
 
 /**
  * A Workday prompt that collects several picks ("Professional Skills"): each value is searched and its

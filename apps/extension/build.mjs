@@ -79,7 +79,9 @@ const manifest = {
   // activeTab + scripting: "Fill this page" on sites outside the list below, only after a click.
   // alarms: Autopilot's watchdog (a tab that never reports back must not stall the queue).
   // identity: Google's sign-in window, when the candidate connects Gmail to read verification emails.
-  permissions: ["storage", "activeTab", "scripting", "alarms", "identity"],
+  // declarativeNetRequestWithHostAccess: while Autopilot runs on Kestrel's own Autopilot page, application sites (on
+  // the hosts below only) may show in that page's frame, in that tab only (background.ts allowFrames). No new warning.
+  permissions: ["storage", "activeTab", "scripting", "alarms", "identity", "declarativeNetRequestWithHostAccess"],
   host_permissions: [...atsMatches, ...appMatches, "https://gmail.googleapis.com/*", "https://oauth2.googleapis.com/*"],
   content_scripts: [
     { matches: [...atsMatches, ...practiceMatches], js: ["content.js"], all_frames: true, run_at: "document_idle" },

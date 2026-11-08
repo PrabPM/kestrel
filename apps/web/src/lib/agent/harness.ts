@@ -174,7 +174,13 @@ function runServerTool(call: ToolCall, rec: Record_, s: Session, job: AgentStepR
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/[\s.]+$/g, "").replace(/\s+/g, " ");
 /** Acknowledgements are governed by the candidate's consent rule (vet), not by this. */
-const isSensitive = (f: AgentField) => !f.consent && (f.sensitive || SENSITIVE_KEYS.has(classifyField({ label: f.label, choice: !!f.options?.length }).key));
+const isSensitive = (f: AgentField) => {
+  if (f.consent) return false;
+  const key = classifyField({ label: f.label, choice: !!f.options?.length }).key;
+  // What the label itself calls an acknowledgement is the candidate's consent rule's to decide, below.
+  return key === "acknowledgement" ? !!f.sensitive : f.sensitive || SENSITIVE_KEYS.has(key);
+};
+const ackByLabel = (f: AgentField) => f.consent || classifyField({ label: f.label, choice: !!f.options?.length }).key === "acknowledgement";
 
 /** A page action, made safe, or the reason it is refused (which the model is told). */
 export function vet(call: ToolCall, s: Session): AgentAction | string {
@@ -190,8 +196,9 @@ export function vet(call: ToolCall, s: Session): AgentAction | string {
   }
   let value = String(call.args.value ?? "").trim();
   if (!value) return "Empty value: use leave_for_candidate instead.";
-  if (f.consent && !s.allowConsent) return "The candidate has not allowed acknowledgements to be answered for them. Leave it.";
-  if (f.options?.length) {
+  if (ackByLabel(f) && !s.allowConsent) return "The candidate has not allowed acknowledgements to be answered for them. Leave it.";
+  // Blank rows are a type-ahead that has not been searched yet (Mirantis "City", 8 Nov 2026): no options.
+  if (f.options?.some((o) => o.trim())) {
     const parts = f.kind === "checkbox_group" || f.kind === "multiselect" ? value.split(/\s*\|\s*/) : [value];
     const picked = parts.map((p) => f.options!.find((o) => norm(o) === norm(p)));
     if (picked.some((p) => !p)) return `"${value}" is not one of the options for "${f.label.slice(0, 80)}". The options are: ${f.options.slice(0, 40).map((o) => JSON.stringify(o)).join(", ")}.`;
