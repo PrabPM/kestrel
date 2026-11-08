@@ -169,6 +169,44 @@ describe("Workday's Save and Continue switched off (6 runs stopped as \"Could no
   });
 });
 
+describe("a Next on another system that does nothing in a background tab (SmartRecruiters, 8 Nov 2026)", () => {
+  /** SmartRecruiters' one-click form: its Next moves to /screening, but not while Chrome is not drawing the tab. */
+  function oneClick(tab: ReturnType<typeof chromeTab>) {
+    const doc = new JSDOM(`<!doctype html><body><main><h1>Product Manager</h1><p id="where">Personal information</p><button type="button" id="next">Next</button></main></body>`, { url: "https://jobs.smartrecruiters.com/oneclick-ui/company/Acme/publication/1", pretendToBeVisual: true }).window.document;
+    const presses = { all: 0, taken: 0 };
+    doc.getElementById("next")!.addEventListener("click", () => {
+      presses.all++;
+      if (!tab.drawn()) return;
+      presses.taken++;
+      setTimeout(() => { doc.getElementById("where")!.textContent = "Preliminary questions"; }, 200);
+    });
+    return { doc, presses };
+  }
+  const other = (doc: Document) => ({ ...page(doc), step: () => null, workday: false });
+
+  it("is pressed again in front, once, and the window given back", async () => {
+    const tab = chromeTab(doc0(), "on screen");
+    const { doc, presses } = oneClick(tab);
+    Object.defineProperty(doc, "visibilityState", { get: () => (tab.drawn() ? "visible" : "hidden"), configurable: true });
+    const r = await pressNext(other(doc), tab.front, WAITS);
+    expect(r).toMatchObject({ answered: true, presses: 2, fronted: true, shown: true });
+    expect(presses).toEqual({ all: 2, taken: 1 });
+    expect(tab.asked).toEqual([true, false]);
+  });
+
+  it("is pressed once, and the window left alone, when the page moves where it is", async () => {
+    const tab = chromeTab(doc0(), "on screen");
+    await tab.front.ask(true);
+    tab.asked.length = 0;
+    const { doc, presses } = oneClick(tab);
+    const r = await pressNext(other(doc), tab.front, WAITS);
+    expect(r).toMatchObject({ answered: true, presses: 1, fronted: false });
+    expect(presses.taken).toBe(1);
+    expect(tab.asked).toEqual([]);
+  });
+});
+const doc0 = () => new JSDOM("<!doctype html><body></body>", { pretendToBeVisual: true }).window.document;
+
 describe("a press after Workday refused the step (Belron, Q2, Nabancard)", () => {
   /** Workday's summary, left on the page by the refused press. */
   const refused = (doc: Document) => {
