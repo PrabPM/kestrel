@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { runAutofill } from "../src/engine";
 import { text } from "../src/engine/dom";
 import { uploaded } from "../src/engine/drivers";
+import { discoverFields } from "../src/engine/discover";
 import { answers, profile } from "./profile";
 
 /**
@@ -67,6 +68,18 @@ describe("SmartRecruiters' slotted rows and its own file box", () => {
   it("chooses the city from them", async () => {
     const r = await runAutofill({ doc: page(), profile, answers, company: "Acme" });
     expect(r.items.find((i) => i.label === "City")).toMatchObject({ status: "filled", value: "San Francisco, CA, US" });
+  });
+
+  it("leaves the phone-country list's own search box out of the fields", () => {
+    const doc = page();
+    const host = doc.createElement("spl-select");
+    doc.querySelector("form")!.append(host);
+    host.attachShadow({ mode: "open" }).innerHTML = `<button type="button" role="combobox" aria-haspopup="listbox" aria-label="Country code">+ 1</button><spl-dropdown-search></spl-dropdown-search>`;
+    host.shadowRoot!.querySelector("spl-dropdown-search")!.attachShadow({ mode: "open" }).innerHTML =
+      `<input type="text" role="combobox" aria-haspopup="listbox" aria-autocomplete="list" aria-label="Search by country/region or code" placeholder="Search by country/region or code">`;
+    const labels = discoverFields(doc).map((f) => f.label);
+    expect(labels).toContain("City");
+    expect(labels.some((l) => /search by country/i.test(l))).toBe(false);
   });
 
   it("sees the file its dropzone took, listed beside an input with no box around it", () => {
