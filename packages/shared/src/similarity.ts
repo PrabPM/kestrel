@@ -78,21 +78,43 @@ export interface MemoryHit<T> {
 export const MEMORY_AUTO = 0.84;
 export const MEMORY_SUGGEST = 0.55;
 
-export const sameCompany = (a?: string, b?: string) => {
-  const n = (s?: string) => (s || "").toLowerCase().replace(/\b(inc|llc|ltd|corp|corporation|co|company|technologies|labs)\b\.?/g, "").replace(/[^a-z0-9]+/g, "");
-  return !!n(a) && n(a) === n(b);
+/**
+ * Words a legal or brand name adds to the name people use: the page of a Workday posting calls Evercommerce
+ * "EverCommerce Solutions Inc." (8 Nov 2026), and the answers the candidate saved for it were taken for another
+ * employer's. Kept to words that never tell two employers apart.
+ */
+const CORPORATE = /\b(the|inc|incorporated|llc|llp|lp|ltd|limited|plc|pbc|corp|corporation|co|company|companies|technologies|labs|solutions|systems|services|group|holdings|international|global|careers|jobs)\b\.?/g;
+/** The same, run together in a one-word name ("Acxiomllc", a Workday tenant). */
+const RUN_ON = /(?:incorporated|inc|llc|llp|ltd|corp|corporation|plc|careers|jobs)$/;
+const employerKey = (s?: string) => {
+  const k = (s || "").toLowerCase().replace(/&/g, " and ").replace(CORPORATE, " ").replace(/[^a-z0-9]+/g, "");
+  const short = k.replace(RUN_ON, "");
+  return short.length >= 3 ? short : k;
 };
 
+export const sameCompany = (a?: string, b?: string) => {
+  const k = employerKey(a);
+  return !!k && k === employerKey(b);
+};
+
+/**
+ * The candidate's best saved answer to a question. `also` are other names the same employer goes by: the page's
+ * legal name, the queue's name for it, the Workday tenant ("NCR Voyix Corporation" posts as "NCR"). An answer saved
+ * under any of them is this employer's.
+ */
 export function bestMemoryMatch<T extends { normalized: string; company?: string }>(
   question: string,
   company: string | undefined,
   memory: T[],
+  also: Array<string | undefined> = [],
 ): (MemoryHit<T> & { forThisCompany: boolean }) | null {
-  const n = normalizeQuestion(question, company);
+  const names = [company, ...also].filter((c): c is string => !!c && c.trim().length > 1);
+  // The question names the employer by whichever of its names it uses ("Have you worked for EverCommerce…").
+  const n = names.map((c) => normalizeQuestion(question, c)).find((q) => q.includes("{company}")) ?? normalizeQuestion(question, company);
   let best: (MemoryHit<T> & { forThisCompany: boolean }) | null = null;
   for (const item of memory) {
     const score = questionSimilarity(n, item.normalized);
-    const mine = sameCompany(item.company, company);
+    const mine = names.some((c) => sameCompany(item.company, c));
     // An answer written for this employer beats an equally good one written for another.
     if (!best || score > best.score || (score === best.score && mine && !best.forThisCompany)) best = { item, score, forThisCompany: mine };
   }
