@@ -134,6 +134,8 @@ export function resolveValue(key: FieldKey, p: Profile): Resolved {
     case "us_person": return v(p.eligibility.usPerson ?? (p.eligibility.usCitizen === "yes" ? "yes" : null));
     // A citizen is never on a student visa's OPT or CPT; for anyone else the record does not say.
     case "student_visa": return v(p.eligibility.usCitizen === "yes" ? "no" : null);
+    // A citizen has no immigration petition of their own pending or approved; for anyone else the record does not say.
+    case "immigration_pending": return v(p.eligibility.usCitizen === "yes" ? "no" : null);
     // A citizen's authorization is permanent; for anyone else the record does not say which.
     case "work_permit_kind": return v(p.eligibility.usCitizen === "yes" ? "permanent" : null);
     case "discharged": return v(p.standing.discharged);
@@ -141,6 +143,8 @@ export function resolveValue(key: FieldKey, p: Profile): Resolved {
     case "confidentiality": { const c = p.standing.confidentiality, n = p.standing.nonCompete; return v(c === "yes" || n === "yes" ? "yes" : c === "no" && n === "no" ? "no" : null); }
     case "arbitration": return v(p.standing.arbitration === "yes" ? "yes" : null);
     case "ai_screening": return v(p.standing.aiScreening);
+    // Only ever "yes", and only when the candidate has said so: a promise about their own conduct in interviews.
+    case "ai_policy": return v(p.standing.aiPolicy === "yes" ? "yes" : null);
     case "drivers_license": return v(p.standing.driversLicense);
     // Ties to a sanctioned country: none, when neither citizenship nor home is one of them.
     case "sanctions": { const SANCTIONED = /\b(cuba|iran|north korea|syria|russia|belarus|crimea)\b/i; const where = `${p.eligibility.citizenship ?? ""} ${p.basics.country ?? ""}`; return v(where.trim() && !SANCTIONED.test(where) ? "none" : null); }
@@ -490,6 +494,9 @@ const SOURCE_FAMILIES: RegExp[] = [
   /social media|facebook|instagram|twitter|tiktok/i,
 ];
 
+/** Where people find postings: what "Job Posting" means under a source, or on a list of sources. */
+const JOB_BOARD = /^(linked ?in|indeed|glassdoor|zip ?recruiter|monster|dice|built ?in|wellfound|angel ?list|handshake|job board|job site|online job board)$/i;
+
 const COMPANY_NOISE = /^(inc|corp|corporation|company|group|holdings|limited|careers?|jobs|international|global|technolog(y|ies)|solutions|services|united|states|america)$/;
 
 function sourceIndex(value: string, options: string[], employer = ""): number {
@@ -602,7 +609,8 @@ export function matchOption(key: FieldKey, value: string, options: string[], con
   if (key === "ai_screening") {
     const optOut = options.some((o) => /opt[- ]?out/i.test(o));
     const re = optOut
-      ? (value === "yes" ? /\b(do not|don'?t|not) (want|wish|choose) to opt[- ]?out\b|^no\b/i : /^yes\b|\bi (want|wish|choose) to opt[- ]?out\b/i)
+      // "Opt-In" / "Opt-Out" as the rows themselves (Urban Outfitters' AEDT consent, 8 Nov 2026).
+      ? (value === "yes" ? /\b(do not|don'?t|not) (want|wish|choose) to opt[- ]?out\b|^no\b|^opt(ed)?[- ]?in\b/i : /^yes\b|\bi (want|wish|choose) to opt[- ]?out\b|^opt(ed)?[- ]?out\b/i)
       : (value === "yes" ? /^(yes|i (consent|agree|allow|accept))\b/i : /^(no|i (do not|don'?t) (consent|agree))\b/i);
     const hits = options.map((o, i) => (o && re.test(o.trim()) ? i : -1)).filter((i) => i >= 0);
     return hits.length === 1 ? hits[0] : -1;
@@ -614,9 +622,9 @@ export function matchOption(key: FieldKey, value: string, options: string[], con
     const hits = options.map((o, i) => (o && re.test(o.trim()) && (value === "no" || !/\b(do not|don'?t|not)\b/i.test(o)) ? i : -1)).filter((i) => i >= 0);
     if (hits.length === 1) return hits[0];
   }
-  if (key === "acknowledgement" || key === "arbitration") {
-    // The affirmative option: "Yes", "I agree", "I acknowledge", "Accept". Never the refusal.
-    const hits = options.map((o, i) => (/^(yes|i (agree|acknowledge|consent|accept|confirm|understand|certify|attest|have read|do)|agree[ds]?|accept(ed|s)?|acknowledged?|confirm(ed)?|consent|understood)\b/i.test(o.trim()) && !/\b(do not|don'?t|not|decline|disagree)\b/i.test(o) ? i : -1)).filter((i) => i >= 0);
+  if (key === "acknowledgement" || key === "arbitration" || key === "ai_policy") {
+    // The affirmative option: "Yes", "I agree", "I acknowledge", "Accept", "Opt-In". Never the refusal.
+    const hits = options.map((o, i) => (/^(yes|i (agree|acknowledge|consent|accept|confirm|understand|certify|attest|have read|do)|agree[ds]?|accept(ed|s)?|acknowledged?|confirm(ed)?|consent|understood|opt(ed)?[- ]?in)\b/i.test(o.trim()) && !/\b(do not|don'?t|not|decline|disagree)\b/i.test(o) ? i : -1)).filter((i) => i >= 0);
     return hits.length === 1 ? hits[0] : -1;
   }
 
@@ -707,6 +715,13 @@ export function matchOption(key: FieldKey, value: string, options: string[], con
     if (exact >= 0) return exact;
     const family = sourceIndex(value, options, context.employer);
     if (family >= 0) return family;
+    // Found on a job board the list does not name: its job-posting row. iCIMS's "Please specify" under a LinkedIn source
+    // offers "Contacted by Recruiter" / "Job Posting" (Urban Outfitters, 8 Nov 2026). Not a "Job Board" row: on Workday that
+    // is a branch, and LinkedIn may not be under it (workday-source-branches.test.ts).
+    if (JOB_BOARD.test(value.trim())) {
+      const posting = options.map((o, i) => (o && /^(online )?job (posting|listing|advert(isement)?|ad)s?$|^online (job )?(posting|ad)s?$/i.test(o.trim()) ? i : -1)).filter((i) => i >= 0);
+      if (posting.length === 1) return posting[0];
+    }
     // No row for where the candidate found the role: "Other" says so truthfully, and is the row meant for it.
     const other = options.map((o, i) => (/^other\b/i.test(o.trim()) ? i : -1)).filter((i) => i >= 0);
     return other.length === 1 ? other[0] : -1;
@@ -714,7 +729,29 @@ export function matchOption(key: FieldKey, value: string, options: string[], con
 
   if (key === "notice_period") return noticeIndex(value, options);
 
+  if (key === "address") return addressIndex(value, options);
+
   return fuzzyIndex(value, options);
+}
+
+/** Street words as an address lookup spells them and as a person types them. */
+const STREET_WORDS: Record<string, string> = {
+  street: "st", avenue: "ave", av: "ave", road: "rd", drive: "dr", boulevard: "blvd", lane: "ln", court: "ct", place: "pl", parkway: "pkwy",
+  highway: "hwy", terrace: "ter", circle: "cir", square: "sq", trail: "trl", northwest: "nw", northeast: "ne", southwest: "sw",
+  southeast: "se", north: "n", south: "s", east: "e", west: "w", apartment: "apt", suite: "ste",
+};
+const streetLine = (s: string) => norm(s.split(",")[0]).split(" ").map((w) => STREET_WORDS[w] ?? w).join(" ");
+
+/**
+ * The row of an address lookup that is the candidate's own address: the same street line however it abbreviates
+ * ("1264 Barnes Street NW, Atlanta, GA, USA" for "1264 Barnes St NW"), never the nearest of several. iCIMS's Address
+ * offers "— Enter Manually —" and what its lookup found for what was typed (Urban Outfitters, H&R Block, 8 Nov 2026).
+ */
+function addressIndex(value: string, options: string[]): number {
+  const want = streetLine(value);
+  if (!/\d/.test(want) || want.split(" ").length < 2) return fuzzyIndex(value, options);
+  const hits = options.map((o, i) => (o && streetLine(o) === want ? i : -1)).filter((i) => i >= 0);
+  return hits.length === 1 ? hits[0] : -1;
 }
 
 /** "2 weeks", "30 days", "1 month", "immediately" → days. */
@@ -943,7 +980,9 @@ export function salaryRange(p: Profile): SalaryRange | null {
 /** What a question means by pay: a year unless it says month or hour. */
 export function payPeriod(question: string): PayPeriod {
   const q = question.toLowerCase();
-  if (/per month|monthly|a month|\/\s*(month|mo)\b|per mensem/.test(q)) return "month";
+  // "What is your Desired Annual Gross /Monthly Gross Salary?" offers either (NCR, 8 Nov 2026): the year, as the record holds it.
+  const either = /\b(annual|annually|yearly|per year|per annum)\b[^?]{0,30}(\/|\bor\b)[^?]{0,12}\b(monthly|per month)\b|\b(monthly|per month)\b[^?]{0,30}(\/|\bor\b)[^?]{0,12}\b(annual|annually|yearly|per year|per annum)\b/.test(q);
+  if (/per month|monthly|a month|\/\s*(month|mo)\b|per mensem/.test(q) && !either) return "month";
   // "Desired salary range/hourly rate" offers either: a salaried candidate's yearly figure is the answer (DLH, UAT 30 Oct 2026).
   if (/per hour|hourly|an hour|\/\s*(hour|hr)\b|hourly rate/.test(q) && !/salary (range|expectation|requirement)s?\s*(\/|or)|(annual|yearly|per year|a year)\b.{0,20}(\/|or)|(\/|or)\s*(annual|yearly|salary)/.test(q)) return "hour";
   return "year";
