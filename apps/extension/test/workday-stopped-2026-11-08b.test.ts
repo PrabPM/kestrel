@@ -172,14 +172,22 @@ describe("NGC's export-control status list", () => {
   const body = `<div data-automation-id="formField-x"><label id="xl">${LABEL}</label><button type="button" aria-haspopup="listbox" aria-labelledby="xl" id="x">Select One</button></div>
     <div data-automation-id="formField-o"><label id="ol">Are you also a citizen of another country?</label><button type="button" aria-haspopup="listbox" aria-labelledby="ol" id="o">Select One</button></div>`;
 
-  it("takes the row that states U.S. citizenship, for a citizen, and leaves the other citizenship question", async () => {
+  it("takes the row that states U.S. citizenship, for a citizen, and leaves the other citizenship question when the record says nothing of it", async () => {
     const doc = page(body);
     listbox(doc, "x", ROWS);
     listbox(doc, "o", ["Select One", "Yes", "No"]);
     const r = await runAutofill({ doc, profile: owner, answers, company: "NGC" });
     expect(item(r, /Export Control/)).toMatchObject({ status: "filled", value: "U.S. Citizen or U.S. National" });
-    expect(item(r, /another country/)).toMatchObject({ key: "restricted", status: "needs_you" });
+    expect(item(r, /another country/)).toMatchObject({ key: "other_citizenship", status: "needs_you" });
     expect(doc.getElementById("o")!.textContent).toBe("Select One");
+  });
+
+  it("answers the other citizenship question No once the record says U.S. only (8 Nov 2026)", async () => {
+    const doc = page(body);
+    listbox(doc, "x", ROWS);
+    listbox(doc, "o", ["Select One", "Yes", "No"]);
+    const r = await runAutofill({ doc, profile: { ...owner, eligibility: { ...owner.eligibility, otherCitizenship: "no" as const } }, answers, company: "NGC" });
+    expect(item(r, /another country/)).toMatchObject({ key: "other_citizenship", status: "filled", value: "No" });
   });
 
   it("chooses nothing for a candidate whose record does not say they are a citizen", async () => {

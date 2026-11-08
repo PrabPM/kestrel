@@ -158,6 +158,8 @@ export function resolveValue(key: FieldKey, p: Profile): Resolved {
     case "conviction": return v(p.standing.conviction);
     case "conflict_of_interest": return v(p.standing.conflictOfInterest);
     case "government_employee": return v(p.standing.governmentEmployee);
+    case "regulatory_history": return v(p.standing.regulatoryHistory);
+    case "other_citizenship": return v(p.eligibility.otherCitizenship);
     case "lgbtq": return v(p.demographics.lgbtq);
     case "transgender": return v(p.demographics.transgender);
     case "orientation": {

@@ -37,7 +37,11 @@
       "yearsExperience": 5,
       "salaryExpectation": "",
       "willingToRelocate": "yes",
-      "needsRelocationAssistance": "no"
+      "needsRelocationAssistance": "no",
+      "languages": [
+        "English",
+        "Hindi"
+      ]
     },
     "skills": [
       "Product management",
@@ -98,7 +102,8 @@
       "conflictOfInterest": "no",
       "governmentEmployee": "no",
       "previouslyEmployed": "no",
-      "aiPolicy": "yes"
+      "aiPolicy": "yes",
+      "regulatoryHistory": "no"
     },
     "education": [
       {
@@ -224,7 +229,8 @@
       "holdsClearance": "no",
       "authorizedToWork": "yes",
       "clearanceWilling": "yes",
-      "needsSponsorship": "no"
+      "needsSponsorship": "no",
+      "otherCitizenship": "no"
     },
     "preferences": {
       "titles": [

@@ -91,6 +91,9 @@ export function Basics({ p, set }: { p: Profile; set: SetProfile }) {
       <Field label="GitHub" {...b("github")} />
       <Field label="Website / portfolio" {...b("portfolio")} />
       <Field label="Headline" {...b("headline")} placeholder="Senior Product Manager, AI platforms" />
+      <div className="sm:col-span-2"><Field label="Languages you speak" value={p.extras.languages.join(", ")} placeholder="English, Hindi"
+        onChange={(v) => set((x) => ({ ...x, extras: { ...x.extras, languages: v.split(",").map((l) => l.replace(/^\s+/, "")) } }))}
+        hint="Separated by commas. Used for “Do you speak any other languages?” and “Which languages do you speak?”. Proficiency levels are left to you." /></div>
     </div>
   );
 }
@@ -119,6 +122,8 @@ export function Eligibility({ p, set }: { p: Profile; set: SetProfile }) {
       <Choice label="Are you at least 18 years old?" value={p.eligibility.over18} options={YN} onChange={e("over18")} />
       <Choice label="Are you a U.S. citizen?" value={p.eligibility.usCitizen} options={YN} onChange={e("usCitizen")}
         hint="Used only for questions about U.S. citizenship. Questions about any other country's citizenship are always left to you." />
+      <Choice label="Are you also a citizen of any other country?" value={p.eligibility.otherCitizenship} options={YN} onChange={e("otherCitizenship")}
+        hint="For “Do you hold dual citizenship?” and “Are you also a citizen of another country?”. Which countries, if asked, is left to you." />
       <Choice label="Are you a “U.S. person” for export-control purposes?" value={p.eligibility.usPerson} options={YN} onChange={e("usPerson")}
         hint="A U.S. citizen, lawful permanent resident, refugee or asylee. Defence, aerospace and chip employers ask this. Leave it unset and a U.S. citizen is taken to be one; nobody else is." />
       <Choice label="Do you currently hold an active U.S. security clearance?" value={p.eligibility.holdsClearance} options={YN} onChange={e("holdsClearance")} />
@@ -155,6 +160,8 @@ export function Standing({ p, set }: { p: Profile; set: SetProfile }) {
           <Choice label="If offered the job, will you consent to a background check and drug screen?" value={p.standing.backgroundCheck} options={YN} onChange={s("backgroundCheck")} />
           <Choice label="Do you have a conflict of interest: a financial interest in, or close tie to, an employer's client or competitor?" value={p.standing.conflictOfInterest} options={YN} onChange={s("conflictOfInterest")} />
           <Choice label="Have you been employed by the federal, state or local government (or as a public official) in the last 5 years?" value={p.standing.governmentEmployee} options={YN} onChange={s("governmentEmployee")} />
+          <Choice label="Has a regulator (the Federal Reserve, FINRA, the SEC…) ever barred, disciplined or investigated you?" value={p.standing.regulatoryHistory} options={YN} onChange={s("regulatoryHistory")}
+            hint="Banks and brokers ask this. Where a form asks for details as well, it is always left to you." />
           <Choice label="Have you ever been convicted of a crime?" value={p.standing.conviction} options={YN} onChange={s("conviction")}
             hint="Some places do not allow employers to ask this before an offer. Where a form asks for details as well, it is always left to you." />
         </div>
