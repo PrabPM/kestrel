@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
-import { REDRAWN, accountStep, enterCode, readAccountPage, type Credentials, type StepOptions } from "../src/engine/account";
+import { REDRAWN, accountStep, enterCode, needsOwnTab, readAccountPage, type Credentials, type StepOptions } from "../src/engine/account";
 import { detectGate } from "../src/engine/gate";
 import type { AtsId } from "../src/engine/ats";
 
@@ -384,5 +384,15 @@ describe("a site's password rules (Workday create account, CSI, 30 Oct 2026)", (
   });
   it("checks nothing on a page that states no rules", () => {
     expect(passwordRulesBroken("Create Account Email Password", "x")).toEqual([]);
+  });
+});
+
+describe("which forms Autopilot fills in a tab of their own", () => {
+  it("gives SmartRecruiters a tab: its one-click form's Next does nothing inside a frame (Sportradar, 8 Nov 2026)", () => {
+    expect(needsOwnTab("smartrecruiters")).toBe(true);
+  });
+  it("gives the systems with an account a tab, and leaves the others in frames", () => {
+    for (const id of ["workday", "icims", "oracle"] as const) expect(needsOwnTab(id)).toBe(true);
+    for (const id of ["greenhouse", "lever", "ashby"] as const) expect(needsOwnTab(id)).toBe(false);
   });
 });

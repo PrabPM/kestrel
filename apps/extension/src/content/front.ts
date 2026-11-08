@@ -16,7 +16,7 @@ export interface Front {
 }
 
 /** The stop reason when the tab came forward and Chrome still did not draw it: only the candidate can change that. */
-export const NOT_DRAWN = "Chrome was not drawing this tab even with it brought to the front (its window is minimised or covered by another window), and Workday does not finish a step in a tab that is not drawn. Keep the Chrome window on screen while Autopilot runs, then press Try again.";
+export const NOT_DRAWN = "Chrome was not drawing this tab even with it brought to the front (its window is minimised or covered by another window), and the form does not move on in a tab that is not drawn (Workday, SmartRecruiters). Keep the Chrome window on screen, not covered by another window, while Autopilot runs, then press Try again.";
 
 /** Waited for, and whether the tab had to come forward for it and was then drawn. */
 export interface Shown { ready: boolean; fronted: boolean; shown: boolean }
@@ -139,8 +139,7 @@ export async function pressNext(p: PressPage, f: Front, t = PRESS_WAITS): Promis
       if (!ok) { out.off = true; return out; }
     }
     await press();
-    // Not Workday's alone: SmartRecruiters' one-click form stayed on its first page after Next in a tab Chrome was not
-    // drawing, and moved on when pressed in front (Sportradar, Mirantis, Versant, 8 Nov 2026).
+    // Not Workday's alone: any form may wait for a drawn page before it moves on.
     if (!out.answered && !out.fronted && f.hidden() && (await bringForward())) {
       out.answered = !!(await waitFor(() => answered(true), t.move, 300));
     }
