@@ -75,6 +75,10 @@ describe("status lists the record settles", () => {
     expect(item(r, /ACTIVE U\.S\. Government/)).toMatchObject({ key: "clearance", status: "filled", value: "None" });
     expect(values.querySelector(".select__single-value")?.textContent).toBe("None");
     expect(picks).toBe(1);
+    // The pass after the agent's answers, and the one after a refused Submit, read the page again: "None" is kept as it is.
+    const again = await runAutofill({ doc, profile: owner, answers, company: "Defense Unicorns" });
+    expect(item(again, /ACTIVE U\.S\. Government/)).toMatchObject({ status: "kept", value: "None" });
+    expect(picks).toBe(1);
   });
 
   it("leaves them to a candidate whose record does not say", async () => {

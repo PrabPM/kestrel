@@ -96,6 +96,9 @@ export function readValue(f: Field, chosen?: string): string {
       const shell = comboShell(el);
       const shown = shell.querySelector("[class*='single-value' i], [class*='singleValue' i], [class*='multi-value__label' i], [class*='multiValue' i]");
       const t = shown ? text(shown) : (el.value || "").trim();
+      // react-select draws a pick in its single-value box and its prompt in a separate placeholder box: a pick worded like a
+      // prompt ("None", "N/A") is a pick. Defense Unicorns' clearance "None" read as empty on every later pass (8 Nov 2026).
+      if (shown && t && !/^(select|choose|please select|pick|search|type|start typing|make a selection|loading)\b|^[-–—.\s]*$/i.test(t)) return t;
       return isPlaceholder(t) && !el.value && !picked(t) ? "" : t;
     }
     case "listbox_button": {
