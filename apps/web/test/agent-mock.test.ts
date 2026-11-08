@@ -180,6 +180,7 @@ describe("the stand-in model (KESTREL_AGENT=mock)", () => {
       { uid: "metro", label: "If you are based in the US, what city/metro area do you reside in or closest to?", kind: "text", required: true, status: "unanswered" },
       // TRM Labs, 8 Nov 2026.
       { uid: "workloc", label: "What is your work location", kind: "text", required: true, status: "unanswered" },
+      { uid: "hpemp", label: "To help us understand your preferences related to personal data and uses for future recruitment processes, are you an existing HP employee?", kind: "listbox_button", required: true, status: "unanswered", options: ["Yes", "No"] },
       { uid: "kira", label: "Are you comfortable coming into the office 4 days per week? The days are set by your team, which meets on Mondays.", kind: "radio", required: true, status: "unanswered", options: ["Yes", "No"] },
       { uid: "based", label: "Please add where you are based", kind: "text", required: true, status: "unanswered" },
       { uid: "isc", label: "InterSystems Employment History", kind: "checkbox_group", required: true, status: "unanswered", options: ["I have never worked at InterSystems", "I am a current InterSystems employee or intern", "I am a former InterSystems employee or intern"] },
@@ -213,6 +214,7 @@ describe("the stand-in model (KESTREL_AGENT=mock)", () => {
     expect(v("fb")).toBe("N/A");
     expect(v("metro")).toBe("Atlanta, Georgia, United States");
     expect(v("workloc")).toBe("Atlanta, Georgia, United States");
+    expect(v("hpemp")).toBe("No");
     expect(v("lucid")).toBe("No");
     expect(v("kira")).toBe("Yes");
     expect(v("isc")).toBe("I have never worked at InterSystems");
