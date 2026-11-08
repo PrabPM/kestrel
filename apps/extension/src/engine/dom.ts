@@ -73,26 +73,30 @@ export function byId(el: Element, id: string): HTMLElement | null {
 export function text(el: Element | null | undefined): string {
   if (!el) return "";
   let raw = (el as HTMLElement).innerText ?? el.textContent ?? "";
-  // A web component that draws its words in its own shadow root has none outside it. SmartRecruiters' list rows read as
-  // blank, so its City and phone-country lists offered "" and nothing could be chosen (Mirantis, 8 Nov 2026).
-  if (!raw.trim() && el.shadowRoot) raw = shadowWords(el.shadowRoot);
+  // A web component draws its words in its own shadow root, or takes them in through a slot, so the element has none of
+  // its own. SmartRecruiters' list rows are a <div role="option"> holding only a slot: its City and phone-country lists
+  // read as blank rows, and nothing could be chosen (Sportradar, Mirantis, Versant; live form, 8 Nov 2026).
+  if (!raw.trim()) raw = composedWords(el);
   return raw.replace(/\s+/g, " ").trim();
 }
 
-/** The words a shadow root draws: its text, through nested components, without styles, scripts or hidden parts. */
-function shadowWords(root: ShadowRoot): string {
+/**
+ * The words an element shows as the page draws it: through its shadow root, and through each slot to what is placed in it,
+ * without styles, scripts, hidden parts or tooltips (SmartRecruiters keeps a second copy of each row in a hidden tooltip).
+ */
+function composedWords(el: Element): string {
   const out: string[] = [];
   const walk = (n: Node) => {
-    for (const c of Array.from(n.childNodes)) {
+    const kids = n.nodeType === 1 && (n as Element).tagName === "SLOT" ? (n as HTMLSlotElement).assignedNodes({ flatten: true }) : Array.from(n.childNodes);
+    for (const c of kids) {
       if (c.nodeType === 3) { out.push(c.textContent || ""); continue; }
       if (c.nodeType !== 1) continue;
       const e = c as HTMLElement;
-      if (/^(STYLE|SCRIPT|TEMPLATE|SLOT)$/.test(e.tagName) || e.hidden || e.getAttribute("aria-hidden") === "true") continue;
-      if (e.shadowRoot) walk(e.shadowRoot);
-      walk(e);
+      if (/^(STYLE|SCRIPT|TEMPLATE)$/.test(e.tagName) || e.hidden || e.getAttribute("aria-hidden") === "true" || e.getAttribute("role") === "tooltip") continue;
+      walk(e.shadowRoot ?? e);
     }
   };
-  walk(root);
+  walk(el.shadowRoot ?? el);
   return out.join(" ");
 }
 

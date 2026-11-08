@@ -130,13 +130,16 @@ export function readValue(f: Field, chosen?: string): string {
  * Some uploaders send the file off and empty the input again (Workday), so the input never "has" a
  * file. The name they then show beside it is the receipt.
  */
-function uploaded(input: HTMLInputElement, name?: string): string {
-  const box = input.closest("[data-automation-id$='FileUpload'], [data-automation-id^='formField-'], [class*='upload' i], [class*='attachment' i]") ?? input.parentElement?.parentElement;
+export function uploaded(input: HTMLInputElement, name?: string): string {
+  // A web component's own file box: SmartRecruiters' <spl-dropzone> keeps its input at the top of its shadow root, beside
+  // the list of files it holds, so there is no box around the input. Its shadow root is the box (Sportradar, 8 Nov 2026).
+  const root = input.getRootNode() as Document | ShadowRoot;
+  const box: (ParentNode & { textContent: string | null }) | null = input.closest("[data-automation-id$='FileUpload'], [data-automation-id^='formField-'], [class*='upload' i], [class*='attachment' i]") ?? input.parentElement?.parentElement ?? (root !== input.ownerDocument ? root : null);
   if (!box) return "";
-  const item = box.querySelector("[data-automation-id='file-upload-item-name'], [class*='file-name' i], [class*='filename' i]");
+  const item = box.querySelector("[data-automation-id='file-upload-item-name'], [class*='file-name' i], [class*='filename' i], [class*='file-list-item-name' i]");
   const shown = item ? text(item) : "";
   if (name) {
-    const all = `${shown} ${text(box)}`.toLowerCase();
+    const all = `${shown} ${(box as Node).nodeType === 1 ? text(box as Element) : box.textContent || ""}`.toLowerCase();
     const want = name.toLowerCase();
     // Long names are shortened on screen ("Maya_Raman_Resu...pdf"): the start of the name is receipt enough.
     return all.includes(want) || (want.length > 14 && all.includes(want.slice(0, 12))) ? name : "";
