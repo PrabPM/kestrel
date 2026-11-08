@@ -355,29 +355,41 @@ function laneFor(ap: Ap, sender: chrome.runtime.MessageSender | undefined, hint:
 /**
  * Chrome does not draw a background tab, and some lists (BambooHR's) only open on a drawn page. Autopilot's
  * own tab may ask to be shown while it retries those, and then the tab the candidate was on is given back.
- * Only the tab of an application under way may ask.
+ * Only the tab of an application under way may ask: its own tab, or for one shown inside Kestrel's Autopilot page,
+ * that page's tab. SmartRecruiters' form, in a frame there, stayed on its first page after Next once the candidate
+ * had moved to another tab, and its frame could not bring the page back (Sportradar, Mirantis, Versant, 8 Nov 2026).
+ * Several frames share that tab, so it is given back only when the last of them that asked is done.
  */
-let front: { tabId: number; windowId: number; giveBack: number | null } | null = null;
+let front: { tabId: number; windowId: number; giveBack: number | null; holders: Set<string> } | null = null;
+/** The page (tab and frame) of an application under way. */
+const atWork = (ap: Ap, key: string) => lanesOf(ap).some((l) => laneKey(l.tabId, l.framed ? l.frameId : undefined) === key);
 async function bringForward(on: boolean, sender?: chrome.runtime.MessageSender): Promise<boolean> {
   const ap = await getAp();
   const tab = sender?.tab;
-  if (!ap.running || !tab?.id || !lanesOf(ap).some((l) => !l.framed && l.tabId === tab.id)) return false;
+  if (!ap.running || !tab?.id || !lanesOf(ap).some((l) => l.tabId === tab.id)) return false;
+  const holder = laneKey(tab.id, sender?.frameId);
   if (on) {
     // One tab in front at a time. With several Workday tabs at once, a second tab that came forward over the first took
     // the first for "the candidate's tab" and the candidate's own tab was never given back (8 Nov 2026). A second tab
     // waits for the first to give the window back (45 s at most), then takes over what is owed to the candidate.
     // A tab whose application is over, or that is gone, holds nothing: a page that left while in front (the account step's
     // confirmation link opened in its tab) never gave the window back, and every later request waited the full 45 s (8 Nov 2026).
-    const holds = async (id: number) => lanesOf(await getAp()).some((l) => !l.framed && l.tabId === id) && !!(await chrome.tabs.get(id).catch(() => null));
+    const holds = async (id: number) => lanesOf(await getAp()).some((l) => l.tabId === id) && !!(await chrome.tabs.get(id).catch(() => null));
     const until = Date.now() + 45_000;
     while (front && front.tabId !== tab.id && Date.now() < until && (await holds(front.tabId))) await new Promise((r) => setTimeout(r, 250));
     const [was] = await chrome.tabs.query({ active: true, windowId: tab.windowId });
     const owed = front && front.windowId === tab.windowId ? front.giveBack : undefined;
-    front = { tabId: tab.id, windowId: tab.windowId, giveBack: owed !== undefined ? owed : was?.id != null && was.id !== tab.id ? was.id : null };
+    const holders = front?.tabId === tab.id ? front.holders : new Set<string>();
+    holders.add(holder);
+    front = { tabId: tab.id, windowId: tab.windowId, giveBack: owed !== undefined ? owed : was?.id != null && was.id !== tab.id ? was.id : null, holders };
     await chrome.tabs.update(tab.id, { active: true });
     return true;
   }
   if (!front || front.tabId !== tab.id) return true;
+  // Another frame of this page still wants it shown (one whose application ended holds nothing).
+  front.holders.delete(holder);
+  for (const k of front.holders) if (!atWork(ap, k)) front.holders.delete(k);
+  if (front.holders.size) return true;
   const back = front;
   front = null;
   const [now] = await chrome.tabs.query({ active: true, windowId: tab.windowId });
