@@ -829,7 +829,9 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
     for (const [sig, item] of bySig) {
       if (item.status !== "filled" || item.kind === "file") continue;
       const f = live.get(sig);
-      if (!f || !f.el.isConnected || readValue(f)) continue;
+      // What was entered counts as there even when it is worded like an empty list's prompt: Greenhouse showed the clearance
+      // level "None" as chosen, and this look read it as the prompt, so the run stopped on "cleared" (Defense Unicorns, 8 Nov 2026).
+      if (!f || !f.el.isConnected || readValue(f, item.value)) continue;
       wrote = true;
       let again: ReportItem | null = null;
       try { again = await fillOne(f, input, facts, ats.id); } catch { /* reported below */ }

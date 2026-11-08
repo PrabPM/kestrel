@@ -43,6 +43,40 @@ describe("status lists the record settles", () => {
     expect(btn.textContent).toBe("None");
   });
 
+  it("keeps a pick worded like a prompt (\"None\") on Greenhouse's list, and does not enter it twice", async () => {
+    const ROWS = ["None", "Interim Public Trust", "Public Trust", "Confidential", "Interim Secret", "Secret", "Interim Top Secret", "Top Secret", "TS/SCI", "TS/SSBI"];
+    const doc = page(`<div class="field-wrapper"><div class="select__container"><label id="q-label" for="q">Do you hold an ACTIVE U.S. Government issued clearance? If so, what level? **Note: this position requires U.S. Citizenship.<span aria-hidden="true">*</span></label>
+      <div class="select-shell"><div class="select__control"><div class="select__value-container"><div class="select__placeholder">Select...</div><div class="select__input-container"><input class="select__input" id="q" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-haspopup="true" aria-labelledby="q-label" aria-required="true" value=""></div></div></div><div class="menu-slot"></div></div></div></div>`);
+    const input = doc.getElementById("q") as HTMLInputElement;
+    const control = doc.querySelector(".select__control")!;
+    const values = doc.querySelector(".select__value-container")!;
+    const slot = doc.querySelector(".menu-slot")!;
+    let picks = 0;
+    const menu = (rows: string[]) => {
+      slot.innerHTML = `<div class="select__menu" role="listbox">${rows.map((r, i) => `<div class="select__option" role="option" id="opt-${i}">${r}</div>`).join("")}</div>`;
+      input.setAttribute("aria-expanded", "true");
+      slot.querySelectorAll<HTMLElement>("[role='option']").forEach((o) => o.addEventListener("click", () => {
+        picks++;
+        values.querySelector(".select__placeholder, .select__single-value")?.remove();
+        const v = doc.createElement("div");
+        v.className = "select__single-value";
+        v.textContent = o.textContent;
+        values.prepend(v);
+        input.value = "";
+        slot.innerHTML = "";
+        input.setAttribute("aria-expanded", "false");
+      }));
+    };
+    control.addEventListener("click", () => { if (!slot.innerHTML) menu(ROWS); });
+    input.addEventListener("keydown", (e) => { if ((e as KeyboardEvent).key === "Escape") { slot.innerHTML = ""; input.setAttribute("aria-expanded", "false"); } });
+    input.addEventListener("blur", () => { slot.innerHTML = ""; input.setAttribute("aria-expanded", "false"); });
+    input.addEventListener("input", () => menu(ROWS.filter((r) => r.toLowerCase().includes(input.value.trim().toLowerCase()))));
+    const r = await runAutofill({ doc, profile: owner, answers, company: "Defense Unicorns" });
+    expect(item(r, /ACTIVE U\.S\. Government/)).toMatchObject({ key: "clearance", status: "filled", value: "None" });
+    expect(values.querySelector(".select__single-value")?.textContent).toBe("None");
+    expect(picks).toBe(1);
+  });
+
   it("leaves them to a candidate whose record does not say", async () => {
     const doc = page(PERSON + HOLD + LEVEL);
     const lpr = { ...profile, eligibility: { ...profile.eligibility, usCitizen: "no" as const, usPerson: "yes" as const } };
