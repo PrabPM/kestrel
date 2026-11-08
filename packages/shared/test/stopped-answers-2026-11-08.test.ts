@@ -48,8 +48,9 @@ describe("restrictive agreements (BDX, NCR)", () => {
 
   it("still refuses the reversed wording and different legal questions", () => {
     expect(key("Please confirm that you are not subject to any non-compete agreement.")).toBe("restricted");
-    expect(key("Has the Federal Reserve Bank or any other regulatory agency prohibited you from working at any financial institution?")).toBe("restricted");
-    expect(classifyField({ label: "Has the Federal Reserve Bank or any other regulatory agency prohibited you from working at any financial institution?", choice: true }).why).toBe("Regulatory history");
+    // A regulator's ban is the candidate's own answer (Profile → regulatory history), never inferred (owner-facts.test.ts).
+    expect(key("Has the Federal Reserve Bank or any other regulatory agency prohibited you from working at any financial institution?")).toBe("regulatory_history");
+    expect(classifyField({ label: "If yes, please explain the action the Federal Reserve Bank took to prohibit you from working at a bank", choice: false }).why).toBe("Regulatory history");
     expect(key("Have you ever been convicted of a felony?")).toBe("conviction");
   });
 });

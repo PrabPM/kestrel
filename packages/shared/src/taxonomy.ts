@@ -23,10 +23,10 @@ export type FieldKey =
   // extras
   | "salary" | "start_date" | "notice_period" | "how_heard" | "relocate" | "relocation_assistance" | "phone_type" | "today"
   // sensitive, answered from the profile only
-  | "work_authorization" | "sponsorship" | "over_18" | "us_citizen" | "us_person" | "student_visa" | "immigration_pending" | "work_permit_kind" | "discharged" | "confidentiality" | "arbitration" | "ai_screening" | "ai_policy" | "drivers_license" | "sanctions" | "prefix" | "clearance" | "clearance_willing" | "citizenship"
+  | "work_authorization" | "sponsorship" | "over_18" | "us_citizen" | "us_person" | "student_visa" | "immigration_pending" | "work_permit_kind" | "discharged" | "confidentiality" | "arbitration" | "ai_screening" | "ai_policy" | "drivers_license" | "sanctions" | "prefix" | "clearance" | "clearance_willing" | "citizenship" | "other_citizenship"
   | "gender" | "race" | "hispanic" | "veteran" | "disability" | "lgbtq" | "transgender" | "orientation" | "age" | "demographic_other"
   // legal questions a candidate may answer once, in their profile; never answered otherwise
-  | "non_compete" | "background_check" | "conviction" | "conflict_of_interest" | "government_employee"
+  | "non_compete" | "background_check" | "conviction" | "conflict_of_interest" | "government_employee" | "regulatory_history"
   // standing answers, also profile-only
   | "acknowledgement" | "previous_employee" | "employee_relations" | "marketing_consent" | "onsite" | "remote" | "was_referred" | "referral_name"
   // sensitive, never filled by Kestrel
@@ -41,7 +41,7 @@ export type FieldKey =
 export const SENSITIVE_KEYS: ReadonlySet<FieldKey> = new Set([
   "work_authorization", "sponsorship", "over_18", "us_citizen", "us_person", "student_visa", "immigration_pending", "work_permit_kind", "discharged", "confidentiality", "arbitration", "ai_screening", "ai_policy", "drivers_license", "sanctions", "prefix", "clearance", "clearance_willing", "citizenship",
   "gender", "race", "hispanic", "veteran", "disability", "lgbtq", "transgender", "orientation", "age", "demographic_other",
-  "non_compete", "background_check", "conviction", "conflict_of_interest", "government_employee",
+  "non_compete", "background_check", "conviction", "conflict_of_interest", "government_employee", "regulatory_history", "other_citizenship",
   "acknowledgement", "previous_employee", "employee_relations", "marketing_consent",
   "restricted",
 ]);
@@ -129,6 +129,8 @@ const RULES: Rule[] = [
   { key: "clearance", re: /\b(have|had|did) you (ever |previously )?(held|had|been granted|been issued|possessed|hold|have)( an?| any)? (u\.?s\.? )?(government |federal |dod )?(security )?clearance\??$|(hold|have|possess|maintain)\w*.{0,30}\b(active|current|valid)\b.{0,30}(security )?clearance|\b(do|does) you (currently )?(hold|have|possess) (a|an|any) (active |current )?(u\.?s\.? )?(government |federal )?(security )?clearance\??$|(active|current) (u\.?s\.? )?(government )?security clearance\??$/, not: /eligible|able to obtain|willing|level|type|which|what|describe|list/ },
   // Willing or eligible to obtain one: a different question from holding one, and answered from its own profile field.
   { key: "clearance_willing", re: /(willing|able|eligible|prepared|open)\w*.{0,20}(to )?(obtain|get|acquire|apply for|be granted|undergo|qualify for|pursue).{0,40}(security )?clearance|eligib\w+ (for|to (obtain|hold|receive)) (a |an )?(u\.?s\.? )?(government |federal |dod )?(security )?clearance/, not: /\b(currently|active|do you (hold|have)|level|type|which|what|describe|list|if (so|yes|no))\b/ },
+  // "Are you also a citizen of another country?" (NGC), "Do you hold dual citizenship?": from the candidate's own answer only.
+  { key: "other_citizenship", re: /\b(dual|multiple) (citizenship|nationality|citizen)s?\b|\b(also|additionally) (a )?(citizen|national)\b|\bcitizen(ship)? of (another|any other|a second|other|more than one) (country|countries|nation)|\b(citizen(ship)?|nationalit(y|ies))\b.{0,40}\b(other than|besides|in addition to|apart from) (the )?(u\.?s\.?a?\.?|united states|america)\b|\b(other|additional|second) (citizenships?|nationalit(y|ies))\b/, not: /^(if (yes|so)\b|(which|what|list|name|specify|please (state|indicate|provide|list))\b)|renounc|relinquish/ },
   { key: "citizenship", re: /^(present |current |your )?(citizenship|nationality)$|(country|countries).{0,25}(of|you (hold|have)).{0,12}citizenship|citizenship.{0,20}(country|countries)|(indicate|state|select|what is) your (nationality|citizenship)|in which country.{0,40}(citizen|citizenship)/, not: /additional|other than|dual|second|iran|cuba|syria|north korea|since obtaining|permanent residen/ },
   // BDX's "Do you have any agreements with your current or former employer that could potentially prohibit or limit your
   // employment with BD? This would include… non-compete…" asks this too (8 Nov 2026). Where the label also names
@@ -159,7 +161,9 @@ const RULES: Rule[] = [
   { key: "restricted", re: /convicted|criminal|felony|misdemeanor|background check|drug (test|screen)/, why: "Legal history" },
   // "Has the Federal Reserve Bank or any other regulatory agency prohibited you from working at any financial institution?"
   // (Santander, 8 Nov 2026), read as a school question for its "institution". A regulator's ban is the candidate's to state.
-  { key: "restricted", re: /\b(regulator(y|s)?|federal reserve|finra|\bsec\b|fdic|\bocc\b|cfpb|\bfca\b|banking (department|regulator|authority))\b.{0,120}\b(prohibit\w*|barred|banned|suspend\w*|sanction\w*|disciplin\w*|censur\w*|expelled|revok\w*)|\b(prohibit\w*|barred|banned|suspended)\b.{0,40}\bfrom (working|employment|serving|being employed)\b.{0,60}\b(financial institutions?|banks?|broker|insured depository)|\b(investigat\w*|disciplin\w*|caution\w*|censur\w*|sanction\w*|fined)\b.{0,60}\bby (a |any |the )?(financial )?(regulator(s)?|regulatory (body|bodies|authority|authorities|agency|agencies))\b/, why: "Regulatory history" },
+  // Answered from the candidate's own standing answer only (owner, 8 Nov 2026: "no regulatory history"); a request for details is theirs.
+  { key: "regulatory_history", re: /\b(regulator(y|s)?|federal reserve|finra|\bsec\b|fdic|\bocc\b|cfpb|\bfca\b|banking (department|regulator|authority))\b.{0,120}\b(prohibit\w*|barred|banned|suspend\w*|sanction\w*|disciplin\w*|censur\w*|expelled|revok\w*)|\b(prohibit\w*|barred|banned|suspended)\b.{0,40}\bfrom (working|employment|serving|being employed)\b.{0,60}\b(financial institutions?|banks?|broker|insured depository)|\b(investigat\w*|disciplin\w*|caution\w*|censur\w*|sanction\w*|fined)\b.{0,60}\bby (a |any |the )?(financial )?(regulator(s)?|regulatory (body|bodies|authority|authorities|agency|agencies))\b/, not: /^(if (yes|so)\b|please (explain|describe|provide|give|list|detail)|provide (details|an explanation)|(explain|describe|details)\b)/ },
+  { key: "restricted", re: /\b(regulator(y|s)?|federal reserve|finra|\bsec\b|fdic|\bocc\b|cfpb|\bfca\b)\b.{0,120}\b(prohibit\w*|barred|banned|suspend\w*|sanction\w*|disciplin\w*|censur\w*|investigat\w*|fined)\b/, why: "Regulatory history" },
   { key: "restricted", re: /security clearance|clearance level|export (control|regulation|licen[sc]|complian)|\bitar\b|u\.?s\.? person/, why: "Clearance / export control" },
   { key: "restricted", re: /non-?compete|non-?solicit|restrictive covenant|conflict of interest/, why: "Legal agreement" },
   { key: "restricted", re: /follow this link|db-?fiddle|hackerrank|codility|coderpad|take[- ]home|complete (the|this) (exercise|assessment|challenge|assignment)|answer the following \d+ questions|case study (below|attached)/, why: "Skills exercise — yours to do" },
@@ -458,6 +462,7 @@ export const KEY_LABELS: Record<FieldKey, string> = {
   restricted: "Sensitive question", custom: "Employer question", phone_type: "Phone type", today: "Today's date",
   us_person: "U.S. person (export control)", student_visa: "On OPT / CPT (student visa)", immigration_pending: "Pending or approved immigration process", ai_policy: "AI-use rules for interviews", work_permit_kind: "Permanent or temporary work authorization", discharged: "Ever discharged or asked to resign", confidentiality: "Confidentiality / non-disclosure agreement", arbitration: "Arbitration agreement", ai_screening: "AI screening of the application", drivers_license: "Valid driver's license", sanctions: "Sanctioned-country ties (export control)", prefix: "Name prefix (Mr. / Ms.)", clearance: "Security clearance", clearance_willing: "Willing to obtain a clearance", remote: "Remote work", citizenship: "Citizenship", lgbtq: "LGBTQ+ self-identification", transgender: "Transgender self-identification", orientation: "Sexual orientation", age: "Age range", demographic_other: "Other voluntary self-identification",
   non_compete: "Non-compete agreement", background_check: "Background check", conviction: "Criminal history", conflict_of_interest: "Conflict of interest", government_employee: "Government employment",
+  regulatory_history: "Regulatory history", other_citizenship: "Citizenship of another country",
   us_citizen: "U.S. citizenship", previous_employee: "Previously employed here", employee_relations: "Relatives at the company",
   marketing_consent: "Marketing messages", onsite: "On-site / hybrid work", was_referred: "Referred", referral_name: "Referred by",
   acknowledgement: "Acknowledgement",
