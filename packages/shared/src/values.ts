@@ -603,6 +603,13 @@ export function matchOption(key: FieldKey, value: string, options: string[], con
   if (!value || !options.length) return -1;
   // A clearance-level list: "None" is the no (read before "None" is taken for the list's empty row, below).
   if (key === "clearance" && value === "no" && options.some((o) => /\b(secret|public trust|confidential|ts\/sci)\b/i.test(o))) { const i = options.findIndex((o) => /^(none|no( clearance)?|n\/a|not applicable)\b/i.test(o.trim()) && !/^no,? (but|i)/i.test(o.trim())); if (i >= 0) return i; }
+  // "No, but I held a US Security Clearance in the past 24 months" / "No, I have no US Security Clearance or it was active
+  // longer than two years ago" (Muon Space, 8 Nov 2026): the record's no is the plain row. The "but I held one" row needs a
+  // past clearance the record never states.
+  if (key === "clearance" && value === "no" && options.some((o) => /^no,?\s+but\b/i.test(o.trim()))) {
+    const plain = options.map((o, i) => (/^no\b/i.test(o.trim()) && !/^no,?\s+but\b/i.test(o.trim()) ? i : -1)).filter((i) => i >= 0);
+    if (plain.length === 1) return plain[0];
+  }
   // "No Selection" is the list's empty row, not a way of saying no.
   options = options.map((o) => (NO_CHOICE.test(o.trim()) ? "" : o));
 
