@@ -427,7 +427,7 @@ function main() {
       // (An account's code only: a code asked for at Submit is the candidate's to enter, from the panel.)
       past = mailbox === "account" && pastCode() ? past + 1 : 0;
       if (past >= 2 || (past && onOracleForm())) return { otp: null, reason: "", passed: true };
-      set({ notice: `Waiting for the code in your Gmail… (${attempt}/${polls})` });
+      set({ notice: `Waiting for the code (your Gmail, and Kestrel’s code inbox)… (${attempt}/${polls})` });
       const r = await send({ type: "otp:get", companyHints: hints, ignoreMessageIds: skip, baselineTimestamp: since, mailbox });
       if (!r.ok) return { otp: null, reason: r.error };
       const d = r.data;
