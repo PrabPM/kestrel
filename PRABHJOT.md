@@ -175,11 +175,11 @@ Open questions (essays, "why us", years with a tool, yes/no questions your profi
 
 ## 9. Where things stand (8 November 2026)
 
-**141 applications submitted.**
+**143 applications submitted.**
 
 **Waiting on you:**
 
-- **Older password: 31 applications.** Sites where an account already existed under another password, including Thyssenkrupp and Guidewire. Save it under **Older password** (section 2, step 7) and retry them.
+- **Older password: 30 applications.** Sites where an account already existed under another password, including Thyssenkrupp, Guidewire and Santander. Save it under **Older password** (section 2, step 7) and retry them.
 - **Cover letters:** FUJIFILM, Emerson and Sinclair require one.
 - **Questions only you can answer:**
   - CSI: customer waiver.
@@ -195,7 +195,7 @@ Open questions (essays, "why us", years with a tool, yes/no questions your profi
   - Goldman: Kestrel now answers "Name of Latest Employer" with WebMD. If the list has no WebMD row, choose "Other" and type WebMD.
   - Emerson: its identity page.
   - ICE: press Submit Profile, then do the hCaptcha.
-- **Answered today, no longer waiting** (now in your Profile): regulatory history (none), citizenship (U.S. only), non-compete (none), languages (English, Hindi), latest employer (WebMD). Santander, Barclays, Baldwin and Goldman were re-run with them.
+- **Answered today, no longer waiting** (now in your Profile): regulatory history (none), citizenship (U.S. only), non-compete (none), languages (English, Hindi), latest employer (WebMD). Baldwin and Barclays were then submitted. Santander's site turned down the sign-in, so it waits for the older password. Goldman's list has no WebMD row (see above).
 - **Still yours after today's answers:** your proficiency in English and in Hindi (J&J and H&R Block ask), Northrop's debarment and False Claims Act questions, and whether you are a licensed health-care professional (Abbott, J&J).
 - **Confirm three answers Kestrel gave:**
   - **Northrop:** "Have you ever held a security clearance?" → No.

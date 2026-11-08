@@ -33,6 +33,13 @@ describe("acknowledgements and agreements left open", () => {
     expect(key(`${notice} Is there anything you would like to disclose?`)).toBe("restricted");
   });
 
+  it("takes Barclays' screening question as worded on its page, after a dash (8 Nov 2026)", () => {
+    const q = "If your application is successful Barclays undertakes people screening as part of its recruitment process, these include; criminal records, address verification, academic qualifications, employment dates and employer references — are you happy to continue with your application?";
+    expect(key(q)).toBe("background_check");
+    expect(key(q.replace("are you happy to continue with your application?", "do you have anything to disclose?"))).toBe("restricted");
+    expect(resolveFor("background_check", q, owner)).toEqual({ kind: "value", value: "yes" });
+  });
+
   it("reads Q2's anti-nepotism question as the one about relatives at the company", () => {
     expect(key("As part of Q2’s employee handbook, all Q2 employees must comply with Anti-Nepotism Policy (shared below). Do you have a family or close personal relationship with any current Q2 employee?")).toBe("employee_relations");
   });
