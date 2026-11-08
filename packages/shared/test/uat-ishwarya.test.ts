@@ -65,7 +65,10 @@ describe("sponsorship, read from the question actually asked", () => {
 
 describe("never answered for the candidate", () => {
   it("leaves an AI-use attestation alone (Resonate)", () => {
-    expect(key("Resonate strictly prohibits the use of any AI tools, software, or assistance during the interview process. Do you agree?", ["Yes", "No"])).toBe("restricted");
+    // A rule for interviews only is a promise she gives once, as a standing answer (ai_policy, 8 Nov 2026): she has not,
+    // so it is still never answered for her.
+    expect(key("Resonate strictly prohibits the use of any AI tools, software, or assistance during the interview process. Do you agree?", ["Yes", "No"])).toBe("ai_policy");
+    expect(answer("Resonate strictly prohibits the use of any AI tools, software, or assistance during the interview process. Do you agree?", ["Yes", "No"])).toBe("");
     expect(key("Do you agree to follow our AI policy?", ["Yes", "No"])).toBe("restricted");
     // Asking how they use AI is an ordinary question.
     expect(key("Describe a specific tool, script, or automation you've built using AI.")).toBe("custom");

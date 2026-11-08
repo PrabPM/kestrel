@@ -984,6 +984,24 @@
     "kind": "text"
   },
   {
+    "company": "Csiweb",
+    "question": "When using AI, how do you evaluate the output before relying on it or sharing with others?",
+    "answer": "I treat AI output as a draft until I can trace it to a source. On the merchant operations assistant I shipped at Paytm, the model reached data only through read-only tools, every answer cited the systems and runbooks it came from, and agents reviewed and confirmed an answer before acting on it. I hold my own use to the same standard. I check each figure and claim against the source data, ask the model where an answer came from, and say plainly what I could not verify before I share anything. In my own projects, such as InsightDraft, I tie every extracted point to a verbatim quote and send low-confidence output to human review, so a weak answer shows up instead of reading as fact.",
+    "kind": "text"
+  },
+  {
+    "company": "Evercommerce",
+    "question": "List out at least two of our company values and describe how you would incorporate these into future positions.",
+    "answer": "Two of EverCommerce's values I would bring into this role are serving the needs of our customers, because when they succeed we succeed, and being a team of perpetual learners. For the first, I would judge RCM automation by the time it gives back to billers. At Paytm I shipped an internal LLM assistant for 180 merchant operations agents that cut average handling time from 12 minutes to 3.5, and I would hold claim automations to the same kind of measure. For the second, I keep adding to what I know. I recently completed an MS in Computer Science with an AI specialization at Georgia Tech, and I would keep applying what I learn about AI and LLMs to claim, AR and payment posting workflows.",
+    "kind": "text"
+  },
+  {
+    "company": "Evercommerce",
+    "question": "What is your definition of success in this role?",
+    "answer": "Success in this role means billers touch each claim less. I would count it in fewer manual interactions per claim, and in claim submission, AR follow-up and payment posting automations that billers trust enough to rely on. I would agree those targets with design and engineering early and report against them, the way I tracked handling time and self-resolution for the operations assistant I shipped at Paytm, where 64% of queries were resolved without further agent action. Over time, success also means the automation is reused across EverCommerce's broader product portfolio rather than staying inside one team.",
+    "kind": "text"
+  },
+  {
     "company": "Exa",
     "question": "What motivates you?",
     "answer": "I am applying for Product Manager, Forward Deployed because it is the work I have been doing and want to keep doing: as Senior Product Manager at WebMD, I work on data products and onboarding. The posting's emphasis on roadmapping, retention, ai agents matches where I have spent the last 5 years. My Master of Science in Computer Science (AI Specialization) (Georgia Institute of Technology) and Master of Business Administration in Marketing (Faculty of Management Studies (FMS), University of Delhi) lets me work with both engineering and the business, which is what this role at Exa asks for.",

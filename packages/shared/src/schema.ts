@@ -147,6 +147,11 @@ export const ProfileSchema = z.object({
       arbitration: YesNo.nullable().default(null),
       /** May an employer use AI to screen or evaluate the application? yes = allow (and do not opt out). */
       aiScreening: YesNo.nullable().default(null),
+      /**
+       * Accept an employer's rule against AI use in interviews ("Candidates are prohibited from recording interviews, using
+       * AI tools…": Santander). yes = accept. Never assumed: a rule covering the application itself is never accepted for them.
+       */
+      aiPolicy: YesNo.nullable().default(null),
       /** "Do you have a valid driver's license?" */
       driversLicense: YesNo.nullable().default(null),
     })
