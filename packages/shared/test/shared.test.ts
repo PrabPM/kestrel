@@ -56,7 +56,7 @@ describe("field taxonomy", () => {
   });
 
   it("tells willingness to obtain a clearance, and to work remotely, apart from their neighbours", () => {
-    for (const q of ["Are you willing to obtain a security clearance?", "Are you able to obtain and maintain a U.S. government security clearance?", "Are you eligible for a security clearance?", "Would you be willing to undergo a security clearance investigation?"]) {
+    for (const q of ["Are you willing to obtain a security clearance?", "Are you able to obtain and maintain a U.S. government security clearance?", "Are you eligible for a security clearance?", "Would you be willing to undergo a security clearance investigation?", "Are you eligible for a U.S. personnel security clearance"]) {
       expect(key(q, { choice: true }), q).toBe("clearance_willing");
     }
     for (const q of ["Do you hold an active security clearance?", "What level of security clearance do you currently hold?"]) {
@@ -75,6 +75,10 @@ describe("field taxonomy", () => {
     expect(resolveValue("remote", set)).toMatchObject({ kind: "value", value: "yes" });
     expect(matchOption("remote", "yes", ["Yes", "No"])).toBe(0);
     expect(matchOption("clearance_willing", "yes", ["No", "Yes"])).toBe(1);
+    // Muon Space, 8 Nov 2026: a no is the plain row, never "No, but I held one in the past 24 months".
+    const muon = ["Yes, I currently hold a SECRET or L Clearance", "Yes, I currently hold a Top Secret or Q Clearance", "Yes, I currently hold a TS/SCI Clearance", "Yes, but I currently hold a US Security Clearance not listed here", "No, but I held a US Security Clearance in the past 24 months", "No, I have no US Security Clearance or it was active longer than two years ago"];
+    expect(matchOption("clearance", "no", muon)).toBe(5);
+    expect(matchOption("clearance", "yes", muon)).toBe(-1);
   });
 
   it("leaves employer essays alone even when they mention a profile word", () => {
