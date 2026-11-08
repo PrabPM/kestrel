@@ -13,7 +13,7 @@ Everything Kestrel knows about you is in this private repo (`apps/web/seed/owner
    - your employer-site password, and the older one in **Older password**, under Profile (or the extension popup). The older one is tried only on sign-in forms where an account already exists, never to create one.
    - **Connect Gmail** under Profile, so emailed codes are found.
    - optionally `ANTHROPIC_API_KEY` in `apps/web/.env.local`, with `KESTREL_AGENT=anthropic`. Until then the stand-in answers open questions from your record.
-5. **Roles → Refresh from employer boards**, then **Autopilot → Start**. Keep the Chrome window on screen while it runs: Workday does not finish a step in a tab Chrome is not drawing.
+5. **Roles → Refresh from employer boards**, then **Autopilot → Start**. Keep the Chrome window on screen, not covered by another window, while it runs: Workday and SmartRecruiters do not finish a step in a tab Chrome is not drawing.
 6. Before you stop, double-click **Save profile and answers.command**, then commit `apps/web/seed/owner` and push. The next start picks up where this one ended.
 
 **If you read one section, read "What needs doing next".** For the latest state (30 October 2026: 112 real submissions, which applicant systems run unattended and which do not, and where everything is stored) read the last section, "Session of 30 October 2026".
