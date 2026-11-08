@@ -1,6 +1,6 @@
 import type { AgentStepResponse, Bootstrap, DraftResponse } from "@kestrel/shared";
 import { ATS, detectAts } from "./engine/ats";
-import { ACCOUNT_HOSTS, ACCOUNT_SYSTEMS, AWAITING, isCandidatePage } from "./engine/account";
+import { ACCOUNT_HOSTS, ACCOUNT_SYSTEMS, AWAITING, isCandidatePage, needsOwnTab } from "./engine/account";
 import { findVerification, linksIn, mailSources, oracleTenant, readCode, tenantHost, type CodeInbox } from "./engine/mail";
 import { pickOtp } from "./engine/otp";
 import * as mail from "./gmail";
@@ -198,9 +198,10 @@ async function apFill(): Promise<void> {
   // In-page mode, while its Kestrel tab is still on the Autopilot page: the page shows the application in a frame
   // (setAp tells it which), and that frame's script says hello as a tab's would. Otherwise a background tab, as before.
   const ats = (() => { try { return detectAts(new URL(next.run!.url)); } catch { return null; } })();
-  // A site that keeps the candidate signed in does not keep them signed in inside a frame: it gets a tab.
+  // A site that keeps the candidate signed in does not keep them signed in inside a frame, and SmartRecruiters' form does
+  // not move on there: they get a tab (engine/account.ts).
   const signsIn = !!ats && ACCOUNT_SYSTEMS.includes(ats.id);
-  const here = inPage && !signsIn;
+  const here = inPage && !(ats && needsOwnTab(ats.id));
   let tabId = host?.id;
   if (here) await allowFrames(tabId!);
   else tabId = (await chrome.tabs.create({ url: next.run.url, active: false })).id!;
@@ -356,9 +357,8 @@ function laneFor(ap: Ap, sender: chrome.runtime.MessageSender | undefined, hint:
  * Chrome does not draw a background tab, and some lists (BambooHR's) only open on a drawn page. Autopilot's
  * own tab may ask to be shown while it retries those, and then the tab the candidate was on is given back.
  * Only the tab of an application under way may ask: its own tab, or for one shown inside Kestrel's Autopilot page,
- * that page's tab. SmartRecruiters' form, in a frame there, stayed on its first page after Next once the candidate
- * had moved to another tab, and its frame could not bring the page back (Sportradar, Mirantis, Versant, 8 Nov 2026).
- * Several frames share that tab, so it is given back only when the last of them that asked is done.
+ * that page's tab (a frame is drawn only when its page is; frames used to be refused). Several frames share that tab,
+ * so it is given back only when the last of them that asked is done.
  */
 let front: { tabId: number; windowId: number; giveBack: number | null; holders: Set<string> } | null = null;
 /** The page (tab and frame) of an application under way. */
