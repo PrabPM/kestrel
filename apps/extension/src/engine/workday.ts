@@ -142,6 +142,18 @@ export function refusedLabels(said: string[], labels: string[]): string[] {
 }
 
 /**
+ * Workday's own failure to draw a step: "Something went wrong. Please refresh the page and then try again. Error Code:
+ * VPS|…", under the step bar where the step's fields belong. 38 runs in a row stopped there right after signing in, as
+ * "The step did not finish loading" (round 4, 8 Nov 2026: Synechron, GSK, Barclays…); the same page reloaded drew its step
+ * at once. Read as text: the message has no automation id of its own.
+ */
+export function workdayAsksRefresh(doc: Document): boolean {
+  const flow = doc.querySelector("[data-automation-id='applyFlowPage']") ?? doc.body;
+  const t = (flow?.textContent ?? "").replace(/\s+/g, " ");
+  return /something went wrong/i.test(t) && /refresh the page/i.test(t);
+}
+
+/**
  * Workday's Candidate Home ("…/userHome"), where its account-activation link, or a sign-in from the page's header, can
  * leave the candidate: no form there, and not the posting either (Flutter, 8 Nov 2026: reported as "No application form
  * was found", on a Candidate Home listing one active application, for this job). "listed" when it names an application to

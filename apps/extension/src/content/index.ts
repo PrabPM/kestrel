@@ -9,7 +9,7 @@ import { discoverFields } from "../engine/discover";
 import { INVALID_OTP_PATTERN, clearOtpFields, fillOtp, findOtpSubmitButton, findVisibleOtpField, getOtpCompanyHints, hasInvalidOtpText, otpPromptShowing } from "../engine/otp-page";
 import { findApplyControl, knownApplyControl, pressMark } from "../engine/open";
 import { awaitFrames, hearBusy, sayBusy } from "../engine/frames";
-import { candidateHome } from "../engine/workday";
+import { candidateHome, workdayAsksRefresh } from "../engine/workday";
 import { framesAtWork, icimsShell } from "../engine/sites";
 import { AWAITING, EXISTED, NEITHER, REDRAWN, VERIFY_FIRST, accountStep, enterCode, isCandidatePage, onExisted, readAccountPage, type AccountPage, type StepOptions } from "../engine/account";
 import { safeVerificationLink } from "../engine/mail";
@@ -939,6 +939,23 @@ function main() {
     const OPENED = "kestrel:ap-opened";
     const HOME = "kestrel:ap-home";
     const mark = pressMark(job.run.id, job.attempt);
+    /**
+     * Workday's "Something went wrong. Please refresh the page" where a step should be: the page is reloaded, as it asks,
+     * twice at most in a run (the script on the reloaded page carries the run on). After that, the run stops naming it.
+     */
+    const RELOADS = "kestrel:ap-reloads";
+    const asksRefresh = () => ats.id === "workday" && workdayAsksRefresh(document);
+    const refreshed = (): number => { try { const r = JSON.parse(sessionStorage.getItem(RELOADS) || "null") as { mark?: string; n?: number } | null; return r?.mark === mark ? r.n ?? 0 : 0; } catch { return 0; } };
+    const REFRESH_FAILED = "Workday kept saying \u201cSomething went wrong. Please refresh the page\u201d where this step should be, after two reloads. Try again later.";
+    const reloadForWorkday = (): boolean => {
+      const n = refreshed();
+      if (n >= 2) return false;
+      try { sessionStorage.setItem(RELOADS, JSON.stringify({ mark, n: n + 1 })); } catch { return false; }
+      record({ event: "reload", step: stepNow(), n: n + 1 });
+      apActive = false;
+      location.reload();
+      return true;
+    };
     const PRESSED = "kestrel:ap-pressed";
     const all: ReportItem[] = [];
     let steps = 0;
@@ -1063,8 +1080,9 @@ function main() {
     // Workday's apply flow is up (its step bar names the step) and the step under it has not drawn: not a page without a
     // form (Recar, 8 Nov 2026), the stall below. Waited for, with the tab in front if Chrome is not drawing it.
     if (!found && root && ats.id === "workday" && stepNow() && !detectGate(document, ats.id)) {
-      const drawn = lastFront = await untilDrawn(formShowing, front, { here: 8000, front: 20_000 }, () => settle(document, 800, 6000));
+      const drawn = lastFront = await untilDrawn(() => formShowing() || asksRefresh(), front, { here: 8000, front: 20_000 }, () => settle(document, 800, 6000));
       record({ event: "drawn", step: stepNow(), ...drawn });
+      if (asksRefresh()) { if (reloadForWorkday()) return; mount(); return finish("needs_you", REFRESH_FAILED, "stuck"); }
       found = drawn.ready;
     }
     if (!found) {
@@ -1178,8 +1196,9 @@ function main() {
       // Nor is it one in a tab Chrome is not drawing: 20 runs stopped with no field and no footer after 20 s in a hidden tab
       // (8 Nov 2026). After a few seconds the step is waited for with the tab in front, then filled from the start.
       if (!btn && ats.id === "workday" && stepNow()) {
-        const drawn = lastFront = await untilDrawn(() => !!advanceButton(), front, { here: 8000, front: 20_000 }, () => settle(document, 800, 6000));
+        const drawn = lastFront = await untilDrawn(() => !!advanceButton() || asksRefresh(), front, { here: 8000, front: 20_000 }, () => settle(document, 800, 6000));
         record({ event: "drawn", step: stepNow(), ...drawn });
+        if (asksRefresh()) { if (reloadForWorkday()) return; return finish("needs_you", REFRESH_FAILED, "stuck"); }
         if (!drawn.ready) return finish("needs_you", drawn.fronted && !drawn.shown ? NOT_DRAWN : "The step did not finish loading", "stuck");
         state.report = undefined;
         continue;
