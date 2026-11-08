@@ -8,6 +8,7 @@ import { ingestProgress, startIngest } from "@/lib/jobs/ingest";
 import { applicationsOf, requestStart, retryRuns, runsOf, setStatus, setVote } from "@/lib/ops";
 import { outcomeStats } from "@/lib/outcomes";
 import { feed, jobById, type ScoredJob } from "@/lib/queries";
+import { CodeError, codeInbox, pushCode } from "@/lib/codes";
 import { reliability } from "@/lib/reliability";
 
 /**
@@ -44,6 +45,23 @@ async function route(method: string, user: Parameters<Parameters<typeof ext>[0]>
     return { ok: true, sections: Object.keys(patch) };
   }
   if (method === "GET" && head === "me") return { email: user.email, name: user.name, plan: user.plan, autopilot: { mode: user.autopilot.mode, guard: user.autopilot.guard, schedule: user.autopilot.schedule } };
+
+  // Verification codes (lib/codes.ts): an SMS or mail service, a script or an orchestrator hands Kestrel the code (or link) an
+  // applicant site sent, and the extension enters it on that site's code step. GET lists what came in lately.
+  if (head === "codes" && !id && method === "POST") {
+    const b = await body(req);
+    const str = (k: string) => (typeof b[k] === "string" ? (b[k] as string) : undefined);
+    try {
+      return { ok: true, ...(await pushCode(user.id, { code: str("code"), link: str("link"), company: str("company"), host: str("host"), source: str("source"), receivedAt: typeof b.receivedAt === "number" ? b.receivedAt : undefined })) };
+    } catch (e) {
+      if (e instanceof CodeError) throw new HttpError(400, e.message);
+      throw e;
+    }
+  }
+  if (head === "codes" && !id && method === "GET") {
+    const since = Number(q("since")) || Date.now() - 60 * 60_000;
+    return { messages: (await codeInbox(user.id, since)).map(({ id: mid, receivedAt, from, subject }) => ({ id: mid, receivedAt, from, subject })) };
+  }
 
   if (head === "roles" && !id && method === "GET") {
     // Up to 2000 per call: scoring the feed is the cost of every call, so a script reading a whole family pays it once.
