@@ -196,16 +196,27 @@ describe("Oracle Recruiting: the e-signature", () => {
   </form></body>`, { url: URL_, pretendToBeVisual: true }).window.document;
   const sig = (doc: Document) => (doc.getElementById("sig") as HTMLInputElement).value;
 
+  // The profile's names, split across the boxes as the form holds them ("Maya" + "Devi Raman").
+  const devi = { ...profile, basics: { ...profile.basics, firstName: "Maya Devi", lastName: "Raman" } };
+
   it("signs with the names as the form holds them", async () => {
-    const doc = page("Maya", "Raman-Iyer");
-    await runAutofill({ doc, profile, answers, company: "Acme" });
-    expect(sig(doc)).toBe("Maya Raman-Iyer");
+    const doc = page("Maya", "Devi Raman");
+    await runAutofill({ doc, profile: devi, answers, company: "Acme" });
+    expect(sig(doc)).toBe("Maya Devi Raman");
   });
 
   it("signs again when what is there shares no word with the form's last name", async () => {
-    const doc = page("Maya", "Raman-Iyer", "Maya Raman");
+    const doc = page("Maya", "Devi Raman", "Maya");
+    const r = await runAutofill({ doc, profile: devi, answers, company: "Acme" });
+    expect(sig(doc)).toBe("Maya Devi Raman");
+    expect(find(r, "Full Name").status).toBe("filled");
+  });
+
+  it("signs with the profile's last name where the résumé import left another (Photon, \"Prabhjot A\", 8 Nov 2026)", async () => {
+    const doc = page("Maya", "R", "Maya R");
     const r = await runAutofill({ doc, profile, answers, company: "Acme" });
-    expect(sig(doc)).toBe("Maya Raman-Iyer");
+    expect((doc.getElementById("ln") as HTMLInputElement).value).toBe("Raman");
+    expect(sig(doc)).toBe("Maya Raman");
     expect(find(r, "Full Name").status).toBe("filled");
   });
 
