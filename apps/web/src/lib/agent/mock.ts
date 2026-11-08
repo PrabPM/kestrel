@@ -216,7 +216,8 @@ function recordAnswer(f: AgentField, p: Profile, job: { title?: string; company?
   // "Please include the amount." under a pay-period list already answered "Annual Salary" (Sysco, 8 Nov 2026): the
   // yearly figure, as the salary rule below gives it. An hourly period is not one the record holds.
   if (!options.length && /\bamount\b/i.test(l) && !/\b(loan|debt|bonus|equity|stock|relocation|sign[- ]on|commission|current|previous|last|prior)\b/i.test(l) && p.extras?.salaryMin
-    && filled.some((x) => /^(annual|yearly|per year|annually|annual (salary|pay|base( salary)?)|salary|salaried)$/i.test(x.value.trim()) && !/\b(current|previous|last|most recent|prior)\b/i.test(x.label))) return String(p.extras.salaryMin);
+    // NCR's period list says "Annual Gross Salary" (8 Nov 2026).
+    && filled.some((x) => /^(annual|yearly|per year|annually|annual (gross )?(salary|pay|base( salary)?)|annual gross|salary|salaried)$/i.test(x.value.trim()) && !/\b(current|previous|last|most recent|prior)\b/i.test(x.label))) return String(p.extras.salaryMin);
   // "Please mention your relevant years of experience." as "1 Year … 8 Years" (Synechron, 8 Nov 2026): the record's years.
   const yrs0 = p.extras?.yearsExperience;
   if (options.length >= 3 && yrs0 && /\byears?\b.{0,30}\bexperience\b|\bexperience\b.{0,30}\byears?\b/i.test(l) && !yearsSubject(l)) {
@@ -323,10 +324,11 @@ function recordAnswer(f: AgentField, p: Profile, job: { title?: string; company?
     const k = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
     if (k(who).length >= 2 && !(p.experience ?? []).some((e) => { const c = k(e.company || ""); return !!c && (c.includes(k(who)) || k(who).includes(c)); })) return never;
   }
-  // "Job Location": able to work there / able to relocate / unable (InterSystems). Remote, or the candidate's own city: the first; else relocate.
+  // "Job Location": able to work there / able to relocate / unable (InterSystems). Remote, or the candidate's own city: the first;
+  // elsewhere (Boston, for a candidate in Atlanta) relocating, unless the record says they would not.
   if (options.length && options.some((o) => /able to relocate/i.test(o)) && options.some((o) => /able to work at/i.test(o))) {
     const here = /\bremote\b/i.test(job.description ?? "") || (!!b?.city && (job.description ?? "").includes(b.city));
-    const row = options.find((o) => (here ? /^able to work at/i : /^able to relocate/i).test(o.trim()));
+    const row = here ? options.find((o) => /^able to work at/i.test(o.trim())) : p.extras?.willingToRelocate !== "no" ? options.find((o) => /^able to relocate/i.test(o.trim())) : undefined;
     if (row) return row;
   }
   // "What is your salary requirement…? (Number only please)": the low end of the candidate's range.
@@ -389,6 +391,25 @@ function recordAnswer(f: AgentField, p: Profile, job: { title?: string; company?
       if (!options.length && /^\s*if\b/i.test(l)) return "N/A";
     }
   }
+  return null;
+}
+
+/**
+ * Questions only the candidate can answer, and why: said plainly when they are left, so the run stops with a reason the
+ * candidate can act on rather than "answer this one yourself" (8 Nov 2026). Null for anything else.
+ */
+function ownersOwn(f: AgentField, p: Profile, job: { company?: string }): string | null {
+  const l = f.label;
+  const options = (f.options ?? []).filter((o) => o.trim());
+  // CSI: "If you worked in the last 6 months for an organization who is a customer of CSI, you may need to obtain a waiver…"
+  if (/\b(worked|employed|work)\b.{0,80}\b(customer|client|partner)s? of\b|\b(organi[sz]ation|company|employer|business|bank|institution|firm)s? (who|that|which) (is|are|was|were) (an? )?(current )?(customer|client|partner)s?\b/i.test(l)) return `Whether one of your employers is a customer or client of ${job.company || "this employer"} is not in your record: answer it yourself.`;
+  // Hitachi: "Are you able to perform the essential functions of the job … with or without reasonable accommodation?"
+  if (/essential functions|reasonable accommodation/i.test(l)) return "Whether you can perform the job's essential functions, with or without accommodation, is yours to answer: Kestrel does not answer disability-related questions.";
+  // H&R Block: "Language 1", "Level of Proficiency 1".
+  if (/^\s*(language|languages spoken|level of proficiency|proficiency( level)?|fluency)\b/i.test(l)) return "Your record lists no languages or proficiency levels: choose them yourself, and add them to your profile.";
+  // Westlake: a how-heard list with no row for LinkedIn, a job board or the careers site.
+  if (options.length && /how did you (hear|learn|find out)|where did you (hear|find|learn|see)|(application|referral|candidate) source|source of (your )?(application|referral)/i.test(l)) return `None of these sources is where you found the posting (${p.extras?.howHeard || "a job board"}), a job board or the employer's site: choose the closest yourself.`;
+  if (/\bcover letter\b/i.test(l)) return "A cover letter for this employer is yours to write or attach.";
   return null;
 }
 
@@ -478,7 +499,7 @@ function answer(f: AgentField, ctx: { profile: Profile; job: ReturnType<typeof j
     const yes = options.find((o) => /^yes\b/i.test(o.trim()));
     if (yes) return { id: id(), name: "fill", args: { uid: f.uid, value: yes } };
   }
-  return leave(d?.note || "The record does not settle this one.");
+  return leave(ownersOwn(f, ctx.profile, ctx.job) ?? (d?.note || "The record does not settle this one."));
 }
 
 export function mockModel(opts: { model?: string } = {}): ChatProvider {
