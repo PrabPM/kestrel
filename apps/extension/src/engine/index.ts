@@ -76,6 +76,8 @@ const SKILL_PICKS = 12;
 const CHOICE_KINDS: ReadonlySet<FieldKind> = new Set(["select", "radio", "combobox", "listbox_button", "multiselect", "button_group"]);
 const DATE_KEYS: ReadonlySet<FieldKey> = new Set(["exp_start", "exp_end", "edu_start", "edu_end", "graduation_date", "today"]);
 /** Inside a work or education block these describe the employer or the school, not the candidate. */
+/** Self-identification questions: never a field of a work-history or education block, whatever block they sit in. */
+const DEMOGRAPHIC: ReadonlySet<FieldKey> = new Set(["gender", "race", "hispanic", "veteran", "disability", "lgbtq", "transgender", "orientation", "age", "demographic_other"]);
 const PERSONAL_KEYS: ReadonlySet<FieldKey> = new Set(["address", "city", "state", "postal_code", "country", "location", "phone", "phone_country", "email", "first_name", "last_name", "full_name"]);
 const HOOKS = ["data-qa", "data-testid", "test-id", "data-test", "data-automation-id", "data-bi-id"];
 
@@ -198,7 +200,8 @@ function classify(f: Field, soleFile: boolean, ats: AtsId): { key: FieldKey; why
   }
   if (f.section) {
     const sk = classifySectionField(f.section.kind, f.label);
-    if (sk) return { key: sk, index: f.section.index };
+    // A question about the candidate themself (race, gender, veteran status) is that question wherever it sits.
+    if (sk && !DEMOGRAPHIC.has(classifyField({ label: f.label }).key)) return { key: sk, index: f.section.index };
   }
   if (specifiesHowHeard(f)) return { key: "how_heard", index: 0 };
   const c = classifyField({ label: f.label, name: f.name, id: f.id, autocomplete: f.autocomplete, type: f.inputType, choice: CHOICE_KINDS.has(f.kind) || f.kind === "checkbox" || f.kind === "checkbox_group", options: f.options });
@@ -598,17 +601,21 @@ function namesEmployer(text: string, company?: string): boolean {
 async function custom(f: Field, item: ReportItem, input: EngineInput, why?: string): Promise<ReportItem> {
   const write = input.write !== false;
   const hit = bestMemoryMatch(f.label, input.company, input.answers, input.companyAliases);
+  // A list that only shows its rows once opened: look, so that a drafted answer (and the candidate) can pick from them.
+  // Also when a saved answer is only offered: BDX's "How many years of relevant experience…" (Workday, 8 Nov 2026) went to
+  // the agent with no rows, because a loosely similar saved answer had skipped the look.
+  const peekRows = async () => {
+    if (!write || item.options?.length || (f.kind !== "combobox" && f.kind !== "listbox_button")) return;
+    // Probed with a space: a list that opens only on typing (react-select, when the tab is in the background and the click's
+    // focus never lands) shows every row for it, where a sentinel character filtered them all away and the agent was given
+    // no options (InterSystems' "Job Location", Greenhouse, 8 Nov 2026). A space matches no row, so nothing is chosen.
+    const peek = await writeChoice(f, "custom", " ", input.bridge).catch(() => null);
+    if (peek && !peek.ok && peek.options?.length && peek.options.length <= 60) item.options = peek.options;
+  };
   if (!hit) {
     item.status = "unanswered";
     if (item.key !== "custom") item.reason = why ?? "Not in your profile yet";
-    // A list that only shows its rows once opened: look, so that a drafted answer (and the candidate) can pick from them.
-    if (write && !item.options?.length && (f.kind === "combobox" || f.kind === "listbox_button")) {
-      // Probed with a space: a list that opens only on typing (react-select, when the tab is in the background and the click's
-      // focus never lands) shows every row for it, where a sentinel character filtered them all away and the agent was given
-      // no options (InterSystems' "Job Location", Greenhouse, 8 Nov 2026). A space matches no row, so nothing is chosen.
-      const peek = await writeChoice(f, "custom", " ", input.bridge).catch(() => null);
-      if (peek && !peek.ok && peek.options?.length && peek.options.length <= 60) item.options = peek.options;
-    }
+    await peekRows();
     return item;
   }
   const answer = hit.item.answer;
@@ -619,6 +626,7 @@ async function custom(f: Field, item: ReportItem, input: EngineInput, why?: stri
   const other = (hit.item as { company?: string }).company;
   if (!hit.forThisCompany && !isChoice && namesEmployer(answer, other)) {
     item.status = "unanswered";
+    await peekRows();
     return item;
   }
   // Prose written for a question that names the employer ("Why Stripe?") almost always names it in the
@@ -628,12 +636,19 @@ async function custom(f: Field, item: ReportItem, input: EngineInput, why?: stri
   const companySpecific = hit.item.normalized.includes("{company}") && !hit.forThisCompany;
   const prose = f.kind === "textarea" || answer.length > 160;
   const auto = hit.score >= MEMORY_AUTO && (isChoice || hit.forThisCompany || (!companySpecific && !prose));
-  if (!auto || !write) return Object.assign(item, { status: "suggested" as Status, suggestion: answer, source: "memory" as const });
+  if (!auto || !write) {
+    await peekRows();
+    return Object.assign(item, { status: "suggested" as Status, suggestion: answer, source: "memory" as const });
+  }
 
   const r = f.kind === "checkbox_group" ? await writeCheckboxGroup(f, answer)
     : isChoice ? await writeChoice(f, "custom", answer, input.bridge)
     : await writeText(f, answer, input.bridge);
   if (r.ok) return Object.assign(item, { status: "filled" as Status, value: r.shown, source: "memory" as const });
+  // The saved answer is not one of the rows: the rows the list showed go with it, for the agent to choose from.
+  const rows = r.ok ? undefined : r.options;
+  if (rows?.length && rows.length <= 60 && !item.options?.length) item.options = rows;
+  else await peekRows();
   return Object.assign(item, { status: "suggested" as Status, suggestion: answer, source: "memory" as const, reason: r.reason });
 }
 

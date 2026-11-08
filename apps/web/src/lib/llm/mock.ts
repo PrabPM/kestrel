@@ -36,7 +36,10 @@ export function yearsSubject(label: string): string {
   const after = /(?:experience|worked|been working|used)\s+(?:do you have\s+|have you had\s+)?(?:with|in|using|on|as an?|as|doing|managing|building|leading|working (?:with|in|on|as))\s+([^?.,;(]+)/.exec(l)?.[1];
   const before = /years?\s+of\s+(?:hands[- ]on\s+|direct\s+|proven\s+)?([a-z][^?.,;(]*?)\s+experience/.exec(l)?.[1];
   const general = /^(professional|relevant|work|working|total|overall|full[- ]time|industry|related|prior|post[- ]graduate|paid|combined)$/;
-  return (after ?? (before && !general.test(before.trim()) ? before : "") ?? "").trim();
+  // "…relevant experience do you have in the related field?" (BDX, 8 Nov 2026) names no field: it asks for the candidate's own.
+  const vague = /^(?:the|this|a|an|your|our)?\s*(?:related|relevant|same|similar)\s+(?:field|area|industry|domain|discipline|space)s?$/;
+  const named = after && !vague.test(after.trim()) ? after : undefined;
+  return (named ?? (before && !general.test(before.trim()) ? before : "") ?? "").trim();
 }
 
 /** Is that subject the candidate's own line of work, going by the titles they have held? Only then do total years answer it. */
