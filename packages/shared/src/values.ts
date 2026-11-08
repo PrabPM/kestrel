@@ -610,6 +610,11 @@ export function matchOption(key: FieldKey, value: string, options: string[], con
     const plain = options.map((o, i) => (/^no\b/i.test(o.trim()) && !/^no,?\s+but\b/i.test(o.trim()) ? i : -1)).filter((i) => i >= 0);
     if (plain.length === 1) return plain[0];
   }
+  // A country list for a second citizenship, "Otherwise, select None" (TRM Labs, 8 Nov 2026): the record's no is that row.
+  if (key === "other_citizenship" && value === "no" && !options.some((o) => /^no\b/i.test(o.trim()))) {
+    const hits = options.map((o, i) => (/^(none|n\/a|not applicable)\.?$/i.test(o.trim()) ? i : -1)).filter((i) => i >= 0);
+    if (hits.length === 1) return hits[0];
+  }
   // "No Selection" is the list's empty row, not a way of saying no.
   options = options.map((o) => (NO_CHOICE.test(o.trim()) ? "" : o));
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ProfileSchema, SENSITIVE_KEYS, classifyField, emptyProfile, resolveValue } from "../src";
+import { ProfileSchema, SENSITIVE_KEYS, classifyField, emptyProfile, matchOption, resolveValue } from "../src";
 
 /** The owner's statements of 8 Nov 2026: "no regulatory history, US citizen only, no non competitive clauses, only know english, hindi". */
 const key = (label: string, choice = true) => classifyField({ label, choice }).key;
@@ -35,6 +35,14 @@ describe("citizenship of another country", () => {
       expect(key(q)).toBe("other_citizenship");
     }
     expect(resolveValue("other_citizenship", owner)).toEqual({ kind: "value", value: "no" });
+  });
+  it("answers a second-citizenship country list with its None row (TRM Labs, 8 Nov 2026)", () => {
+    const q = "If you hold citizenship in a second country, please select it below. Otherwise, select None.";
+    expect(key(q)).toBe("other_citizenship");
+    const countries = ["Select...", "Afghanistan", "Canada", "India", "None", "United Kingdom"];
+    expect(matchOption("other_citizenship", "no", countries)).toBe(4);
+    expect(matchOption("other_citizenship", "no", ["Yes", "No"])).toBe(1);
+    expect(matchOption("other_citizenship", "yes", countries)).toBe(-1);
   });
   it("leaves which countries, and U.S. citizenship itself, to their own questions", () => {
     expect(key("Which other countries are you a citizen of?", false)).not.toBe("other_citizenship");
