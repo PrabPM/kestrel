@@ -74,7 +74,8 @@ const norm = (s: string) =>
 /** The row a list shows when nothing has been chosen. */
 const NO_CHOICE = /^(no selection|not selected|none selected|nothing selected|select( one| an option)?|please select|choose( one)?|[-–—\s]*(select|choose|none)?[-–—\s]*|[-–—\s]+no answer[-–—\s]+)$/i;
 // "Undeclared (United States of America)" is Workday's decline row in some tenants' ethnicity lists (Amcor, 8 Nov 2026).
-const DECLINE = /decline|prefer not|rather not|choose not|do not wish|don'?t wish|not wish|do not want|don'?t want|not to (say|answer|disclose|identify|specify|self)|no answer|not specified|not disclosed|undisclosed|undeclared|non-?disclosure|wish to remain anonymous|not provided/i;
+// "Not Declaring (United States of America)" is Travelers' (8 Nov 2026).
+const DECLINE = /decline|not declaring|prefer not|rather not|choose not|do not wish|don'?t wish|not wish|do not want|don'?t want|not to (say|answer|disclose|identify|specify|self)|no answer|not specified|not disclosed|undisclosed|undeclared|non-?disclosure|wish to remain anonymous|not provided/i;
 const NEGATED = /\b(not|no|don'?t|do not|never|none|neither)\b/i;
 
 export type Resolved =
@@ -288,6 +289,41 @@ export function residenceAnswer(question: string, p: Profile, jobLocation = ""):
 /** A country other than the U.S. named beside it ("the US or Canada"): the location rules answer those. */
 const ANY_COUNTRY_OTHER = /\b(canada|mexico|united kingdom|u\.?k\.?|england|ireland|germany|france|spain|italy|netherlands|poland|portugal|sweden|india|singapore|australia|japan|china|brazil|israel|emea|europe|european union|apac|latam)\b/i;
 
+/** An export-control status list ("For purposes of complying with Federal Export Control laws, please select one of the following"). */
+export const EXPORT_STATUS_LIST = /\bexport (control|administration|regulation|compliance)s?\b|\bitar\b|\bear\b.{0,40}\bregulation/i;
+
+/**
+ * The row of an export-control status list that says the candidate is a U.S. citizen, for a candidate whose record says
+ * they are one; -1 for anything else (NGC, 8 Nov 2026). Only a row that states U.S. citizenship, and only one: a
+ * permanent-resident, protected-individual or "U.S. person" row is never read off a citizenship.
+ */
+export function exportControlRow(question: string, options: string[], p: Profile): number {
+  if (!EXPORT_STATUS_LIST.test(question) || p.eligibility.usCitizen !== "yes") return -1;
+  const hits = options.map((o, i) => {
+    const t = o.trim();
+    return /^(i am )?(an? )?(u\.?s\.?a?\.?|united states)( of america)? citizen\b/i.test(t) && !/\b(not|non-?)\s?(a )?(u\.?s\.? )?citizen|\bdual\b|\bother than\b/i.test(t) ? i : -1;
+  }).filter((i) => i >= 0);
+  return hits.length === 1 ? hits[0] : -1;
+}
+
+/**
+ * Where a Workday posting is, from its address: "/job/Pittsburgh-PA/Senior-Product-Manager_2026-01932" → "Pittsburgh, PA",
+ * "/job/USA---Pennsylvania---Philadelphia/…" → "USA, Pennsylvania, Philadelphia". The apply pages show no location, so
+ * F.N.B.'s "Is the position you are applying to within the state of Maryland?" had nothing to go on (8 Nov 2026). "" when
+ * the address names none.
+ */
+export function workdayJobPlace(url: string): string {
+  let path = "";
+  try { path = new URL(url).pathname; } catch { return ""; }
+  const seg = path.split("/").filter(Boolean);
+  const at = seg.indexOf("job");
+  // The place is the segment after "job", with the posting's own segment ("Title_R123") after it.
+  if (at < 0 || seg.length < at + 3) return "";
+  const raw = decodeURIComponent(seg[at + 1]);
+  if (/_[A-Za-z]*-?\d/.test(raw) || /^(apply|details)$/i.test(raw)) return "";
+  return raw.split(/-{2,}/).map((part) => part.replace(/-([A-Z]{2})$/, ", $1").replace(/-/g, " ").trim()).filter(Boolean).join(", ");
+}
+
 /** On-site questions that are really "do you live there?": answered from where the candidate lives, never from willingness. */
 export function onsiteAnswer(question: string, p: Profile, jobLocation = ""): Resolved {
   const stance = p.standing.worksOnsite;
@@ -337,6 +373,13 @@ export function resolveFor(key: FieldKey, question: string, p: Profile): Resolve
     return v ? { kind: "value", value: v } : { kind: "empty" };
   }
   if (key === "onsite") return onsiteAnswer(question, p);
+  // "Have you ever held a security clearance?" (NGC, 8 Nov 2026) asks more than whether one is held now: one held now is a
+  // yes, and a no needs the record's no to holding one now and to government work, where a clearance comes from.
+  if (key === "clearance" && /\b(ever|previously|in the past|have you (held|had)|had)\b/i.test(question)) {
+    const now = p.eligibility.holdsClearance;
+    if (now === "yes") return { kind: "value", value: "yes" };
+    return now === "no" && p.standing.governmentEmployee === "no" ? { kind: "value", value: "no" } : { kind: "empty" };
+  }
   // "Have you been employed by Deloitte?": Yes only when that is one of the candidate's own employers; otherwise the
   // standing answer, which is about this employer and is No for almost everyone (SoFi, UAT 30 Oct 2026).
   if (key === "previous_employee") {

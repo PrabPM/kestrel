@@ -36,6 +36,9 @@ export function yearsSubject(label: string): string {
   const after = /(?:experience|worked|been working|used)\s+(?:do you have\s+|have you had\s+)?(?:with|in|using|on|as an?|as|doing|managing|building|leading|working (?:with|in|on|as))\s+([^?.,;(]+)/.exec(l)?.[1];
   const before = /years?\s+of\s+(?:hands[- ]on\s+|direct\s+|proven\s+)?([a-z][^?.,;(]*?)\s+experience/.exec(l)?.[1];
   const general = /^(professional|relevant|work|working|total|overall|full[- ]time|industry|related|prior|post[- ]graduate|paid|combined)$/;
+  // "…in roles or projects that closely align with the responsibilities outlined in the job description?" (J&J, 8 Nov 2026)
+  // asks for relevant experience at large, as "relevant years of experience" does: no one subject.
+  if (after && /^(roles?|positions?|projects?|jobs?|work)( or (roles?|positions?|projects?|jobs?|work))? (that |which )?(closely |directly )?(align|match|relate|are (relevant|similar|related))\w*\b.{0,80}\b(job|role|position|posting|responsibilit\w*|description)\b/.test(after.trim())) return "";
   // "…relevant experience do you have in the related field?" (BDX, 8 Nov 2026) names no field: it asks for the candidate's own.
   const vague = /^(?:the|this|a|an|your|our)?\s*(?:related|relevant|same|similar)\s+(?:field|area|industry|domain|discipline|space)s?$/;
   const named = after && !vague.test(after.trim()) ? after : undefined;
