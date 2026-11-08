@@ -47,6 +47,15 @@ const CANDIDATE_PAGES: Partial<Record<AtsId, (loc: { hostname: string; pathname:
  */
 export const ACCOUNT_SYSTEMS = Object.keys(CANDIDATE_PAGES) as AtsId[];
 /**
+ * Systems with no account that still need a tab of their own. SmartRecruiters' one-click form filled in the frame on
+ * Kestrel's Autopilot page, but its Next did nothing there, three times on each of three postings; the same press in a
+ * tab of its own moved on to the questions (Sportradar, Mirantis, Versant, 8 Nov 2026). The form keeps its draft in the
+ * site's session, which is not kept for a site shown inside another.
+ */
+export const OWN_TAB_SYSTEMS: AtsId[] = ["smartrecruiters"];
+/** Autopilot fills this system's form in a tab of its own, never in a frame on its page. */
+export const needsOwnTab = (ats: AtsId): boolean => ACCOUNT_SYSTEMS.includes(ats) || OWN_TAB_SYSTEMS.includes(ats);
+/**
  * Their hosts, as host-name endings the server can match a queued posting's address against: Autopilot runs one
  * of these at a time (each may need its tab brought forward), beside the applications in frames.
  */
