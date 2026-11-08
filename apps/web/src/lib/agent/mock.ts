@@ -1,4 +1,4 @@
-import { classifyField, emptyProfile, SENSITIVE_KEYS, type AgentField, type Profile } from "@kestrel/shared";
+import { classifyField, emptyProfile, residenceAnswer, SENSITIVE_KEYS, workdayJobPlace, type AgentField, type Profile } from "@kestrel/shared";
 import { estimateYears } from "../jobs/match";
 import { termsIn } from "../jobs/lexicon";
 import { mockDraft, yearsSubject } from "../llm/mock";
@@ -52,12 +52,12 @@ function filledFields(messages: ChatMessage[]): Array<{ label: string; value: st
   return [];
 }
 
-function jobOf(messages: ChatMessage[]): { title?: string; company?: string; description?: string } {
+function jobOf(messages: ChatMessage[]): { title?: string; company?: string; description?: string; url?: string } {
   const first = messages.find((m) => m.role === "user");
   const head = first && first.role === "user" ? first.content : "";
-  const m = /^Job: (.*?) at (.*?)(?: \(http[^)]*\))?\n/.exec(head);
+  const m = /^Job: (.*?) at (.*?)(?: \((http[^)]*)\))?\n/.exec(head);
   const description = /Job description:\n([\s\S]*?)\n\n(?:Page:|$)/.exec(head)?.[1];
-  return { title: m?.[1] || undefined, company: m?.[2] || undefined, description };
+  return { title: m?.[1] || undefined, company: m?.[2] || undefined, description, url: m?.[3] || undefined };
 }
 
 /** What a tool told the model, by call id. */
@@ -199,11 +199,58 @@ function fitAnswer(p: Profile, job: { title?: string; description?: string }): s
   ].filter(Boolean).join(" ");
 }
 
+/** A degree's level: 3 doctorate, 2 master's, 1 bachelor's, 0 anything else. */
+const degreeLevel = (s: string) => (/doctor|ph\.?\s?d/i.test(s) ? 3 : /master|\bm\.?s\.?c?\b|\bmba\b|\bm\.?tech\b|\bm\.?eng\b|\bm\.?a\.?\b/i.test(s) ? 2 : /bachelor|\bb\.?s\.?c?\b|\bb\.?a\.?\b|\bb\.?tech\b|\bb\.?e\.?\b|undergraduate/i.test(s) ? 1 : 0);
+
+/**
+ * "Do you have a Bachelor's of Science degree or higher from an accredited course of study in data science, machine
+ * learning, applied statistics, mathematics, computer science or engineering?" (Boeing, 8 Nov 2026): true when a degree on
+ * record, completed, is at that level (or above, where the question allows it) and in one of the fields it names. Only a
+ * yes is read off the record; false means the record does not show one, which is the candidate's to answer.
+ */
+export function holdsDegree(question: string, p: Profile, now = new Date()): boolean {
+  const q = question.replace(/[’‘]/g, "'").replace(/\s+/g, " ");
+  if (!/^\s*(do you (have|hold|possess)|have you (earned|completed|obtained|received|been awarded))\b/i.test(q) || !/\bdegree\b/i.test(q)) return false;
+  const asked = degreeLevel(q.split(/\bdegree\b/i)[0]);
+  if (!asked) return false;
+  const higher = /\bor (higher|above|greater|more advanced)\b|\bat least\b|\bminimum\b/i.test(q);
+  const science = /\bof science\b|\bscience degree\b/i.test(q.split(/\bdegree\b/i)[0]);
+  const tail = /\bin ((?:(?!\bin\b)[^?])+)\??\s*$/i.exec(q)?.[1] ?? "";
+  const fields = tail.split(/\s*,\s*(?:or |and )?|\s+or\s+|\s+and\s+/).map((x) => x.trim().toLowerCase()).filter((x) => x && !/related|equivalent|similar|other/.test(x));
+  const ym = (s: string) => /^(\d{4})(?:-(\d{1,2}))?/.exec(s.trim());
+  return (p.education ?? []).some((e) => {
+    const lv = degreeLevel(e.degree ?? "");
+    if (!lv || lv < asked || (lv > asked && !higher)) return false;
+    if (science && lv === asked && !/science|\bb\.?s\.?c?\b|\bm\.?s\.?c?\b/i.test(e.degree)) return false;
+    const end = ym(e.endDate ?? "");
+    if (!end || new Date(Number(end[1]), Number(end[2] ?? 12) - 1, 1) > now) return false;
+    const of = `${e.degree} ${e.field ?? ""}`.toLowerCase();
+    return !fields.length || fields.some((x) => of.includes(x));
+  });
+}
+
+/** Kinds of work a question can ask about, and what in a record shows each (skills, or a role's own words). */
+const WORK_KINDS: Array<[RegExp, RegExp]> = [
+  [/\b(analy[sz](e|es|ed|ing|is)|analytics)\b.{0,15}\bdata\b|\bdata analy(sis|tics)\b/i, /\bdata analysis\b|\banaly[sz]\w*\b.{0,40}\b(data|sql)\b|\bsql\b|\banalytics\b/i],
+  [/\b(metrics?|kpis?|dashboards?)\b.{0,15}\b(reports?|reporting|dashboards?)\b|\b(generat|build|creat|produc)\w* (\w+ )?reports?\b/i, /\bdashboards?\b|\bmis\b|\breport(s|ing)\b|\bkpis?\b/i],
+];
+/**
+ * "Do you have experience with analyzing data and generating metrics reports?" (Boeing, 8 Nov 2026): yes when the record
+ * shows every kind of work it names; a part Kestrel cannot place, or one the record does not show, leaves it to the candidate.
+ */
+export function hasExperienceWith(question: string, p: Profile): boolean {
+  const subject = /^\s*do you have (any |prior |previous |hands-on |professional |demonstrated |proven )?experience (with|in|of) (.+?)\??\s*$/i.exec(question.replace(/\s+/g, " "))?.[3];
+  if (!subject) return false;
+  const parts = subject.split(/\s*,\s*(?:and |or )?|\s+and\s+/).filter(Boolean);
+  const record = [...(p.skills ?? []), ...(p.experience ?? []).flatMap((e) => e.bullets)].join("\n");
+  return parts.length > 0 && parts.every((part) => WORK_KINDS.some(([asks, shows]) => asks.test(part) && shows.test(record)));
+}
+
 /**
  * Questions the record settles that the built-in drafter does not phrase: what a model would read straight off
  * the profile. Returns the value to fill, or null.
  */
-function recordAnswer(f: AgentField, p: Profile, job: { title?: string; company?: string; description?: string }, filled: Array<{ label: string; value: string }> = []): string | null {
+function recordAnswer(f: AgentField, p: Profile, job: { title?: string; company?: string; description?: string; url?: string }, filled: Array<{ label: string; value: string }> = []): string | null {
   const options = (f.options ?? []).filter((o) => o.trim());
   const l = f.label;
   const b0 = p.basics;
@@ -282,6 +329,20 @@ function recordAnswer(f: AgentField, p: Profile, job: { title?: string; company?
   const b = p.basics;
   const yesRow = () => options.find((o) => /^yes\b/i.test(o.trim()));
   const noRow = () => options.find((o) => /^no\b/i.test(o.trim()));
+  // Boeing's degree and experience questions (8 Nov 2026): yes when the record shows it, never a no read off its silence.
+  if (holdsDegree(l, p) || hasExperienceWith(l, p)) {
+    if (!options.length) return "Yes";
+    const yes = yesRow();
+    if (yes) return yes;
+  }
+  // "Is the position you are applying to within the state of Maryland?" (F.N.B., 8 Nov 2026) asks about the posting, which
+  // its Workday address places ("/job/Pittsburgh-PA/…"). Nothing about the candidate.
+  if (options.length && /\b(position|role|job|opening)\b.{0,50}\b(in|within|located|based)\b/i.test(l) && !/\byou (live|reside|are (located|based))\b/i.test(l)) {
+    const place = workdayJobPlace(job.url ?? "");
+    const said = place ? residenceAnswer(l, p, place) : null;
+    const row = said === "yes" ? yesRow() : said === "no" ? noRow() : undefined;
+    if (row) return row;
+  }
   // iCIMS asks the "Type" of the address it has just been given (Home / Other: IDEMIA, 8 Nov 2026). The address the filler
   // gives is the record's own, where the candidate lives (this view of the record holds its town, not its street). A phone's
   // Type, with Mobile among its rows, is the filler's.
@@ -410,6 +471,32 @@ function ownersOwn(f: AgentField, p: Profile, job: { company?: string }): string
   // Westlake: a how-heard list with no row for LinkedIn, a job board or the careers site.
   if (options.length && /how did you (hear|learn|find out)|where did you (hear|find|learn|see)|(application|referral|candidate) source|source of (your )?(application|referral)/i.test(l)) return `None of these sources is where you found the posting (${p.extras?.howHeard || "a job board"}), a job board or the employer's site: choose the closest yourself.`;
   if (/\bcover letter\b/i.test(l)) return "A cover letter for this employer is yours to write or attach.";
+  // The rest of the Workday runs that stopped on 8 Nov 2026: facts about the candidate that no record field holds.
+  const who = job.company || "this employer";
+  // Caris: "Have you ever been issued an offer by Caris Life Sciences?"
+  if (/\b(issued|given|extended|made|received|offered)\b.{0,25}\boffer\b.{0,10}\b(by|from)\b|\b(previous|prior|past) (job |employment )?offer\b/i.test(l)) return `Whether ${who} has made you an offer before is not in your record: answer it yourself.`;
+  // Caris: "Please disclose any current work engagements, … that you currently have and intend to maintain while working for…"
+  if (/\b(current|other|outside)\b.{0,20}\b(engagements?|jobs?|commitments?|business activit\w+|employment)\b.{0,160}\b(maintain|continue|keep)\b/i.test(l)) return "Which of your current work commitments you would keep while working there is yours to say.";
+  // Caris: "Please disclose current ownership in a company in the same industry as Caris."
+  if (/\bownership (interest |stake )?in\b|\bown (any )?(shares|stock|equity|interest) in\b/i.test(l)) return "Any ownership you hold in a company in the same industry is not in your record: answer it yourself.";
+  // Frost Bank: "Have you ever been refused a bond by a previous employer?"
+  if (/\brefused a bond\b|\bbond(ed|ing)?\b.{0,40}\b(refused|denied|declined|revoked)\b/i.test(l)) return "Whether you have ever been refused a bond is not in your record: answer it yourself.";
+  // Frost Bank: "What is your most recent salary? (Base, Commission, and/or other wages)"
+  if (/\b(most recent|current|previous|last|prior|past|present) (base |annual )?(salary|pay|compensation|wages?)\b|\bsalary history\b/i.test(l)) return "Your current or past pay is not in your record (it holds the pay you are after): answer it yourself.";
+  // Baldwin: "Do you speak any other languages besides English?"; J&J: "Indicate your proficiency of the English language:"
+  if (/\b(speak|read|write)\b.{0,30}\blanguages?\b|\bproficiency (of|in|with) (the )?[a-z]+ language\b|\b(english|spanish|french|german|mandarin|chinese|hindi|japanese|portuguese|arabic|korean|italian|language) (language )?proficiency\b/i.test(l)) return "Your record lists no languages or proficiency levels: choose them yourself, and add them to your profile.";
+  // Abbott and J&J: Open Payments reporting asks whether the candidate is a licensed health care professional.
+  if (/\bhealth ?care professionals?\b|\bhcps?\b|\bopen payments\b|centers for medicare/i.test(l)) return "Whether you are a licensed health care professional (for Open Payments reporting) is not in your record: answer it yourself.";
+  // NGC: "Have you been suspended or debarred…", "…found liable for a violation of the civil False Claims Act?"
+  if (/\b(suspended|debarred|debarment)\b.{0,80}\b(government\w*|federal|state|contract\w*|business)\b|\bfalse claims act\b/i.test(l)) return "Debarment and False Claims Act history is yours to state: Kestrel does not answer legal history.";
+  // Chamberlain: "Do you meet the minimum education and years of experience required for the position?" (when the record
+  // could not be read against the posting's minimums, above).
+  if (/\bmeet (all )?(of )?the (minimum|basic|required)\b|\bminimum (education|qualifications|requirements)\b/i.test(l)) return "Whether you meet this posting's minimum education and years is yours to confirm: its minimums were not there to check against your record.";
+  // Years with one thing ("…in Information Technology?", Envista; "…with dashboards, reports, and KPIs?", Boeing), asked as a list.
+  const subject = /\bhow many years\b|\byears of\b/i.test(l) ? yearsSubject(l) : "";
+  if (subject) return `Your profile does not say how many years you have with ${subject}: answer it yourself, and Kestrel will remember it.`;
+  // Commerce Bank: "Please list the companies where you have worked in the last 10 years and your Reason for Leaving each one."
+  if (/\breasons? for leaving\b/i.test(l)) return "Your record lists your employers but not why you left each: write the reasons yourself.";
   return null;
 }
 
