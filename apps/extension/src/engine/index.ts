@@ -370,6 +370,15 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
     const want = resolveValue(key, profile);
     if (want.kind === "value" && matchOption(key, want.value, [current]) < 0) current = "";
   }
+  // A name or phone the site filled in itself, from the résumé it parsed (Oracle's "Import profile"), is not the record: the
+  // owner's résumé reads "Prabhjot S. A." and an older number, so ADI, Hilton and Photon held Last Name "A", that number and
+  // a signature "Prabhjot A" (8 Nov 2026). One that disagrees with the profile is entered again from it.
+  if (current && write && f.kind === "text" && (key === "first_name" || key === "last_name" || key === "phone") && !agreesWithProfile(key, current, profile)) {
+    const box = f.el as HTMLInputElement;
+    setNativeValue(box, "");
+    fire(box, "input");
+    current = "";
+  }
   // Oracle's e-signature ("Full Name") must share a word with the Last Name the form holds (its own check, read from its
   // script on 8 Nov 2026), and Photon refused one: "The e-signature isn't valid". It is signed with the names as the form
   // holds them, and a signature left there that shares no word with that last name is signed again.
@@ -627,10 +636,35 @@ function namesEmployer(text: string, company?: string): boolean {
   return new RegExp(`(^|[^\\p{L}\\p{N}])${esc}('s)?([^\\p{L}\\p{N}]|$)`, "iu").test(text);
 }
 
+/**
+ * Whether a name or phone already in a box is the profile's: the same number (its last ten digits), or a name made only of
+ * the candidate's own words that keeps the field's own end of it ("Prabhjot" + "Singh Ahluwalia" splits the same name).
+ */
+function agreesWithProfile(key: "first_name" | "last_name" | "phone", current: string, p: EngineInput["profile"]): boolean {
+  if (key === "phone") {
+    const digits = (s: string) => s.replace(/\D/g, "").slice(-10);
+    const want = digits(p.basics.phone || "");
+    return !want || digits(current) === want;
+  }
+  const words = (s: string) => s.toLowerCase().split(/[\s.,'’-]+/).filter((w) => w.length > 1);
+  const own = words(key === "first_name" ? p.basics.firstName : p.basics.lastName);
+  if (!own.length) return true;
+  const full = words(`${p.basics.firstName} ${p.basics.lastName}`);
+  const cur = words(current);
+  return cur.length > 0 && cur.every((w) => full.includes(w)) && cur.includes(key === "first_name" ? own[0] : own[own.length - 1]);
+}
+
+/** "Address Line 2", "Address 3", "Home Address - Line 2": the lines after the street. */
+const LATER_ADDRESS_LINE = /\baddress\b.{0,12}\b(line\s*)?[23]\b|\b(line\s*)?[23]\b.{0,6}\baddress\b/i;
+
 /** Employer-specific question: answer memory first, otherwise leave it for the AI draft / the user. */
 async function custom(f: Field, item: ReportItem, input: EngineInput, why?: string): Promise<ReportItem> {
   const write = input.write !== false;
-  const hit = bestMemoryMatch(f.label, input.company, input.answers, input.companyAliases);
+  const found = bestMemoryMatch(f.label, input.company, input.answers, input.companyAliases);
+  // A later address line saved as the whole address, street included, repeated the street there (Photon's Address Line 2
+  // and 3, 8 Nov 2026). The record has no second line: such an answer is never used.
+  const street = (input.profile.basics.address || "").trim().toLowerCase();
+  const hit = found && street && LATER_ADDRESS_LINE.test(f.label) && found.item.answer.toLowerCase().includes(street) ? null : found;
   // A list that only shows its rows once opened: look, so that a drafted answer (and the candidate) can pick from them.
   // Also when a saved answer is only offered: BDX's "How many years of relevant experience…" (Workday, 8 Nov 2026) went to
   // the agent with no rows, because a loosely similar saved answer had skipped the look.
