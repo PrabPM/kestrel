@@ -254,6 +254,39 @@ function recordAnswer(f: AgentField, p: Profile, job: { title?: string; company?
   const options = (f.options ?? []).filter((o) => o.trim());
   const l = f.label;
   const b0 = p.basics;
+  // Languages the candidate speaks (owner, 8 Nov 2026: "only know english, hindi"). How well is not in the record: a
+  // proficiency question stays theirs (ownersOwn).
+  const langs = (p.extras?.languages ?? []).map((x) => x.trim()).filter(Boolean);
+  if (langs.length && !/\bproficien|\blevel\b|\brate\b|\brating\b|\bhow (well|fluent)/i.test(l)) {
+    const yesNo = (yes: boolean) => (options.length ? optionFor(options, yes ? "Yes" : "No") ?? null : yes ? "Yes" : "No");
+    // Baldwin: "Do you speak any other languages besides English?"
+    const other = /\b(speak|read|write|know|fluent in)\b.{0,40}\b(other|additional|another|more than one)\b.{0,20}\blanguages?\b(?:.{0,30}?\b(?:besides|other than|apart from|except|in addition to)\s+([a-z]+))?/i.exec(l);
+    if (other) {
+      const base = (other[3] ?? "english").toLowerCase();
+      const rest = langs.filter((x) => x.toLowerCase() !== base);
+      if (options.length) return yesNo(rest.length > 0);
+      return rest.length ? rest.join(", ") : "No";
+    }
+    // H&R Block: "Language 1", "Language 2".
+    const nth = /^\s*language\s*(\d)\s*\*?\s*$/i.exec(l);
+    if (nth) {
+      const name = langs[Number(nth[1]) - 1];
+      if (name) return options.length ? optionFor(options, name) ?? null : name;
+    }
+    // "Which languages do you speak?", "Languages spoken"
+    if (/\b(which|what|list|all)\b.{0,30}\blanguages?\b|^\s*languages?( spoken| you speak)?\s*\*?:?\s*$/i.test(l)) {
+      if (!options.length) return langs.join(", ");
+      const rows = langs.map((x) => optionFor(options, x)).filter((x): x is string => !!x);
+      if (rows.length && (f.kind === "checkbox_group" || f.kind === "multiselect")) return rows.join(" | ");
+      if (rows.length === 1) return rows[0];
+    }
+    // "Do you speak Spanish?" as Yes / No.
+    const one = /\b(?:speak|fluent in|read and write|communicate in)\s+(english|hindi|spanish|french|german|mandarin|chinese|cantonese|japanese|portuguese|arabic|korean|italian|russian|punjabi|urdu|bengali|tamil|telugu|marathi|gujarati|vietnamese|tagalog|dutch|polish|turkish|hebrew)\b/i.exec(l);
+    if (one) {
+      const r = yesNo(langs.some((x) => x.toLowerCase() === one[1].toLowerCase()));
+      if (r) return r;
+    }
+  }
   // "Salary Currency" as a list of currencies (NCR, Workday, 8 Nov 2026): the one the candidate's pay expectation is in.
   if (options.length >= 2 && /\bcurrency\b/i.test(l) && !/\b(current|previous|last|prior|most recent)\b/i.test(l)) {
     const want = (p.extras?.salaryCurrency || "USD").toUpperCase().replace(/[^A-Z]/g, "") || "USD";
@@ -476,7 +509,10 @@ function ownersOwn(f: AgentField, p: Profile, job: { company?: string }): string
   // Hitachi: "Are you able to perform the essential functions of the job … with or without reasonable accommodation?"
   if (/essential functions|reasonable accommodation/i.test(l)) return "Whether you can perform the job's essential functions, with or without accommodation, is yours to answer: Kestrel does not answer disability-related questions.";
   // H&R Block: "Language 1", "Level of Proficiency 1".
-  if (/^\s*(language|languages spoken|level of proficiency|proficiency( level)?|fluency)\b/i.test(l)) return "Your record lists no languages or proficiency levels: choose them yourself, and add them to your profile.";
+  if (/^\s*(language|languages spoken|level of proficiency|proficiency( level)?|fluency)\b/i.test(l)) {
+    const langs = (p.extras?.languages ?? []).map((x) => x.trim()).filter(Boolean);
+    return langs.length ? `Your record lists your languages (${langs.join(", ")}) but not how well you speak each: choose the level yourself.` : "Your record lists no languages or proficiency levels: choose them yourself, and add them to your profile.";
+  }
   // Westlake: a how-heard list with no row for LinkedIn, a job board or the careers site.
   if (options.length && /how did you (hear|learn|find out)|where did you (hear|find|learn|see)|(application|referral|candidate) source|source of (your )?(application|referral)/i.test(l)) return `None of these sources is where you found the posting (${p.extras?.howHeard || "a job board"}), a job board or the employer's site: choose the closest yourself.`;
   if (/\bcover letter\b/i.test(l)) return "A cover letter for this employer is yours to write or attach.";
@@ -493,7 +529,10 @@ function ownersOwn(f: AgentField, p: Profile, job: { company?: string }): string
   // Frost Bank: "What is your most recent salary? (Base, Commission, and/or other wages)"
   if (/\b(most recent|current|previous|last|prior|past|present) (base |annual )?(salary|pay|compensation|wages?)\b|\bsalary history\b/i.test(l)) return "Your current or past pay is not in your record (it holds the pay you are after): answer it yourself.";
   // Baldwin: "Do you speak any other languages besides English?"; J&J: "Indicate your proficiency of the English language:"
-  if (/\b(speak|read|write)\b.{0,30}\blanguages?\b|\bproficiency (of|in|with) (the )?[a-z]+ language\b|\b(english|spanish|french|german|mandarin|chinese|hindi|japanese|portuguese|arabic|korean|italian|language) (language )?proficiency\b/i.test(l)) return "Your record lists no languages or proficiency levels: choose them yourself, and add them to your profile.";
+  if (/\b(speak|read|write)\b.{0,30}\blanguages?\b|\bproficiency (of|in|with) (the )?[a-z]+ language\b|\b(english|spanish|french|german|mandarin|chinese|hindi|japanese|portuguese|arabic|korean|italian|language) (language )?proficiency\b/i.test(l)) {
+    const langs = (p.extras?.languages ?? []).map((x) => x.trim()).filter(Boolean);
+    return langs.length ? `Your record lists your languages (${langs.join(", ")}) but not how well you speak each: choose the level yourself.` : "Your record lists no languages or proficiency levels: choose them yourself, and add them to your profile.";
+  }
   // Abbott and J&J: Open Payments reporting asks whether the candidate is a licensed health care professional.
   if (/\bhealth ?care professionals?\b|\bhcps?\b|\bopen payments\b|centers for medicare/i.test(l)) return "Whether you are a licensed health care professional (for Open Payments reporting) is not in your record: answer it yourself.";
   // NGC: "Have you been suspended or debarred…", "…found liable for a violation of the civil False Claims Act?"

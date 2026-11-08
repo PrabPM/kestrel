@@ -1,5 +1,7 @@
 # Kestrel
 
+> **Prabhjot:** your own guide to using Kestrel for your job search is [PRABHJOT.md](PRABHJOT.md).
+
 A job-search copilot for any role. It reads openings straight from employers' applicant systems (the ten largest among them: Workday, SAP SuccessFactors, Oracle, iCIMS, Greenhouse, Lever, Ashby, SmartRecruiters, ADP and UKG), ranks them against your profile, fills the application in your own browser, and shows field by field what it entered. An opt-in Autopilot works through a queue and can submit for you; where an employer's site wants an account first, it can make that account and sign in for you.
 
 Nothing about a particular career is built in. Which role families you follow, which titles you never want to see, how many years of experience is too many, and your standing answers to the questions every employer asks all live in **your profile**.
