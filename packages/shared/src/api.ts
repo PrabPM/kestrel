@@ -124,7 +124,8 @@ export interface AgentActionResult { id: string; ok: boolean; shown?: string; re
 export interface AgentStepRequest {
   /** Continue a session; left out, a new one starts. */
   session?: string;
-  job: { title?: string; company?: string; description?: string; url?: string };
+  /** aliases: other names the employer goes by (the queue's, the page's legal name); answers saved under them are its own. */
+  job: { title?: string; company?: string; aliases?: string[]; description?: string; url?: string };
   observation: AgentObservation;
   /** What happened to the last step's actions. */
   results?: AgentActionResult[];

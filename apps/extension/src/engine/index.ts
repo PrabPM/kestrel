@@ -58,6 +58,8 @@ export interface EngineInput {
   profile: Profile;
   answers: SavedAnswer[];
   company?: string;
+  /** Other names the employer goes by (the queue's name for it, the Workday tenant): answers saved under any of them are its own. */
+  companyAliases?: string[];
   /** Where the job is, as shown on the page; settles "are you based here or will you relocate?". */
   jobLocation?: string;
   resume?: File | null;
@@ -271,7 +273,7 @@ interface FormFacts {
 }
 
 async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsId): Promise<ReportItem | null> {
-  const { profile, answers, company, bridge } = input;
+  const { profile, answers, company, companyAliases, bridge } = input;
   const write = input.write !== false;
   const { soleFile } = facts;
   const { key, why, index } = classify(f, soleFile, ats);
@@ -407,7 +409,7 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
     }
     if (current) return done("kept", { value: "checked" });
     // An unknown tick box is a commitment; we only repeat one you made before.
-    const hit = bestMemoryMatch(f.label, company, answers);
+    const hit = bestMemoryMatch(f.label, company, answers, companyAliases);
     if (hit && hit.score >= MEMORY_AUTO && /^(yes|checked|true)$/i.test(hit.item.answer)) {
       if (!write) return done("suggested", { suggestion: "checked", source: "memory" });
       return from(await writeCheckbox(f, true), "memory");
@@ -563,7 +565,7 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
     const real = f.options.map((o) => o.trim()).filter(Boolean);
     const yesNo = !real.length || (real.length <= 3 && real.some((o) => /^yes\b/i.test(o)) && real.some((o) => /^no\b/i.test(o)));
     // An answer the candidate saved for this question comes first (custom() below uses it).
-    const saved = bestMemoryMatch(f.label, company, answers);
+    const saved = bestMemoryMatch(f.label, company, answers, companyAliases);
     const said = yesNo && !(saved && saved.score >= MEMORY_AUTO) ? residenceAnswer(f.label, profile, input.jobLocation) : null;
     if (said) {
       if (!write) return done("suggested", { suggestion: said === "yes" ? "Yes" : "No", source: "profile" });
@@ -595,7 +597,7 @@ function namesEmployer(text: string, company?: string): boolean {
 /** Employer-specific question: answer memory first, otherwise leave it for the AI draft / the user. */
 async function custom(f: Field, item: ReportItem, input: EngineInput, why?: string): Promise<ReportItem> {
   const write = input.write !== false;
-  const hit = bestMemoryMatch(f.label, input.company, input.answers);
+  const hit = bestMemoryMatch(f.label, input.company, input.answers, input.companyAliases);
   if (!hit) {
     item.status = "unanswered";
     if (item.key !== "custom") item.reason = why ?? "Not in your profile yet";
