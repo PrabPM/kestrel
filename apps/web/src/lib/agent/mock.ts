@@ -399,7 +399,7 @@ function recordAnswer(f: AgentField, p: Profile, job: { title?: string; company?
   // "Did you meet with or see X while attending an event or conference?": the record says how the posting was found (its site).
   if (options.length && /\b(meet|met|see|saw|speak|spoke) (with )?.{0,40}\b(event|conference|career fair|meetup|booth)\b/i.test(l)) { const no = noRow(); if (no) return no; }
   // "This remote role requires being located in the US… share the location you would be working from" (Clasp, RevenueCat).
-  if (/location (you|that you)?\s*(would|will|plan to|intend to|'ll)? ?(be )?work(ing)? from|where (will|would|do) you (plan to )?(be )?work(ing)? from|what location do you plan to work from|(what|which) (city|metro|city\/metro|metro area|city or metro)( area)? do you (reside|live)|where do you (currently )?(reside|live)\b|where you are (currently )?(based|located)\b/i.test(l) && b?.city) {
+  if (/location (you|that you)?\s*(would|will|plan to|intend to|'ll)? ?(be )?work(ing)? from|where (will|would|do) you (plan to )?(be )?work(ing)? from|what location do you plan to work from|(what|which) (city|metro|city\/metro|metro area|city or metro)( area)? do you (reside|live)|where do you (currently )?(reside|live)\b|where you are (currently )?(based|located)\b|^(what is |what's )?your (current )?work location\??$/i.test(l) && b?.city) {
     const place = [b.city, b.region, b.country].filter(Boolean).join(", ");
     if (!options.length) return place;
     const hit = options.find((o) => o.toLowerCase().includes(b.city.toLowerCase())) ?? options.find((o) => !!b.region && o.toLowerCase().includes(b.region.toLowerCase()));

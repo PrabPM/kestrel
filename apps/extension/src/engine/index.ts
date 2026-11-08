@@ -509,6 +509,15 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
           if (again.ok) return done("filled", { key: asks, value: again.shown, source: "profile" });
         }
       }
+      // A U.S.-person question whose rows, shown once opened, are a status list ("US Citizen / Lawful Permanent Resident /
+      // Protected Person / None", Muon Space, 8 Nov 2026): the citizenship it asks for, as classify() reads it when the rows are known.
+      if (!r.ok && r.noMatch && r.options?.length && key === "us_person" && classifyByOptions(r.options.filter((o) => o.trim() && !/^select( one)?\.*$/i.test(o.trim()))) === "us_citizen") {
+        const want = resolveValue("us_citizen", profile);
+        if (want.kind === "value") {
+          const again = await writeChoice(f, "us_citizen", want.value, bridge);
+          if (again.ok) return done("filled", { key: "us_citizen", value: again.shown, source: "profile" });
+        }
+      }
       // U.S. forms that ask "Ethnicity" and "Race" separately mean Hispanic-or-not by the first.
       if (!r.ok && r.noMatch && key === "race" && /ethnic/i.test(f.label) && !/\brace\b/i.test(f.label)) {
         const h = resolveValue("hispanic", profile);
