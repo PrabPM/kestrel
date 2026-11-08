@@ -107,6 +107,8 @@ export const ProfileSchema = z.object({
       clearanceWilling: YesNo.nullable().default(null),
       /** The country to give when a form asks for citizenship or nationality outright. Blank = ask me. */
       citizenship: z.string().default(""),
+      /** "Are you also a citizen of another country?" / "Do you hold dual citizenship?" no = the one citizenship above only. */
+      otherCitizenship: YesNo.nullable().default(null),
     })
     .prefault({}),
   /**
@@ -139,6 +141,11 @@ export const ProfileSchema = z.object({
       conflictOfInterest: YesNo.nullable().default(null),
       /** "Have you been employed by the federal / U.S. government (in the last N years)?" Asked by procurement-minded employers. */
       governmentEmployee: YesNo.nullable().default(null),
+      /**
+       * "Has a regulator (the Federal Reserve, FINRA, the SEC, the FCA…) ever barred, disciplined or investigated you?"
+       * Banks and brokers ask it. Answered only from this; any request for details is the candidate's.
+       */
+      regulatoryHistory: YesNo.nullable().default(null),
       /** "Have you ever been discharged, terminated or asked to resign from a position?" */
       discharged: YesNo.nullable().default(null),
       /** "Do you have a confidentiality / non-disclosure agreement with a current or former employer?" */
@@ -206,6 +213,8 @@ export const ProfileSchema = z.object({
       /** "Will you require relocation assistance?" A separate question from being willing to move: many candidates who would move need no package. */
       needsRelocationAssistance: YesNo.nullable().default(null),
       yearsExperience: z.number().nullable().default(null),
+      /** Languages the candidate speaks, as they would name them ("English", "Hindi"). No proficiency levels: those are theirs to give. */
+      languages: z.array(z.string()).default([]),
       /** What to enter when a form asks for your current employer / title, if it should differ from your latest role. */
       currentCompany: z.string().default(""),
       currentTitle: z.string().default(""),
