@@ -1002,22 +1002,35 @@ export async function writeCheckbox(f: Field, checked: boolean): Promise<WriteRe
 
 // ---- dates ----------------------------------------------------------------
 
+/**
+ * Workday's date (MM/DD/YYYY or MM/YYYY) takes the date when focus leaves the whole group, and checks it there: a part left
+ * on its own (a blur after each part, where the click's focus never landed in the group) handed it "12", then "12-01",
+ * each refused as an invalid date and written back over the parts (the year box took "12"), so the date was empty at
+ * Save and Continue: "The field What is your desired start date? is required and must have a value" (Thyssenkrupp,
+ * Cambium Learning, 8 Nov 2026). Every part is typed first, then the group is left once, with the whole date in it.
+ */
 export async function writeDateParts(f: Field, date: { year: string; month: string; day?: string }, bridge?: Bridge): Promise<WriteResult> {
   const role = (m: HTMLElement) => `${m.getAttribute("aria-label") || ""} ${m.getAttribute("data-automation-id") || ""} ${m.getAttribute("placeholder") || ""}`.toLowerCase();
-  for (const part of f.members as HTMLInputElement[]) {
-    const r = role(part);
-    const v = /month|\bmm\b/.test(r) ? date.month : /day|\bdd\b/.test(r) ? (date.day ?? "01") : /year|yyyy/.test(r) ? date.year : "";
+  const parts = f.members as HTMLInputElement[];
+  const want = (part: HTMLInputElement) => { const r = role(part); return /month|\bmm\b/.test(r) ? date.month : /day|\bdd\b/.test(r) ? (date.day ?? "01") : /year|yyyy/.test(r) ? date.year : ""; };
+  const got = (part: HTMLInputElement) => (part.value || part.getAttribute("aria-valuenow") || "").replace(/^0+/, "");
+  const holds = (part: HTMLInputElement) => !want(part) || got(part) === want(part).replace(/^0+/, "");
+  for (const part of parts) {
+    const v = want(part);
     if (!v) continue;
     typeKeys(part, v);
     await sleep(20);
-    const got = () => (part.value || part.getAttribute("aria-valuenow") || "").replace(/^0+/, "");
-    if (got() !== v.replace(/^0+/, "")) {
+    if (!holds(part)) {
       if (bridge) await bridge.reactSet(part.getAttribute("data-kestrel-id") || "", v);
-      if (got() !== v.replace(/^0+/, "")) { setText(part, v); await sleep(20); }
+      if (!holds(part)) { setText(part, v); await sleep(20); }
     }
-    if (got() !== v.replace(/^0+/, "")) return fail("The date field did not keep the value");
-    blur(part);
+    if (!holds(part)) return fail("The date field did not keep the value");
   }
+  // Leave the group once: from the part that holds focus now (Workday moves it along as each part fills), else the last.
+  const active = f.el.ownerDocument.activeElement as HTMLElement | null;
+  blur(active && f.el.contains(active) ? active : parts[parts.length - 1]);
+  await sleep(40);
+  if (!parts.every(holds)) return fail("The date field did not keep the whole date");
   return { ok: true, shown: readValue(f) };
 }
 
