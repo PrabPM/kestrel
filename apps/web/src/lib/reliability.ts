@@ -51,7 +51,23 @@ export function sanitizeCapture(raw: unknown): Record<string, unknown> | null {
     const x = (f ?? {}) as Record<string, unknown>;
     return { label: str(x.label, 200), kind: str(x.kind, 30), key: str(x.key, 40), required: !!x.required, status: str(x.status, 20), reason: str(x.reason, 200) || undefined, options: Array.isArray(x.options) ? x.options.slice(0, 30).map((o) => str(o, 120)) : undefined, section: str(x.section, 80) || undefined };
   }) : [];
-  return { ats: str(c.ats, 40), url, title: str(c.title, 200), step: str(c.step, 120) || null, errors: str(c.errors, 400), buttons: Array.isArray(c.buttons) ? c.buttons.slice(0, 25).map((b) => str(b, 60)) : [], fields, extension: str(c.extension, 20) };
+  return { ats: str(c.ats, 40), url, title: str(c.title, 200), step: str(c.step, 120) || null, errors: str(c.errors, 400), buttons: Array.isArray(c.buttons) ? c.buttons.slice(0, 25).map((b) => str(b, 60)) : [], fields, extension: str(c.extension, 20), diag: sanitizeDiag(c.diag) };
+}
+
+/** A stuck run's look at the page (extension: content/index.ts look()): numbers, flags and short page labels, nothing else. */
+function sanitizeDiag(raw: unknown): Record<string, unknown> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const flat = (v: unknown) => {
+    if (!v || typeof v !== "object") return undefined;
+    const out: Record<string, string | number | boolean | null> = {};
+    for (const [k, x] of Object.entries(v as Record<string, unknown>).slice(0, 24)) {
+      if (typeof x === "number" || typeof x === "boolean" || x === null) out[k.slice(0, 30)] = x;
+      else if (typeof x === "string") out[k.slice(0, 30)] = x.slice(0, 120);
+    }
+    return out;
+  };
+  const d = raw as Record<string, unknown>;
+  return { press: flat(d.press), stop: flat(d.stop), sameButton: !!d.sameButton, buttonConnected: !!d.buttonConnected, fronted: !!d.fronted };
 }
 
 export interface SiteStats { ats: string; runs: number; success: number; question: number; access: number; failure: number; skipped: number; rate: number | null; automation: number | null; stops: Array<[string, number]> }

@@ -1,0 +1,47 @@
+<!doctype html>
+<!--
+  Modeled fixture, not a capture: iCIMS's new-candidate profile ("Submit Profile"), as inside #icims_content_iframe.
+  The profile itself sits behind the email step and could not be fetched. Its fields, their order and labels are those
+  Autopilot reported on IDEMIA's and Intercontinental Exchange's profiles (8 Nov 2026). Each dropdown is written as
+  iCIMS's own script leaves it once drawn (script/common/icimsDropdown.js, platform 189.1.1, fetched 8 Nov 2026):
+  the <select> hidden, a link standing in for it, then a container with a search box and the list.
+-->
+<html><head><meta charset="utf-8"><title>Candidate Profile | Product Manager III | Careers at IDEMIA</title>
+<style>/* the page's own rules */ .dropdown-hide, .dropdown-invisible { display: none !important; }</style></head>
+<body class="iCIMS_chrome">
+<div id="iCIMS_Header"><h1 class="iCIMS_Header">Candidate Profile</h1></div>
+<form id="cp_form" class="iCIMS_Forms" method="post" action="https://uscareers-idemia.icims.com/jobs/8722/product-manager-iii/candidate?in_iframe=1">
+  <div class="iCIMS_TableRow"><label for="PersonProfileFields.Resume" id="label_PersonProfileFields.Resume">Resume <span class="iCIMS_Required">*</span></label>
+    <input type="file" id="PersonProfileFields.Resume" name="PersonProfileFields.Resume" aria-required="true"></div>
+
+  <div class="iCIMS_TableRow"><label for="PersonProfileFields.Login" id="label_PersonProfileFields.Login">Login <span class="iCIMS_Required">*</span></label>
+    <input type="text" id="PersonProfileFields.Login" name="PersonProfileFields.Login" class="form-control" aria-required="true" value=""></div>
+  <div class="iCIMS_TableRow"><label for="PersonProfileFields.FirstName">First Name <span class="iCIMS_Required">*</span></label>
+    <input type="text" id="PersonProfileFields.FirstName" name="PersonProfileFields.FirstName" class="form-control" aria-required="true" value=""></div>
+  <div class="iCIMS_TableRow"><label for="PersonProfileFields.LastName">Last Name <span class="iCIMS_Required">*</span></label>
+    <input type="text" id="PersonProfileFields.LastName" name="PersonProfileFields.LastName" class="form-control" aria-required="true" value=""></div>
+
+  <fieldset class="iCIMS_Collection"><legend>Addresses</legend>
+    <div class="iCIMS_TableRow"><label for="-1_PersonProfileFields.AddressStreet1">Address <span class="iCIMS_Required">*</span></label>
+      <input type="text" id="-1_PersonProfileFields.AddressStreet1" name="-1_PersonProfileFields.AddressStreet1" class="form-control" aria-required="true" value=""></div>
+    <div class="iCIMS_TableRow"><label for="-1_PersonProfileFields.AddressCity">City <span class="iCIMS_Required">*</span></label>
+      <input type="text" id="-1_PersonProfileFields.AddressCity" name="-1_PersonProfileFields.AddressCity" class="form-control" aria-required="true" value=""></div>
+    <div class="iCIMS_TableRow"><label for="-1_PersonProfileFields.AddressZip">Zip/Postal Code <span class="iCIMS_Required">*</span></label>
+      <input type="text" id="-1_PersonProfileFields.AddressZip" name="-1_PersonProfileFields.AddressZip" class="form-control" aria-required="true" value=""></div>
+
+    <div class="iCIMS_TableRow"><label for="-1_PersonProfileFields.AddressCountry" id="label_-1_PersonProfileFields.AddressCountry">Country <span class="iCIMS_Required">*</span></label>
+      <select id="-1_PersonProfileFields.AddressCountry" name="-1_PersonProfileFields.AddressCountry" class="form-control dropdown-hide" icimsdropdown-enabled="1"></select><a id="-1_PersonProfileFields.AddressCountry_icimsDropdown" class="dropdown-select" aria-expanded="false" tabindex="0" aria-label="Country *" aria-required="true" role="combobox" autocomplete="country-name"><span id="-1_PersonProfileFields.AddressCountry_fakeSelected_icimsDropdown" class="dropdown-text"><span class="dropdown-placeholder">— Make a Selection —</span></span><div class="dropdown-arrow-container"><i class="dropdown-arrow"></i></div></a><div id="-1_PersonProfileFields.AddressCountry_icimsDropdown_ctnr" class="dropdown-container dropdown-invisible" aria-owns="-1_PersonProfileFields.AddressCountry_dropdown-results" aria-expanded="false"><input type="text" class="dropdown-search" autocomplete="off" placeholder="— Type to Search —" title="— Type to Search —" aria-label="— Type to Search —" role="combobox" aria-autocomplete="list" aria-controls="-1_PersonProfileFields.AddressCountry_dropdown-results"><div aria-live="polite"><ul id="-1_PersonProfileFields.AddressCountry_dropdown-results" class="dropdown-results" role="listbox"></ul><div class="dropdown-loading hide" style="width: 0%;"></div></div></div></div>
+
+    <div class="iCIMS_TableRow"><label for="-1_PersonProfileFields.AddressState" id="label_-1_PersonProfileFields.AddressState">State/Province <span class="iCIMS_Required">*</span></label>
+      <select id="-1_PersonProfileFields.AddressState" name="-1_PersonProfileFields.AddressState" class="form-control dropdown-hide" icimsdropdown-enabled="1" data-ddd-parent-link="-1_PersonProfileFields.AddressCountry"></select><a id="-1_PersonProfileFields.AddressState_icimsDropdown" class="dropdown-select" aria-expanded="false" tabindex="0" aria-label="State/Province *" aria-required="true" role="combobox" autocomplete="address-level1"><span id="-1_PersonProfileFields.AddressState_fakeSelected_icimsDropdown" class="dropdown-text"><span class="dropdown-placeholder">— Make a Selection —</span></span><div class="dropdown-arrow-container"><i class="dropdown-arrow"></i></div></a><div id="-1_PersonProfileFields.AddressState_icimsDropdown_ctnr" class="dropdown-container dropdown-invisible" aria-owns="-1_PersonProfileFields.AddressState_dropdown-results" aria-expanded="false"><input type="text" class="dropdown-search" autocomplete="off" placeholder="— Type to Search —" title="— Type to Search —" aria-label="— Type to Search —" role="combobox" aria-autocomplete="list" aria-controls="-1_PersonProfileFields.AddressState_dropdown-results"><div aria-live="polite"><ul id="-1_PersonProfileFields.AddressState_dropdown-results" class="dropdown-results" role="listbox"></ul><div class="dropdown-loading hide" style="width: 0%;"></div></div></div></div>
+  </fieldset>
+
+  <div class="iCIMS_TableRow"><label for="PersonProfileFields.EducationLevel" id="label_PersonProfileFields.EducationLevel">Highest Level of Education <span class="iCIMS_Required">*</span></label>
+    <select id="PersonProfileFields.EducationLevel" name="PersonProfileFields.EducationLevel" class="form-control dropdown-hide" icimsdropdown-enabled="1" icimsdropdown-ajax="0"><option value="">— Make a Selection —</option><option value="1">High School Diploma/GED</option><option value="2">Bachelor's Degree</option><option value="3">Master's Degree</option><option value="4">Doctorate</option></select><a id="PersonProfileFields.EducationLevel_icimsDropdown" class="dropdown-select" aria-expanded="false" tabindex="0" aria-label="Highest Level of Education *" aria-required="true" role="combobox"><span id="PersonProfileFields.EducationLevel_fakeSelected_icimsDropdown" class="dropdown-text"><span class="dropdown-placeholder">— Make a Selection —</span></span><div class="dropdown-arrow-container"><i class="dropdown-arrow"></i></div></a><div id="PersonProfileFields.EducationLevel_icimsDropdown_ctnr" class="dropdown-container dropdown-invisible" aria-owns="PersonProfileFields.EducationLevel_dropdown-results" aria-expanded="false"><input type="text" class="dropdown-search" autocomplete="off" placeholder="— Type to Search —" title="— Type to Search —" aria-label="— Type to Search —" role="combobox" aria-autocomplete="list" aria-controls="PersonProfileFields.EducationLevel_dropdown-results"><div aria-live="polite"><ul id="PersonProfileFields.EducationLevel_dropdown-results" class="dropdown-results" role="listbox"></ul><div class="dropdown-loading hide" style="width: 0%;"></div></div></div></div>
+
+  <div class="iCIMS_TableRow">
+    <button type="button" class="iCIMS_Action_Button" title="Add More (Phones)">Add More (Phones)</button>
+    <input type="submit" id="cp_submit" class="iCIMS_PrimaryButton" value="Submit Profile">
+  </div>
+</form>
+</body></html>

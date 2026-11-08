@@ -1,12 +1,12 @@
 import {
   AI_ATTESTATION, KEY_LABELS, MEMORY_AUTO, SENSITIVE_KEYS, bestMemoryMatch, classifyByOptions, classifyField, classifySectionField, displayValue,
-  parseYearMonth, pickLocationOption, resolveChoice, resolveFor, resolveSectionValue, resolveValue, salaryAnswer,
+  matchOption, parseYearMonth, pickLocationOption, resolveChoice, resolveFor, resolveSectionValue, resolveValue, residenceAnswer, salaryAnswer, stateCode,
   type FieldKey, type FillStats, type Profile, type SavedAnswer,
 } from "@kestrel/shared";
 import { detectAts, type AtsId, type AtsInfo } from "./ats";
 import { discoverFields, type Field, type FieldKind } from "./discover";
-import { readValue, setEmployer, writeCheckbox, writeCheckboxGroup, writeChoice, writeDateParts, writeFile, writePromptList, writeText, type Bridge, type WriteResult } from "./drivers";
-import { settle } from "./dom";
+import { clearChoice, homeCounty, notePlace, readValue, setEmployer, setHome, writeCheckbox, writeCheckboxGroup, writeChoice, writeDateParts, writeFile, writePromptList, writeText, type Bridge, type WriteResult } from "./drivers";
+import { fire, setNativeValue, settle, waitFor } from "./dom";
 import { currentStep, fileRole, prepareSite } from "./sites";
 import { detectGate } from "./gate";
 
@@ -65,6 +65,8 @@ export interface EngineInput {
   /** false = report what would happen without touching the page. */
   write?: boolean;
   onItem?: (item: ReportItem) => void;
+  /** Labels of fields the site refused on the last press: entered afresh even though they show a value. */
+  redo?: string[];
 }
 
 /** How many of the profile's skills go into a pick-several skills list. */
@@ -79,6 +81,76 @@ const HOOKS = ["data-qa", "data-testid", "test-id", "data-test", "data-automatio
 function looksLikeDialCodes(f: Field): boolean {
   if (/^\+\d{1,4}\b|\(\+\d{1,4}\)\s*$/.test(readValue(f))) return true;
   return f.options.length >= 5 && f.options.filter((o) => /\+\d{1,4}\b/.test(o)).length / f.options.length > 0.8;
+}
+
+/**
+ * Oracle Recruiting's address lists are one hierarchy, State › County › City › Postal Code (its address-form-v2, read
+ * from Oracle's own script on 8 Nov 2026): a list searches only under what the lists above it hold, choosing a row
+ * empties every list below it, and choosing a ZIP code fills the empty lists above it. So the ZIP code is chosen first;
+ * the town, county and state then come from it. The block around `el`, or null where a form has no such block.
+ */
+const GEO_ABOVE = /^\s*(city|town|county|borough|state|province)\b/i;
+const geoBlock = (el: Element): Element | null => el.closest(".address-form, address-form-v2, address-form");
+function oracleGeo(el: Element, soleFile: boolean): { block: Element; zip: Field | null; above: Field[] } | null {
+  const block = geoBlock(el);
+  if (!block) return null;
+  const lists = discoverFields(block).filter((g) => g.kind === "combobox");
+  return {
+    block,
+    zip: lists.find((g) => classify(g, soleFile, "oracle").key === "postal_code") ?? null,
+    above: lists.filter((g) => GEO_ABOVE.test(g.label)),
+  };
+}
+
+/** The queue with each Oracle ZIP-code list ahead of the town, county and state lists of its block. */
+function zipFirst<T extends { f: Field }>(queue: T[], soleFile: boolean): T[] {
+  const out = [...queue];
+  for (const z of queue) {
+    if (z.f.kind !== "combobox" || classify(z.f, soleFile, "oracle").key !== "postal_code") continue;
+    const block = geoBlock(z.f.el);
+    const at = block ? out.findIndex((q) => q !== z && q.f.kind === "combobox" && block.contains(q.f.el) && GEO_ABOVE.test(q.f.label)) : -1;
+    const from = out.indexOf(z);
+    if (at >= 0 && at < from) { out.splice(from, 1); out.splice(at, 0, z); }
+  }
+  return out;
+}
+
+/**
+ * Empties the town and county lists above an Oracle ZIP code (and a state that is not the candidate's), so that its
+ * search is no longer confined to their county. True when one was emptied.
+ */
+async function clearGeoAbove(geo: { block: Element }, profile: Profile, soleFile: boolean): Promise<boolean> {
+  let cleared = false;
+  for (let n = 0; n < 4; n++) {
+    // Read afresh each time: emptying one list empties those below it, and Oracle draws a list anew when it changes.
+    const g = oracleGeo(geo.block, soleFile);
+    const next = g?.above.find((a) => {
+      const v = readValue(a);
+      if (!v) return false;
+      return !/^\s*(state|province)\b/i.test(a.label) || matchOption("state", profile.basics.region, [v]) < 0;
+    });
+    if (!next) break;
+    if (!(await clearChoice(next))) break;
+    cleared = true;
+  }
+  return cleared;
+}
+
+/** After a ZIP code is chosen: Oracle looks up the empty lists above it, drawing each as a skeleton meanwhile. Waits for them. */
+async function geoFilled(block: Element, soleFile: boolean): Promise<void> {
+  const busy = () => !!block.querySelector(".cx-select--loading, [role='progressbar'][aria-busy='true']");
+  const empty = () => (oracleGeo(block, soleFile)?.above ?? []).some((a) => !readValue(a));
+  const start = Date.now();
+  // Nothing has started 2.5 s on (a background tab draws late): the page is not filling them, and Kestrel will.
+  await waitFor(() => !busy() && (!empty() || Date.now() - start > 2500), 10_000, 150);
+}
+
+/** The legal first and last names as the form holds them (Oracle checks its e-signature against them), or null. */
+function formNames(f: Field, soleFile: boolean): { first: string; last: string } | null {
+  const boxes = discoverFields(f.el.ownerDocument).filter((g) => g.kind === "text" && !g.section && g.el !== f.el && !/preferred|maiden|previous|former|other/i.test(g.label));
+  const read = (k: FieldKey) => { const b = boxes.find((g) => classify(g, soleFile, "oracle").key === k); return b ? readValue(b) : ""; };
+  const last = read("last_name");
+  return last ? { first: read("first_name"), last } : null;
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -115,10 +187,17 @@ function classify(f: Field, soleFile: boolean, ats: AtsId): { key: FieldKey; why
   const c = classifyField({ label: f.label, name: f.name, id: f.id, autocomplete: f.autocomplete, type: f.inputType, choice: CHOICE_KINDS.has(f.kind) || f.kind === "checkbox" || f.kind === "checkbox_group", options: f.options });
   if (CHOICE_KINDS.has(f.kind) && (c.key === "custom" || c.key === "phone" || c.key === "country") && looksLikeDialCodes(f)) return { key: "phone_country", index: 0 };
   if (f.section && PERSONAL_KEYS.has(c.key)) return { key: "custom", index: 0 };
+  // A sanctions list or a clearance-level list says what it is by its rows, whatever its label says (Databricks, Defense Unicorns).
+  if (c.key === "custom" || c.key === "restricted" || c.key === "us_citizen" || c.key === "citizenship") {
+    const rows = classifyByOptions(f.options);
+    if (rows === "sanctions" || rows === "clearance") return { key: rows, index: 0 };
+  }
   if (c.key === "custom" || c.key === "restricted" || c.key === "work_authorization" || c.key === "phone" || c.key === "acknowledgement") {
     // A group can sit under a neighbouring field's label (a text-message consent under "Phone"): the options say what it is.
     const byOpts = classifyByOptions(f.options);
-    if (byOpts && (c.key === "custom" || byOpts === "us_citizen" || (byOpts === "marketing_consent" && (c.key === "phone" || c.key === "acknowledgement")))) return { key: byOpts, index: 0 };
+    // A self-identification list under a long legal notice (Sysco's VEVRAA text, 8 Nov 2026) is that question, not an acknowledgement.
+    const selfId = (byOpts === "veteran" || byOpts === "disability" || byOpts === "gender" || byOpts === "race") && (c.key === "acknowledgement" || c.key === "restricted");
+    if (byOpts && (c.key === "custom" || selfId || byOpts === "us_citizen" || byOpts === "work_permit_kind" || (byOpts === "marketing_consent" && (c.key === "phone" || c.key === "acknowledgement")))) return { key: byOpts, index: 0 };
   }
   return { key: c.key, why: c.why, index: 0 };
 }
@@ -208,6 +287,11 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
   }
 
   if (!f.label && key === "custom") return null; // unlabeled noise (search boxes, honeypots)
+  // A middle name is left empty: the candidate has none to give (owner, 8 Nov 2026: "leave middle empty"). Oracle marks
+  // it required at some employers (GCI, Photon, Subaru); if the site then refuses the page, its own message says so.
+  if ((f.kind === "text" || f.kind === "combobox") && /^\s*middle\s*(name|initial)s?\b/i.test(f.label)) return null;
+  // A name prefix says a gender the candidate otherwise declines: given only where the form will not go on without it.
+  if (key === "prefix" && !f.required) return null;
 
   // A pick-several list of skills (Workday's "Professional Skills"): the profile's skills, those it has rows for.
   if (f.kind === "multiselect" && !f.section && /\bskills?\b/i.test(f.label) && profile.skills.length) {
@@ -224,11 +308,61 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
     return cur ? done("kept", { value: cur }) : done("needs_you", { reason: `${why ?? "Sensitive"} — Kestrel never fills this` });
   }
 
-  const current = readValue(f);
-  if (current && f.kind !== "checkbox") return done("kept", { value: current });
+  let current = readValue(f);
+  // A field the site named when it refused the step: whatever it shows, the site does not hold it. Entered afresh.
+  const plain = (t: string) => t.replace(/\*/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  const named = (label: string) => !!input.redo?.some((l) => plain(l) === plain(label));
+  // Oracle's address lists (oracleGeo): its ZIP code goes first, and its town, county and state come from it.
+  const geo = ats === "oracle" && f.kind === "combobox" && write ? oracleGeo(f.el, facts.soleFile) : null;
+  const geoZip = !!geo?.zip && geo.zip.el === f.el && key === "postal_code";
+  // Named in a refusal, the ZIP code or a list above it: the address is entered afresh from the ZIP code, never by choosing
+  // a list above it again, which would empty the ZIP code.
+  if (geoZip && current && [f, ...geo!.above].some((g) => named(g.label))) {
+    await clearGeoAbove(geo!, profile, facts.soleFile);
+    if (readValue(f)) await clearChoice(f);
+    current = readValue(f);
+  }
+  if (current && named(f.label) && write && !(geo?.zip && !geoZip && geo.above.some((a) => a.el === f.el))) {
+    if (f.kind === "text" || f.kind === "textarea") { const box = f.el as HTMLInputElement; setNativeValue(box, ""); fire(box, "input"); }
+    current = "";
+  }
+  // A country the site chose itself (Workday sets Country and the phone's country code from the browser's locale:
+  // India, for this candidate) is not the candidate's answer: kept, it made Workday demand a 6-digit Indian PIN for a
+  // U.S. ZIP code (HP, Csiweb, Walmart, 8 Nov 2026). When it is not the profile's country, Kestrel chooses again.
+  if (current && (key === "country" || key === "phone_country") && CHOICE_KINDS.has(f.kind)) {
+    const want = resolveValue(key, profile);
+    if (want.kind === "value" && matchOption(key, want.value, [current]) < 0) current = "";
+  }
+  // Oracle's e-signature ("Full Name") must share a word with the Last Name the form holds (its own check, read from its
+  // script on 8 Nov 2026), and Photon refused one: "The e-signature isn't valid". It is signed with the names as the form
+  // holds them, and a signature left there that shares no word with that last name is signed again.
+  const signer = ats === "oracle" && key === "full_name" && f.kind === "text" && write ? formNames(f, facts.soleFile) : null;
+  if (current && signer && !signer.last.toLowerCase().split(/\s+/).some((w) => current.toLowerCase().split(/\s+/).includes(w))) current = "";
+  if (current && f.kind !== "checkbox") {
+    // A bare "Yes" an earlier fill put in Oracle's "Length of Willing to Relocate" (a whole number) or "Relocation
+    // Reason": Oracle then refused the page, "Enter a whole number" (Photon, 8 Nov 2026). Both are optional: emptied.
+    if (write && !f.required && (f.kind === "text" || f.kind === "textarea") && /^(yes|no)$/i.test(current.trim()) && /\b(length|how long|duration|reason)\b/i.test(f.label)) {
+      const box = f.el as HTMLInputElement | HTMLTextAreaElement;
+      setNativeValue(box, "");
+      fire(box, "input");
+      fire(box, "change");
+      return done("unanswered", { reason: "Emptied: an earlier fill had put a Yes / No here" });
+    }
+    // A ZIP or town already chosen (an earlier pass over this form): its county still answers a County list below.
+    if (key === "postal_code" || key === "city") notePlace(key, current);
+    return done("kept", { value: current });
+  }
 
   // ---- single checkbox ----------------------------------------------------
   if (f.kind === "checkbox") {
+    // Oracle's "Use for communication" beside the email address (its row is "email-preferred-channel--checkbox"): where the
+    // site verifies phone numbers it wants one channel to write to, and the email the candidate applies with is that
+    // channel. Emerson's run stopped on it as a question for the candidate (8 Nov 2026).
+    if (ats === "oracle" && f.el.closest(".email-preferred-channel--checkbox")) {
+      if (current) return done("kept", { value: "checked" });
+      if (!write) return done("suggested", { suggestion: "checked", source: "profile" });
+      return from(await writeCheckbox(f, true), "profile");
+    }
     if (key === "exp_current") {
       const r = resolveSectionValue(key, index, profile);
       if (r.kind !== "value") return done("unanswered", { reason: "No matching role in your profile" });
@@ -246,7 +380,7 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
       if (!write) return done("suggested", { suggestion: "checked", source: "profile" });
       return from(await writeCheckbox(f, true), "profile");
     }
-    if (key === "marketing_consent" || key === "onsite" || key === "previous_employee" || key === "employee_relations") {
+    if (key === "marketing_consent" || key === "onsite" || key === "previous_employee" || key === "employee_relations" || key === "arbitration") {
       const r = resolveValue(key, profile);
       if (r.kind !== "value") return f.required ? done("needs_you", { reason: "Tick this yourself if it applies" }) : null;
       const want = r.value === "yes";
@@ -307,10 +441,34 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
       let which = (key === "onsite" || key === "relocate") && resolved.value === "yes" ? pickLocationOption(f.label, f.options, profile, input.jobLocation) : -1;
       if (which < 0 && f.options.length) which = resolveChoice(key, f.label, f.options, profile, { jobLocation: input.jobLocation });
       let r = which >= 0 ? await writeChoice(f, "custom", f.options[which], bridge) : await writeChoice(f, key, resolved.value, bridge);
+      // An Oracle ZIP code its search did not find: a town and county an earlier attempt left confine the search to their
+      // county ("30320, Atlanta, Clayton" for a Fulton County ZIP code: Nokia, Hilton, ADI, 8 Nov 2026). Emptied, it is searched again.
+      if (geoZip && !r.ok && r.noMatch && (await clearGeoAbove(geo!, profile, facts.soleFile))) r = await writeChoice(f, key, resolved.value, bridge);
+      // Chosen: Oracle now fills the town, county and state above it. Choosing one of them meanwhile would empty the ZIP code.
+      if (geoZip && r.ok) await geoFilled(geo!.block, facts.soleFile);
       // A list that only shows its rows once opened: the same reading, now that they are known.
       if (!r.ok && r.noMatch && r.options?.length) {
         const late = resolveChoice(key, f.label, r.options, profile, { jobLocation: input.jobLocation });
         if (late >= 0) r = await writeChoice(f, "custom", r.options[late], bridge);
+      }
+      // "Where are you located?" offered as a list of states (Cobalt, 8 Nov 2026) or countries: the part of
+      // "Atlanta, Georgia, United States" that is one of its rows, the most specific first.
+      if (!r.ok && r.noMatch && (key === "location" || key === "city")) {
+        const rows = r.options?.length ? r.options : f.options;
+        for (const part of resolved.value.split(",").map((x) => x.trim()).filter(Boolean)) {
+          const i = rows.findIndex((o) => o.trim().toLowerCase() === part.toLowerCase());
+          if (i >= 0) { r = await writeChoice(f, "custom", rows[i], bridge); break; }
+        }
+      }
+      // A self-identification list under a legal notice, read as an acknowledgement by its label because Workday's list
+      // shows its rows only once opened (Sysco's VEVRAA text, 8 Nov 2026; classify() catches it when the rows are known).
+      if (!r.ok && r.noMatch && r.options?.length && key === "acknowledgement") {
+        const asks = classifyByOptions(r.options.filter((o) => o.trim() && !/^select one$/i.test(o.trim())));
+        const want = asks === "veteran" || asks === "disability" || asks === "gender" || asks === "race" ? resolveValue(asks, profile) : null;
+        if (asks && want?.kind === "value") {
+          const again = await writeChoice(f, asks, want.value, bridge);
+          if (again.ok) return done("filled", { key: asks, value: again.shown, source: "profile" });
+        }
       }
       // U.S. forms that ask "Ethnicity" and "Race" separately mean Hispanic-or-not by the first.
       if (!r.ok && r.noMatch && key === "race" && /ethnic/i.test(f.label) && !/\brace\b/i.test(f.label)) {
@@ -321,10 +479,27 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
       if (!r.noMatch) return done("failed", { reason: r.reason });
       // What the list did offer goes with the item: the candidate (or a draft) can choose from it.
       if (r.options?.length && !item.options?.length) item.options = r.options;
+      // Declined, but a required list has no way to decline (Thrivent, Texas Capital, 8 Nov 2026): the candidate's
+      // own answer for exactly that case, when they have given one. Optional lists stay unanswered.
+      if (sensitive && resolved.value === "decline" && f.required && (key === "gender" || key === "hispanic")) {
+        const d = profile.demographics;
+        const fallback = key === "gender" ? d.genderIfRequired : d.hispanicIfRequired;
+        if (fallback) {
+          const again = await writeChoice(f, key, fallback, bridge);
+          if (again.ok) return done("filled", { value: again.shown, source: "profile", reason: "This list has no way to decline: your answer for that case" });
+        }
+      }
       // Our saved answer does not map onto these options. For eligibility / EEO that is a hard stop…
-      if (sensitive) return done("needs_you", { reason: /did not (load|open)/.test(r.reason) ? "This list did not load its options — choose it yourself" : "Your saved answer does not match these options — choose it yourself" });
-      // …for everything else the label was probably a differently-shaped question; treat it as one.
-      return custom(f, item, input);
+      if (sensitive) {
+        return done("needs_you", {
+          reason: /did not (load|open)/.test(r.reason) ? "This list did not load its options — choose it yourself"
+            : resolved.value === "decline" ? "Your profile says you prefer not to answer, and this list has no such option — choose it yourself"
+            : "Your saved answer does not match these options — choose it yourself",
+        });
+      }
+      // …for everything else the label was probably a differently-shaped question; treat it as one. Its reason, if
+      // nothing remembered answers it, is the list's, not "not in your profile" (ADI, 8 Nov 2026: the ZIP was there).
+      return custom(f, item, input, /did not (load|open)/.test(r.reason) ? "This list did not load its options — choose it yourself" : `Your saved answer (${resolved.value.slice(0, 40)}) is not one of this list's options — choose it yourself`);
     }
     if (key === "acknowledgement") {
       // A text box under an acknowledgement is a typed-name signature; anything longer is not ours to write.
@@ -333,6 +508,7 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
       return name.kind === "value" ? from(await writeText(f, name.value, bridge), "profile") : done("needs_you", { reason: "Add your name to your profile" });
     }
     let value = DATE_KEYS.has(key) ? dateText(f, key, resolved.value) : displayValue(key, resolved.value);
+    if (signer) value = `${signer.first || profile.basics.firstName} ${signer.last}`.trim();
     // A date box wants a full date; the profile may only know the year, or hold words ("two weeks after offer").
     if (DATE_KEYS.has(key) && !value) return done("unanswered", { reason: "Your profile has only the year for this date — enter it yourself" });
     if (key === "start_date" && wantsDate(f) && !parseYearMonth(resolved.value)?.month) return done("unanswered", { reason: "This box wants a calendar date — pick it yourself" });
@@ -364,6 +540,29 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
     // Fall through to memory: the user may have answered this on an earlier form.
   }
 
+  // "Do you live in the Bay Area?", "Is the position within the state of Maryland?": Yes / No from where the candidate
+  // lives, or where the posting is, when the question names a place Kestrel can place.
+  if (key === "custom" && CHOICE_KINDS.has(f.kind) && f.kind !== "multiselect") {
+    const real = f.options.map((o) => o.trim()).filter(Boolean);
+    const yesNo = !real.length || (real.length <= 3 && real.some((o) => /^yes\b/i.test(o)) && real.some((o) => /^no\b/i.test(o)));
+    // An answer the candidate saved for this question comes first (custom() below uses it).
+    const saved = bestMemoryMatch(f.label, company, answers);
+    const said = yesNo && !(saved && saved.score >= MEMORY_AUTO) ? residenceAnswer(f.label, profile, input.jobLocation) : null;
+    if (said) {
+      if (!write) return done("suggested", { suggestion: said === "yes" ? "Yes" : "No", source: "profile" });
+      const r = await writeChoice(f, "custom", said === "yes" ? "Yes" : "No", bridge);
+      if (r.ok) return done("filled", { value: r.shown, source: "profile" });
+    }
+  }
+
+  // A County list under the address (Oracle's "County", "County/Borough"): the county of the row chosen for the
+  // candidate's ZIP code or town a moment ago ("30318, Atlanta, Fulton, GA"). GCI and Subaru stopped on it (8 Nov 2026).
+  if (key === "custom" && CHOICE_KINDS.has(f.kind) && /^\s*county\b/i.test(f.label) && homeCounty()) {
+    if (!write) return done("suggested", { suggestion: homeCounty(), source: "profile" });
+    const r = await writeChoice(f, "city", homeCounty(), bridge);
+    if (r.ok) return done("filled", { value: r.shown, source: "profile" });
+  }
+
   return custom(f, item, input);
 }
 
@@ -377,12 +576,12 @@ function namesEmployer(text: string, company?: string): boolean {
 }
 
 /** Employer-specific question: answer memory first, otherwise leave it for the AI draft / the user. */
-async function custom(f: Field, item: ReportItem, input: EngineInput): Promise<ReportItem> {
+async function custom(f: Field, item: ReportItem, input: EngineInput, why?: string): Promise<ReportItem> {
   const write = input.write !== false;
   const hit = bestMemoryMatch(f.label, input.company, input.answers);
   if (!hit) {
     item.status = "unanswered";
-    if (item.key !== "custom") item.reason = "Not in your profile yet";
+    if (item.key !== "custom") item.reason = why ?? "Not in your profile yet";
     // A list that only shows its rows once opened: look, so that a drafted answer (and the candidate) can pick from them.
     if (write && !item.options?.length && (f.kind === "combobox" || f.kind === "listbox_button")) {
       const peek = await writeChoice(f, "custom", "\u0000", input.bridge).catch(() => null);
@@ -433,6 +632,7 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
 
   // The employer, as the page names it and (on Workday) as the tenant's address does.
   setEmployer([input.company, ats.id === "workday" ? loc.hostname.split(".")[0] : ""].filter(Boolean).join(" "));
+  setHome(input.profile.basics.region, stateCode(input.profile.basics.region));
   if (input.write !== false) await prepareSite(doc, ats.id, input.profile);
 
   // Frameworks replace DOM nodes when they re-render, so a field found earlier may be gone by the
@@ -453,11 +653,15 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
   // Uploads go first: several ATSs parse the resume and re-render the form with their own prefill.
   // We let that finish, then fill around it (prefilled values are kept, not fought over).
   queue.sort((a, b) => Number(b.f.kind === "file") - Number(a.f.kind === "file"));
+  const ordered = <T extends { f: Field }>(q: T[]) => (ats.id === "oracle" && input.write !== false ? zipFirst(q, soleFile) : q);
+  queue = ordered(queue);
   let uploaded = false;
   let resumeGiven = false;
   const done = new Set<string>();
   const items: ReportItem[] = [];
   const bySig = new Map<string, ReportItem>();
+  /** The control each item was made from: a redraw can take it away (below). */
+  const fieldOf = new Map<ReportItem, Field>();
   let rescans = 0;
   // One at a time: only one dropdown can be open at once.
   for (let i = 0; i < queue.length; i++) {
@@ -465,7 +669,7 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
     if (done.has(sig)) continue;
     if (!f.el.isConnected) {
       if (rescans++ >= 8) break;
-      queue = scanFields();
+      queue = ordered(scanFields());
       i = -1;
       continue;
     }
@@ -478,7 +682,17 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
     } catch (e) {
       item = { uid: f.uid, label: f.label, key: "custom", kind: f.kind, required: f.required, sensitive: false, status: "failed", reason: e instanceof Error ? e.message : String(e) };
     }
-    if (item) { items.push(item); bySig.set(sig, item); input.onItem?.(item); }
+    if (item) { items.push(item); bySig.set(sig, item); fieldOf.set(item, f); input.onItem?.(item); }
+    // Workday draws Name, Address and Phone again for the country just chosen: India's "Local Given Name(s)" and states
+    // go, the United States' come. Filled before that, GSK's State was tried on India's list and Guidewire's Phone was
+    // left (8 Nov 2026). So: wait for the redraw (if any), then go on with what the page now shows.
+    if (input.write !== false && ats.id === "workday" && item?.status === "filled" && (item.key === "country" || item.key === "phone_country")) {
+      const others = queue.map((q) => q.f.el).filter((el) => el !== f.el && el.isConnected);
+      if (await waitFor(() => others.some((el) => !el.isConnected), 2500, 100)) await settle(doc, 500, 5000);
+      queue = scanFields();
+      i = -1;
+      continue;
+    }
     if (f.kind === "file" && item?.status === "filled") uploaded = true;
     if (f.kind === "file" && item?.key === "resume") resumeGiven = true;
     const nextIsFile = queue[i + 1]?.f.kind === "file";
@@ -496,35 +710,90 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
     for (const { f, sig } of fresh) {
       done.add(sig);
       if (!f.el.isConnected) continue;
+      // The same control read again, now with its label or required mark drawn: one question, not a second one.
+      // SmartRecruiters draws them after its boxes, and every box was reported twice; the agent's answer to "X (fka
+      // Twitter)" went to the first, unlabelled copy and the second stayed a blocker (Mirantis, 8 Nov 2026).
+      const twin = items.find((i) => i.uid === f.uid);
+      if (twin && (twin.status === "filled" || twin.status === "kept")) {
+        // (An upload keeps the name its role gives it: its label can change to the file's name once it has one.)
+        Object.assign(twin, { label: twin.kind === "file" ? twin.label : f.label || twin.label, required: twin.required || f.required });
+        bySig.set(sig, twin);
+        continue;
+      }
       let item: ReportItem | null;
       try {
         item = await fillOne(f, input, facts, ats.id);
       } catch (e) {
         item = { uid: f.uid, label: f.label, key: "custom", kind: f.kind, required: f.required, sensitive: false, status: "failed", reason: e instanceof Error ? e.message : String(e) };
       }
-      if (item) { items.push(item); bySig.set(sig, item); input.onItem?.(item); }
+      if (item && twin) {
+        // Still open: the better-informed reading replaces the first.
+        const old = twin as unknown as Record<string, unknown>;
+        for (const k of Object.keys(old)) if (!(k in item)) delete old[k];
+        Object.assign(twin, item);
+        bySig.set(sig, twin);
+        fieldOf.set(twin, f);
+        input.onItem?.(twin);
+        continue;
+      }
+      if (item) { items.push(item); bySig.set(sig, item); fieldOf.set(item, f); input.onItem?.(item); }
     }
   }
 
   // Last look. A form can quietly clear an earlier answer when a later one lands (a question that
   // depends on the location, say). Anything we reported as filled must still be there; if it is not,
   // enter it once more, and if it still does not hold, say so instead of leaving a false "filled".
+  let latest: ReturnType<typeof scanFields> | null = null;
   if (input.write !== false && bySig.size) {
     await settle(doc, 400, 2500);
-    const live = new Map(scanFields().map((q) => [q.sig, q.f]));
+    const scan = scanFields();
+    let wrote = false;
+    const live = new Map(scan.map((q) => [q.sig, q.f]));
     for (const [sig, item] of bySig) {
       if (item.status !== "filled" || item.kind === "file") continue;
       const f = live.get(sig);
       if (!f || !f.el.isConnected || readValue(f)) continue;
+      wrote = true;
       let again: ReportItem | null = null;
       try { again = await fillOne(f, input, facts, ats.id); } catch { /* reported below */ }
-      if (again && again.status === "filled") Object.assign(item, again);
+      if (again && again.status === "filled") { Object.assign(item, again); fieldOf.set(item, f); }
       else Object.assign(item, { status: "failed", value: undefined, reason: "The form cleared this answer after it was entered — set it yourself" });
       input.onItem?.(item);
     }
+    // Items whose control a redraw took away (the old blocks Guidewire's report listed beside the new ones, its "Local
+    // Given Name(s)"): one for a field drawn again now names the new control and, if it had no answer, is tried there
+    // once; one for a field no longer asked is dropped, so it cannot hold the run up as a question nobody can answer.
+    const after = wrote ? scanFields() : scan;
+    wrote = false;
+    const now = new Map(after.map((q) => [q.sig, q.f]));
+    const claimed = new Set([...fieldOf.values()].filter((f) => f.el.isConnected).map((f) => f.uid));
+    for (const [sig, item] of [...bySig]) {
+      const was = fieldOf.get(item);
+      // (An upload control that gives way to the file's name once it is sent is not a question gone.)
+      if (!was || was.el.isConnected || item.kind === "file") continue;
+      const f = now.get(sig);
+      if (!f || claimed.has(f.uid)) { items.splice(items.indexOf(item), 1); bySig.delete(sig); fieldOf.delete(item); continue; }
+      claimed.add(f.uid);
+      fieldOf.set(item, f);
+      item.uid = f.uid;
+      if (item.status === "filled" || item.status === "kept") continue;
+      wrote = true;
+      let again: ReportItem | null = null;
+      try { again = await fillOne(f, input, facts, ats.id); } catch { /* keeps what it had */ }
+      if (again) { Object.assign(item, again); input.onItem?.(item); }
+    }
+    for (const { f, sig } of after) {
+      if (done.has(sig) || claimed.has(f.uid) || !f.el.isConnected) continue;
+      done.add(sig);
+      wrote = true;
+      let item: ReportItem | null;
+      try { item = await fillOne(f, input, facts, ats.id); } catch { item = null; }
+      if (item) { items.push(item); bySig.set(sig, item); fieldOf.set(item, f); input.onItem?.(item); }
+    }
+    latest = wrote ? null : after;
   }
   // Report in page order regardless of the order we filled in.
-  const order = new Map(scanFields().map((q, n) => [q.f.uid, n]));
+  const order = new Map((latest ?? scanFields()).map((q, n) => [q.f.uid, n]));
   items.sort((a, b) => (order.get(a.uid) ?? 1e6) - (order.get(b.uid) ?? 1e6));
 
   if (scroll && win && (win.scrollX !== scroll.x || win.scrollY !== scroll.y)) win.scrollTo(scroll.x, scroll.y);

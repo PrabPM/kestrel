@@ -72,8 +72,28 @@ export function byId(el: Element, id: string): HTMLElement | null {
 
 export function text(el: Element | null | undefined): string {
   if (!el) return "";
-  const raw = (el as HTMLElement).innerText ?? el.textContent ?? "";
+  let raw = (el as HTMLElement).innerText ?? el.textContent ?? "";
+  // A web component that draws its words in its own shadow root has none outside it. SmartRecruiters' list rows read as
+  // blank, so its City and phone-country lists offered "" and nothing could be chosen (Mirantis, 8 Nov 2026).
+  if (!raw.trim() && el.shadowRoot) raw = shadowWords(el.shadowRoot);
   return raw.replace(/\s+/g, " ").trim();
+}
+
+/** The words a shadow root draws: its text, through nested components, without styles, scripts or hidden parts. */
+function shadowWords(root: ShadowRoot): string {
+  const out: string[] = [];
+  const walk = (n: Node) => {
+    for (const c of Array.from(n.childNodes)) {
+      if (c.nodeType === 3) { out.push(c.textContent || ""); continue; }
+      if (c.nodeType !== 1) continue;
+      const e = c as HTMLElement;
+      if (/^(STYLE|SCRIPT|TEMPLATE|SLOT)$/.test(e.tagName) || e.hidden || e.getAttribute("aria-hidden") === "true") continue;
+      if (e.shadowRoot) walk(e.shadowRoot);
+      walk(e);
+    }
+  };
+  walk(root);
+  return out.join(" ");
 }
 
 export function isHidden(el: HTMLElement): boolean {

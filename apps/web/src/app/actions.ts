@@ -300,9 +300,10 @@ export async function updateAutopilot(form: FormData): Promise<void> {
     mode: "auto", // always: there is no review mode (owner's decision, 31 Oct 2026)
     hybridMin: Math.min(100, Math.max(1, Math.round(Number(form.get("hybridMin")) || DEFAULT_AUTOPILOT.hybridMin))),
     dailyCap: Math.min(40, Math.max(1, Number(form.get("dailyCap")) || 10)),
-    acceptConsent: form.get("acceptConsent") === "on",
-    autoDraft: form.get("autoDraft") === "on",
-    agent: form.get("agent") === "on",
+    // No supervised fill (owner's decision, 8 Nov 2026): these are always on and no longer offered as switches.
+    acceptConsent: true,
+    autoDraft: true,
+    agent: true,
     schedule: {
       enabled: form.get("scheduleEnabled") === "on",
       time: /^\d{2}:\d{2}$/.test(time) ? time : "09:00",
