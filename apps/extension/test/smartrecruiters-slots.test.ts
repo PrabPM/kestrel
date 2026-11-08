@@ -4,6 +4,7 @@ import { runAutofill } from "../src/engine";
 import { text } from "../src/engine/dom";
 import { uploaded } from "../src/engine/drivers";
 import { discoverFields } from "../src/engine/discover";
+import { findAdvanceButton } from "../src/engine/advance";
 import { answers, profile } from "./profile";
 
 /**
@@ -80,6 +81,25 @@ describe("SmartRecruiters' slotted rows and its own file box", () => {
     const labels = discoverFields(doc).map((f) => f.label);
     expect(labels).toContain("City");
     expect(labels.some((l) => /search by country/i.test(l))).toBe(false);
+  });
+
+  it("finds its Next, a <spl-button> whose <button> is in its shadow root with the word slotted in", () => {
+    const doc = page();
+    const mk = (words: string, type: string) => {
+      const host = doc.createElement("spl-button");
+      host.setAttribute("type", type);
+      host.textContent = words;
+      host.attachShadow({ mode: "open" }).innerHTML = `<button type="button"><slot></slot></button>`;
+      doc.querySelector("form")!.append(host);
+      return host.shadowRoot!.querySelector("button")!;
+    };
+    mk("Add", "secondary");
+    const next = mk("Next", "primary");
+    const light = doc.createElement("button");
+    light.type = "button";
+    light.textContent = "Apply With Indeed";
+    doc.body.prepend(light);
+    expect(findAdvanceButton(doc)).toMatchObject({ el: next, kind: "next" });
   });
 
   it("sees the file its dropzone took, listed beside an input with no box around it", () => {
