@@ -20,6 +20,22 @@ describe("an acknowledgement about AI use", () => {
     expect((doc.querySelector("input[name=privacy]") as HTMLInputElement).checked).toBe(true);
   });
 
+  // Santander's kind (8 Nov 2026): a rule for the candidate's own interviews. Ticked only for a candidate who accepts such
+  // rules as a standing answer; one covering the application itself never is.
+  it("is ticked for an interview-only rule when the candidate accepts those, and only then", async () => {
+    const rule = "Candidates are prohibited from recording interviews or using AI tools for notetaking or question-answering during interviews.";
+    const yes = { ...profile, standing: { ...profile.standing, acknowledge: "yes" as const, aiPolicy: "yes" as const } };
+    let doc = page(rule);
+    await runAutofill({ doc, profile: yes, answers, company: "Santander" });
+    expect((doc.querySelector("input[name=ack]") as HTMLInputElement).checked).toBe(true);
+    doc = page(rule);
+    const r = await runAutofill({ doc, profile: { ...profile, standing: { ...profile.standing, acknowledge: "yes" } }, answers, company: "Santander" });
+    expect(r.items.find((i) => /acknowledge and understand/i.test(i.label))?.status).toBe("needs_you");
+    doc = page("Do not use AI tools to complete your application or during interviews.");
+    await runAutofill({ doc, profile: yes, answers, company: "Santander" });
+    expect((doc.querySelector("input[name=ack]") as HTMLInputElement).checked).toBe(false);
+  });
+
   it("is ticked as before when the text is about something else", async () => {
     const doc = page("Our hiring process includes two interviews and a short case study.");
     await runAutofill({ doc, profile: { ...profile, standing: { ...profile.standing, acknowledge: "yes" } }, answers, company: "Makai Labs" });

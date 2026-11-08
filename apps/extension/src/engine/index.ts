@@ -1,6 +1,6 @@
 import {
   AI_ATTESTATION, KEY_LABELS, MEMORY_AUTO, SENSITIVE_KEYS, bestMemoryMatch, classifyByOptions, classifyField, classifySectionField, displayValue,
-  matchOption, parseYearMonth, pickLocationOption, resolveChoice, resolveFor, resolveSectionValue, resolveValue, residenceAnswer, salaryAnswer, stateCode,
+  interviewAiPolicy, matchOption, parseYearMonth, pickLocationOption, resolveChoice, resolveFor, resolveSectionValue, resolveValue, residenceAnswer, salaryAnswer, stateCode,
   type FieldKey, type FillStats, type Profile, type SavedAnswer,
 } from "@kestrel/shared";
 import { detectAts, type AtsId, type AtsInfo } from "./ats";
@@ -167,6 +167,20 @@ function wantsDate(f: Field): boolean {
   return f.inputType === "date" || f.inputType === "month" || /\b(mm|dd|yyyy)\b/i.test(f.el.getAttribute("placeholder") || "") || !!f.el.closest("[class*='datepicker' i], [class*='date-picker' i]");
 }
 
+/**
+ * "Please specify" right under "How did you hear about us?": where, within the source just chosen. iCIMS shows it as a
+ * list ("Contacted by Recruiter" / "Job Posting" under LinkedIn: Urban Outfitters) or a text box (H&R Block), 8 Nov 2026.
+ * Only the field straight after a how-heard question: a "Please specify" under anything else stays the candidate's.
+ */
+const SPECIFY = /^\(?(if (other|yes|so),? )?(please )?specify\)?\s*:?$/i;
+function specifiesHowHeard(f: Field): boolean {
+  if (!SPECIFY.test(f.label.trim())) return false;
+  const all = discoverFields(f.el.ownerDocument);
+  const at = all.findIndex((g) => g.el === f.el);
+  const before = at > 0 ? all[at - 1] : null;
+  return !!before && classifyField({ label: before.label, choice: CHOICE_KINDS.has(before.kind), options: before.options }).key === "how_heard";
+}
+
 function classify(f: Field, soleFile: boolean, ats: AtsId): { key: FieldKey; why?: string; index: number } {
   if (f.kind === "file") {
     const role = fileRole(f.el as HTMLInputElement, ats);
@@ -184,6 +198,7 @@ function classify(f: Field, soleFile: boolean, ats: AtsId): { key: FieldKey; why
     const sk = classifySectionField(f.section.kind, f.label);
     if (sk) return { key: sk, index: f.section.index };
   }
+  if (specifiesHowHeard(f)) return { key: "how_heard", index: 0 };
   const c = classifyField({ label: f.label, name: f.name, id: f.id, autocomplete: f.autocomplete, type: f.inputType, choice: CHOICE_KINDS.has(f.kind) || f.kind === "checkbox" || f.kind === "checkbox_group", options: f.options });
   if (CHOICE_KINDS.has(f.kind) && (c.key === "custom" || c.key === "phone" || c.key === "country") && looksLikeDialCodes(f)) return { key: "phone_country", index: 0 };
   if (f.section && PERSONAL_KEYS.has(c.key)) return { key: "custom", index: 0 };
@@ -375,7 +390,9 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
       if (current) return done("kept", { value: "checked" });
       // "I acknowledge and understand the above", where the above forbids AI-written answers: a promise only the candidate
       // can make. Makai Labs' was ticked (Ashby, UAT 30 Oct 2026, Ishwarya).
-      if (AI_ATTESTATION.test(nearbyText(f).toLowerCase())) return done("needs_you", { reason: "AI-use attestation — Kestrel never fills this" });
+      // A rule for interviews only is the candidate's standing answer to give (ai_policy: Santander, 8 Nov 2026), never assumed.
+      const near = nearbyText(f).toLowerCase();
+      if (AI_ATTESTATION.test(near) && !(interviewAiPolicy(near) && resolveValue("ai_policy", profile).kind === "value")) return done("needs_you", { reason: "AI-use attestation — Kestrel never fills this" });
       if (resolveValue(key, profile).kind !== "value") return done("needs_you", { reason: "An acknowledgement — tick it yourself, or let Kestrel do it under Profile → Standing answers" });
       if (!write) return done("suggested", { suggestion: "checked", source: "profile" });
       return from(await writeCheckbox(f, true), "profile");
@@ -584,7 +601,10 @@ async function custom(f: Field, item: ReportItem, input: EngineInput, why?: stri
     if (item.key !== "custom") item.reason = why ?? "Not in your profile yet";
     // A list that only shows its rows once opened: look, so that a drafted answer (and the candidate) can pick from them.
     if (write && !item.options?.length && (f.kind === "combobox" || f.kind === "listbox_button")) {
-      const peek = await writeChoice(f, "custom", "\u0000", input.bridge).catch(() => null);
+      // Probed with a space: a list that opens only on typing (react-select, when the tab is in the background and the click's
+      // focus never lands) shows every row for it, where a sentinel character filtered them all away and the agent was given
+      // no options (InterSystems' "Job Location", Greenhouse, 8 Nov 2026). A space matches no row, so nothing is chosen.
+      const peek = await writeChoice(f, "custom", " ", input.bridge).catch(() => null);
       if (peek && !peek.ok && peek.options?.length && peek.options.length <= 60) item.options = peek.options;
     }
     return item;
