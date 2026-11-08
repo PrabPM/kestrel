@@ -1031,9 +1031,10 @@ export function payPeriod(question: string): PayPeriod {
   return "year";
 }
 
-// Specific dollars before plain "dollars": "Canadian dollars" is CAD.
+// Specific dollars before plain "dollars": "Canadian dollars" is CAD. "C$", "A$", "S$" as words of their own: "US$" holds "S$"
+// (NCR's "US Dollar (US$)" was read as Singapore dollars, 8 Nov 2026).
 const CURRENCIES: Array<[RegExp, string]> = [
-  [/\bcad\b|c\$|canadian dollars?/, "CAD"], [/\baud\b|a\$|australian dollars?/, "AUD"], [/\bsgd\b|s\$|singapore dollars?/, "SGD"],
+  [/\bcad\b|\bc\$|canadian dollars?/, "CAD"], [/\baud\b|\ba\$|australian dollars?/, "AUD"], [/\bsgd\b|\bs\$|singapore dollars?/, "SGD"],
   [/\busd\b|us\s?\$|u\.s\. dollars?|\bdollars?\b/, "USD"], [/\beur\b|€|euros?\b/, "EUR"], [/\bgbp\b|£|pounds? sterling/, "GBP"],
   [/\binr\b|₹|rupees?\b|\blpa\b|\bctc\b/, "INR"], [/\bphp\b|₱|pesos?\b/, "PHP"],
 ];
