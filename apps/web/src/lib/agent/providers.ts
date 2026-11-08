@@ -10,6 +10,8 @@
  * must see again (Claude's thinking blocks, DeepSeek's reasoning_content) survives the round trip.
  */
 
+import { mockModel } from "./mock";
+
 export interface ToolSpec { name: string; description: string; parameters: Record<string, unknown> }
 export interface ToolCall { id: string; name: string; args: Record<string, unknown> }
 export type ChatMessage =
@@ -149,7 +151,9 @@ export function toOpenAi(system: string, messages: ChatMessage[]): Array<Record<
  * Presets for KESTREL_AGENT. Any other OpenAI-compatible service: KESTREL_AGENT=openai-compatible with
  * KESTREL_AGENT_BASE_URL, KESTREL_AGENT_MODEL and (if it wants one) KESTREL_AGENT_API_KEY.
  */
-export const PRESETS: Record<string, { kind: "anthropic" | "openai"; base?: string; key?: string; model?: string }> = {
+export const PRESETS: Record<string, { kind: "anthropic" | "openai" | "mock"; base?: string; key?: string; model?: string }> = {
+  // A stand-in that plays Haiku's part from the candidate's record, for when there are no API credits (agent/mock.ts).
+  mock: { kind: "mock", model: "claude-haiku-5-5" },
   anthropic: { kind: "anthropic", key: "ANTHROPIC_API_KEY", model: "claude-haiku-5-5" },
   deepseek: { kind: "openai", base: "https://api.deepseek.com", key: "DEEPSEEK_API_KEY", model: "deepseek-flash" },
   openrouter: { kind: "openai", base: "https://openrouter.ai/api/v1", key: "OPENROUTER_API_KEY" },
@@ -177,6 +181,7 @@ export function agentConfig(env: NodeJS.ProcessEnv = process.env, fetcher?: Fetc
   const effortRaw = (env.KESTREL_AGENT_EFFORT || "medium").toLowerCase();
   const effort = effortRaw === "none" ? undefined : (["low", "medium", "high"].includes(effortRaw) ? effortRaw : "medium") as "low" | "medium" | "high";
   if (!model) return { error: `Set KESTREL_AGENT_MODEL for ${want}.` };
+  if (p.kind === "mock") return { preset: want, provider: mockModel({ model }) };
   if (p.kind === "anthropic") {
     if (!apiKey) return { error: "ANTHROPIC_API_KEY is not set." };
     return { preset: want, provider: anthropic({ apiKey, model, effort, baseUrl: env.KESTREL_AGENT_BASE_URL, fetcher }) };

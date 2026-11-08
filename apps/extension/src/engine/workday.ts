@@ -1,5 +1,5 @@
 import { sectionKind, type Profile } from "@kestrel/shared";
-import { byId, click, isHidden, text, waitFor } from "./dom";
+import { byId, click, isHidden, sleep, text, waitFor } from "./dom";
 
 /**
  * Workday specifics that are not "how to write one control":
@@ -72,8 +72,36 @@ function addButton(section: HTMLElement): HTMLButtonElement | null {
   );
 }
 
-/** Clicks "Add" until the page has one block per profile entry (capped). Never removes blocks. */
+/**
+ * A Workday step draws its fields seconds after its header and progress bar: GE HealthCare's "My Information" had none
+ * after 5 s and all of them after 9 s, in a tab in front (a background tab is slower still). Filled before that, the step
+ * was empty, Save and Continue was refused, and Autopilot stopped with "Could not move to the next step" (11 of 23
+ * Workday applications, 8 Nov 2026). So: wait until the step has controls of its own and has stopped growing, or shows
+ * its Submit (the Review step has no fields).
+ */
+async function workdayRendered(doc: Document): Promise<void> {
+  if (!doc.querySelector("[data-automation-id='progressBarActiveStep']")) return;
+  // (Kestrel's own panel lives in a shadow root, which these queries do not enter.)
+  // (Nor the sign-up form, still in the page for a moment after the account is made: Stanley Black & Decker's step was
+  // filled while only its "By creating an account…" box was there.)
+  // (Nor the header's language list, a listbox button on every page, nor the bot trap the sign-up form leaves outside its
+  // own block: with those two an empty step counted as drawn after 1.5 s.)
+  const controls = () => Array.from(doc.querySelectorAll<HTMLElement>("input:not([type='hidden']), textarea, select, button[aria-haspopup='listbox']"))
+    .filter((c) => !c.closest("[role='dialog'], [aria-modal='true'], [data-automation-id*='signIn'], [data-automation-id*='createAccount'], header, [data-automation-id='header'], [data-automation-id='utilityButtonBar'], [data-automation-id='beecatcher']") && !isHidden(c)).length;
+  const review = () => Array.from(doc.querySelectorAll("button")).some((b) => /^submit$/i.test(text(b)));
+  let last = -1;
+  let since = Date.now();
+  for (const end = Date.now() + 20_000; Date.now() < end; ) {
+    const n = controls();
+    if (n !== last) { last = n; since = Date.now(); }
+    else if ((n >= 2 && Date.now() - since >= 1500) || review()) return;
+    await sleep(200);
+  }
+}
+
+/** Waits for the step to be drawn, then clicks "Add" until the page has one block per profile entry (capped). Never removes blocks. */
 export async function prepareWorkday(doc: Document, profile: Profile): Promise<void> {
+  await workdayRendered(doc);
   for (const s of SECTIONS) {
     const want = Math.min(s.kind === "experience" ? profile.experience.length : profile.education.length, MAX_BLOCKS[s.kind]);
     const section = findSection(doc, s);
@@ -91,4 +119,39 @@ export async function prepareWorkday(doc: Document, profile: Profile): Promise<v
       if (!grew) break;
     }
   }
+}
+
+/**
+ * The fields a refused step names, as the labels of the step's own fields, so the next fill enters them afresh. Workday's
+ * summary row is "Error-" + the field's label + what is wrong with it ("Error-Facebook Invalid URL", Q2; "Error-What is your
+ * desired hourly pay rate…? The number entered is too large.", Belron, 8 Nov 2026): compared whole with the labels, it
+ * matched none, and the refused answer was kept as it was. The longest label the row starts with is the field.
+ */
+export function refusedLabels(said: string[], labels: string[]): string[] {
+  const plain = (t: string) => t.replace(/\*/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  const known = [...new Set(labels.map(plain).filter(Boolean))].sort((a, b) => b.length - a.length);
+  const out = new Set<string>();
+  for (const s of said) {
+    const row = s.replace(/^Error-/, "").replace(/\s+/g, " ").trim();
+    if (!row) continue;
+    const p = plain(row);
+    const label = labels.find((l) => plain(l) === known.find((k) => p === k || p.startsWith(`${k} `) || p.startsWith(`${k}:`)));
+    out.add(label ?? row);
+  }
+  return [...out];
+}
+
+/**
+ * Workday's Candidate Home ("…/userHome"), where its account-activation link, or a sign-in from the page's header, can
+ * leave the candidate: no form there, and not the posting either (Flutter, 8 Nov 2026: reported as "No application form
+ * was found", on a Candidate Home listing one active application, for this job). "listed" when it names an application to
+ * this job (sent, or a draft: the candidate's to check, never one to make again), "elsewhere" when it does not, null on
+ * any other page.
+ */
+export function candidateHome(doc: Document, title: string): "listed" | "elsewhere" | null {
+  if (!/\/userHome\/?$/i.test(doc.location?.pathname ?? "")) return null;
+  const words = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+  const want = words(title);
+  const page = words((doc.body as HTMLElement | null)?.innerText ?? doc.body?.textContent ?? "");
+  return want && page.includes(want) ? "listed" : "elsewhere";
 }

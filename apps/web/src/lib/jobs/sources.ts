@@ -571,12 +571,59 @@ async function workday(board: string): Promise<RawJob[]> {
   return out;
 }
 
+/**
+ * An Oracle site's own name, from its page title: "Ford Global Career Site" is Ford, "JPMC Candidate Experience page"
+ * is JPMC, "Careers at Acme" is Acme. Empty when the title names nobody. The site code ("CX_1") is no name at all:
+ * Autopilot's queue showed "CX 1", "CX 2", "CX 45001" for Ford, ADI and Oracle, so an employer's emailed code, which
+ * names the employer, was never matched to its page, and excluded employers went unnoticed (8 Nov 2026).
+ */
+export function oracleSiteName(title: string): string {
+  let t = title.replace(/&amp;/g, "&").replace(/\s+/g, " ").trim()
+    .replace(/^(careers?|jobs?|opportunities)\s*(\||@|:|-|\u2013|\u2014|at\b|with\b)\s*/i, "");
+  // "Linamar Career Site - New", "DTCC Candidate Experience Site", "Molina Talent Acquisition", "WTW External", "BCBSM Career Section"
+  for (let i = 0; i < 3; i++) {
+    t = t
+      .replace(/[\s|:\u2013\u2014-]+(new|external|internal|lateral|experienced( hires?)?|campus|professionals?)$/i, "")
+      .replace(/\b(global\s+)?(jobs?\s+and\s+)?(careers?|jobs?|recruiting|recruitment|talent\s+acquisition)(\s+(site|page|portal|opportunities|home|section))?$/i, "")
+      .replace(/\bcandidate\s+(experience|portal|self[- ]service)(\s+(page|site))?$/i, "")
+      .replace(/\b(staff\s+)?(positions|openings)$/i, "")
+      .replace(/[\s|:@\u2013\u2014-]+$/, "").trim();
+  }
+  return t.length >= 2 && !/^(oracle cloud|oracle recruiting|home|sign in|welcome|external|internal|careers?|jobs?|page not found|not found|error|candidate experience( site| page)?|cx(_?\d+)?)$/i.test(t) ? t : "";
+}
+/**
+ * The employer named in an Oracle site's footer ("© 2024 Goldman Sachs. All rights reserved."), for a site whose title
+ * names no one ("Candidate Experience Site - Lateral" is Goldman Sachs, 8 Nov 2026). Oracle's own notice is not a name.
+ */
+export function oracleCopyright(html: string): string {
+  const flat = html.replace(/<[^>]+>/g, " ").replace(/&copy;|&#169;/gi, "©").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+  const m = /(?:©|\bcopyright\b)\s*(?:©\s*)?(?:\d{4}(?:\s*[-\u2013]\s*\d{4})?\s*,?\s*)?([A-Z][A-Za-z0-9&.,' -]{1,60}?)[.,]?\s+All rights reserved/i.exec(flat);
+  const name = (m?.[1] ?? "").replace(/,?\s+(inc|llc|ltd|plc|corp|corporation|co)\.?$/i, "").trim();
+  return name.length >= 2 && !/oracle|affiliates|^(the )?company$/i.test(name) ? name : "";
+}
+/** What an Oracle board was called before its site's title was read, and still is when the title names nobody. */
+export const oracleFallbackName = (hostName: string, site: string) => titleCase(hostName.split(".")[0].replace(/^(e[a-z]{3}|f[a-z]{3})$/, site));
+const oracleNames = new Map<string, Promise<string>>();
+/** The site's name, read once per site and process (one small page). */
+function oracleName(hostName: string, site: string): Promise<string> {
+  const key = `${hostName}/${site}`;
+  let p = oracleNames.get(key);
+  if (!p) {
+    p = getText(`https://${hostName}/hcmUI/CandidateExperience/en/sites/${site}/`)
+      .then((html) => oracleSiteName((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "").trim()) || oracleCopyright(html))
+      .catch(() => "");
+    oracleNames.set(key, p);
+  }
+  return p;
+}
+
 interface OracleReq { Id: string; Title: string; PostedDate?: string; PrimaryLocation?: string; ShortDescriptionStr?: string; JobFamily?: string; JobFunction?: string; WorkplaceType?: string }
 /** `board` is "<host>/<site>", as in jpmc.fa.oraclecloud.com/CX_1001. The list is public; the form starts with an email check. */
 async function oracle(board: string): Promise<RawJob[]> {
   const [hostName, site] = board.split("/");
   const out: RawJob[] = [];
   let total = Infinity;
+  const company = (await oracleName(hostName, site)) || oracleFallbackName(hostName, site);
   for (let offset = 0; offset < Math.min(BOARD_MAX, total); offset += 100) {
     const data = await getJson<{ items: Array<{ TotalJobsCount?: number; requisitionList?: OracleReq[] }> }>(
       `https://${hostName}/hcmRestApi/resources/latest/recruitingCEJobRequisitions?onlyData=true&expand=requisitionList.secondaryLocations&finder=findReqs;siteNumber=${site},limit=100,offset=${offset},sortBy=POSTING_DATES_DESC`,
@@ -590,7 +637,7 @@ async function oracle(board: string): Promise<RawJob[]> {
       const location = j.PrimaryLocation ?? "";
       const url = `https://${hostName}/hcmUI/CandidateExperience/en/sites/${site}/job/${j.Id}`;
       out.push({
-        id: `oracle:${board}:${j.Id}`, source: "oracle", board, company: titleCase(hostName.split(".")[0].replace(/^(e[a-z]{3}|f[a-z]{3})$/, site)), title: j.Title.trim(), ...k,
+        id: `oracle:${board}:${j.Id}`, source: "oracle", board, company, title: j.Title.trim(), ...k,
         location, remote: /remote/i.test(j.WorkplaceType ?? "") || isRemote(location), department: j.JobFamily ?? j.JobFunction ?? "", url, applyUrl: `${url}/apply/email`,
         description: (j.ShortDescriptionStr ?? "").slice(0, DESC_MAX), compensation: "", postedAt: date(j.PostedDate),
       });

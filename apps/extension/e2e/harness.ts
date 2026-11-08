@@ -27,6 +27,10 @@ export interface Recorded {
   /** Autopilot: postings waiting to be handed to the extension, and what it reported about each. */
   queue: Array<{ id: string; url: string; title: string }>;
   results: Array<{ id: string; state: string; reason: string; stop?: string }>;
+  /** Runs the extension put back in the queue (Stop, or an update mid-run): they go back to the front. */
+  requeued: string[];
+  /** Each request for the next posting: whether a kind was passed over or asked for alone, and what was handed out. */
+  asked: Array<{ avoid: boolean; only: boolean; got: string | null }>;
   /** The stand-in mailbox the extension reads in e2e builds (KESTREL_MAIL_STUB=1) instead of Gmail. */
   mail: Array<{ id: string; receivedAt: number; from: string; subject: string; text: string; html: string }>;
   /** How often the extension looked in it. */
@@ -37,7 +41,8 @@ export interface Recorded {
 }
 
 export function startApi(): { server: Server; recorded: Recorded } {
-  const recorded: Recorded = { saved: [], logged: [], drafts: [], queue: [], results: [], mail: [], mailReads: 0, refs: [], outcomes: [] };
+  const recorded: Recorded = { saved: [], logged: [], drafts: [], queue: [], results: [], requeued: [], asked: [], mail: [], mailReads: 0, refs: [], outcomes: [] };
+  const handed = new Map<string, { id: string; url: string; title: string }>();
   // ACKNOWLEDGE=1: the fictional candidate has said, as a real one can under Profile → Standing answers,
   // that Kestrel may tick acknowledgements (a form's "I agree to the terms") for them.
   // ACCOUNT=1: …and, under Profile → Employer-site accounts, that it may create their account on an
@@ -57,7 +62,36 @@ export function startApi(): { server: Server; recorded: Recorded } {
   const server = createServer((req, res) => {
     const send = (code: number, body: unknown, type = "application/json") => { res.writeHead(code, { "content-type": type }); res.end(typeof body === "string" ? body : JSON.stringify(body)); };
     const url = new URL(req.url || "/", `http://localhost:${PORT}`);
-    if (url.pathname === "/practice/workday.html") return send(200, readFileSync(here("../../web/public/practice/workday.html"), "utf8"), "text/html");
+    if (url.pathname === "/practice/workday.html") {
+      // ?xfo=1: the site says "never inside another page", as many do, so only the extension's frame rule lets it in.
+      if (url.searchParams.get("xfo") === "1") res.setHeader("x-frame-options", "DENY"), res.setHeader("content-security-policy", "frame-ancestors 'none'");
+      return send(200, readFileSync(here("../../web/public/practice/workday.html"), "utf8"), "text/html");
+    }
+    // The app's Autopilot page, as far as the extension can tell: it shows the application it is told to in a frame
+    // (the web app's AutopilotWorkspace does the same), and keeps what it was told for the test to read.
+    if (url.pathname === "/app/autopilot") return send(200, `<!doctype html><title>Autopilot · Kestrel test app</title><p id="note"></p><div id="slot"></div>
+<script>
+window.__frames = []; window.__status = []; window.__most = 0;
+addEventListener("message", (ev) => {
+  const m = ev.data; if (!m || m.source !== "kestrel-ext" || m.type !== "autopilot") return;
+  const frames = m.frames || (m.frame ? [m.frame] : []);
+  window.__status.push({ running: m.running, here: m.here, note: m.note, frame: m.frame || null, frames: frames.map((f) => f.runId), tabs: (m.tabs || []).map((t) => t.runId), away: !!m.away });
+  document.getElementById("note").textContent = m.note || "";
+  const slot = document.getElementById("slot");
+  // As the app's page does: one frame per application, named for its run; the ones no longer listed go.
+  for (const f of Array.from(slot.querySelectorAll("iframe"))) if (!frames.some((x) => x.runId === f.dataset.run)) f.remove();
+  for (const fr of frames) {
+    if (slot.querySelector('iframe[data-run="' + fr.runId + '"]')) continue;
+    const i = document.createElement("iframe");
+    i.dataset.run = fr.runId; i.name = "kestrel-run:" + fr.runId; i.src = fr.url; i.style.cssText = "width:1200px;height:800px;border:0";
+    i.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-modals");
+    slot.appendChild(i); window.__frames.push(fr.runId);
+  }
+  window.__most = Math.max(window.__most, slot.querySelectorAll("iframe").length);
+});
+// As the app's page does on load: ask for the extension's state (after an update the extension reloads this page).
+setTimeout(() => postMessage({ source: "kestrel-app", type: "ping" }, location.origin), 600);
+</script>`, "text/html");
     if (!url.pathname.startsWith("/api/ext/") && url.pathname !== "/api/test/mail") return send(200, "<!doctype html><title>Kestrel test app</title><p>test app</p>", "text/html");
     if (req.headers.authorization !== "Bearer test-token") return send(401, { error: "unauthorized" });
     let raw = "";
@@ -78,12 +112,19 @@ export function startApi(): { server: Server; recorded: Recorded } {
           return send(200, { recorded: (body as { events: unknown[] }).events.length, updated: 0 });
         case "/api/ext/applications": recorded.logged.push(body); return send(200, { id: "app_1" });
         case "/api/ext/autopilot/next": {
-          const next = recorded.queue.shift();
+          // As the server does: postings of a kind whose lane is busy are passed over (`avoid`), or only that kind is taken (`only`).
+          const { avoid = [], only = [] } = body as { avoid?: string[]; only?: string[] };
+          const on = (u: string, list: string[]) => { const h = new URL(u).hostname; return list.some((x) => h === x || h.endsWith(`.${x}`)); };
+          const at = recorded.queue.findIndex((r) => (!avoid.length || !on(r.url, avoid)) && (!only.length || on(r.url, only)));
+          const next = at >= 0 ? recorded.queue.splice(at, 1)[0] : undefined;
+          recorded.asked.push({ avoid: avoid.length > 0, only: only.length > 0, got: next?.id ?? null });
+          if (next) handed.set(next.id, next);
           const settings = { mode: "review", dailyCap: 100, acceptConsent: true, autoDraft: true };
-          return send(200, next ? { run: { id: next.id, url: next.url, title: next.title, company: "Acme", jobId: next.id }, settings } : { run: null, reason: "Queue is empty", settings });
+          return send(200, next ? { run: { id: next.id, url: next.url, title: next.title, company: "Acme", jobId: next.id }, settings } : { run: null, reason: recorded.queue.length ? "Nothing for this lane yet" : "Queue is empty", waiting: recorded.queue.length > 0 || undefined, settings });
         }
         default: {
           const run = /^\/api\/ext\/autopilot\/([\w-]+)$/.exec(url.pathname);
+          if (run && body.state === "queued") { recorded.requeued.push(run[1]); const r = handed.get(run[1]); if (r) recorded.queue.unshift(r); return send(200, { ok: true }); }
           if (run) { recorded.results.push({ id: run[1], state: body.state, reason: body.reason ?? "", stop: body.stop }); return send(200, { ok: true }); }
           return send(404, { error: "not found" });
         }

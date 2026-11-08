@@ -32,7 +32,8 @@ function facts({ profile, job }: Ctx) {
  */
 export function yearsSubject(label: string): string {
   const l = label.toLowerCase();
-  const after = /experience\s+(?:do you have\s+|have you had\s+)?(?:with|in|using|as an?|as|doing|managing|building|leading|working (?:with|in|on|as))\s+([^?.,;(]+)/.exec(l)?.[1];
+  // "…have you worked with Kafka?" names Kafka as surely as "…experience with Kafka?" does.
+  const after = /(?:experience|worked|been working|used)\s+(?:do you have\s+|have you had\s+)?(?:with|in|using|on|as an?|as|doing|managing|building|leading|working (?:with|in|on|as))\s+([^?.,;(]+)/.exec(l)?.[1];
   const before = /years?\s+of\s+(?:hands[- ]on\s+|direct\s+|proven\s+)?([a-z][^?.,;(]*?)\s+experience/.exec(l)?.[1];
   const general = /^(professional|relevant|work|working|total|overall|full[- ]time|industry|related|prior|post[- ]graduate|paid|combined)$/;
   return (after ?? (before && !general.test(before.trim()) ? before : "") ?? "").trim();

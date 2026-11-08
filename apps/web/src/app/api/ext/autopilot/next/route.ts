@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, notInArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { ext } from "@/lib/ext";
 import { companyExcluder } from "@/lib/jobs/roles";
@@ -7,6 +7,7 @@ import { jobById } from "@/lib/queries";
 import { agentFor } from "@/lib/agent/harness";
 import { guardCheck, pastFor } from "@/lib/guardrails";
 import { hosted } from "@/lib/security";
+import { isOwner } from "@/lib/llm";
 
 /** Hands the extension the next queued application, or says why there is none. */
 export const POST = ext(async (user, req) => {
@@ -15,15 +16,28 @@ export const POST = ext(async (user, req) => {
   const db = await getDb();
   const R = schema.autopilotRuns;
   const origin = new URL(req.url).origin;
+  // Several applications run at once (the extension's lanes). `busy`: the runs it is still working on. `avoid` / `only`:
+  // host-name endings of postings to pass over this time, or to take alone (one Workday or Oracle at a time, beside the
+  // rest). Postings passed over stay queued, in their place.
+  const body = (await req.json().catch(() => ({}))) as { busy?: unknown; avoid?: unknown; only?: unknown };
+  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 50) : []);
+  const busy = strings(body.busy);
+  const avoid = strings(body.avoid).map((h) => h.toLowerCase());
+  const only = strings(body.only).map((h) => h.toLowerCase());
+  const hostOf = (u: string) => { try { return u.startsWith("/") ? "" : new URL(u).hostname.toLowerCase(); } catch { return ""; } };
+  const on = (h: string, list: string[]) => list.some((s) => h === s || h.endsWith(`.${s}`));
+  const fits = (u: string) => { const h = hostOf(u); return (!avoid.length || !on(h, avoid)) && (!only.length || on(h, only)); };
 
-  // A run that was handed out and never reported back (tab closed, browser quit) must not block the queue.
+  // A run that was handed out and never reported back (tab closed, browser quit) must not block the queue. The ones
+  // the extension says it is still working on are not lost, however long they take.
   await db.update(R).set({ state: "failed", reason: "Autopilot lost track of this tab", updatedAt: new Date() })
-    .where(and(eq(R.userId, user.id), eq(R.state, "running"), lt(R.updatedAt, new Date(Date.now() - 10 * 60_000))));
+    .where(and(eq(R.userId, user.id), eq(R.state, "running"), lt(R.updatedAt, new Date(Date.now() - 10 * 60_000)), ...(busy.length ? [notInArray(R.id, busy)] : [])));
 
   const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
   const [{ n: doneToday }] = await db.select({ n: sql<number>`count(*)::int` }).from(R)
     .where(and(eq(R.userId, user.id), sql`${R.state} in ('submitted','ready')`, gte(R.updatedAt, dayStart)));
-  if (doneToday >= user.autopilot.dailyCap) return { run: null, reason: `Daily cap of ${user.autopilot.dailyCap} reached`, settings: user.autopilot };
+  // The owner's account has no daily cap (owner's decision, 8 Nov 2026); everyone else keeps theirs.
+  if (!isOwner(user.email) && doneToday >= user.autopilot.dailyCap) return { run: null, reason: `Daily cap of ${user.autopilot.dailyCap} reached`, settings: user.autopilot };
 
   // Last line of defence: a queued run for an employer the person has since excluded is skipped, not opened.
   const blocked = companyExcluder(user.profile.preferences.excludeCompanies);
@@ -31,8 +45,11 @@ export const POST = ext(async (user, req) => {
   const past = await pastFor(user.id);
   let next: typeof R.$inferSelect | undefined;
   let fit: number | null = null;
+  let passedOver = false;
   for (;;) {
-    [next] = await db.select().from(R).where(and(eq(R.userId, user.id), eq(R.state, "queued"))).orderBy(asc(R.createdAt)).limit(1);
+    const head = await db.select().from(R).where(and(eq(R.userId, user.id), eq(R.state, "queued"))).orderBy(asc(R.createdAt)).limit(200);
+    next = head.find((r) => fits(r.url));
+    passedOver = head.length > 0 && !next;
     if (!next) break;
     const practice = next.jobId.startsWith("practice:");
     const why = !practice && blocked(next.company) ? "This employer is on your excluded list" : null;
@@ -42,7 +59,8 @@ export const POST = ext(async (user, req) => {
     if (!guard) break;
     await db.update(R).set({ state: "skipped", reason: guard, updatedAt: new Date() }).where(eq(R.id, next.id));
   }
-  if (!next) return { run: null, reason: "Queue is empty", settings: user.autopilot };
+  // `waiting`: there is more in the queue, just none for the lane that asked.
+  if (!next) return { run: null, reason: passedOver ? "Nothing for this lane yet" : "Queue is empty", waiting: passedOver || undefined, settings: user.autopilot };
   await db.update(R).set({ state: "running", reason: "", updatedAt: new Date() }).where(eq(R.id, next.id));
   // Practice postings live in this app and are stored as paths.
   const url = next.url.startsWith("/") ? `${origin}${next.url}` : next.url;

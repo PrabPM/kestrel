@@ -58,6 +58,16 @@ const HONEYPOT = /leave (this|the)( field)? (blank|empty)|do not fill|don'?t fil
 /** Cookie banners and preference centres: their switches are consents to tracking, never part of an application. */
 const COOKIE_UI = "#onetrust-consent-sdk, [id*='onetrust' i], [class*='onetrust' i], [id*='cookie' i], [class*='cookie' i], [id*='consent-manager' i], [class*='consent-manager' i], [id*='truste' i]";
 
+/** iCIMS's own dropdown: a link standing in for a hidden <select> (filled by drivers.ts). */
+export const ICIMS_DROPDOWN = "a.dropdown-select[id$='_icimsDropdown']";
+
+/**
+ * Workday's account form, still in the page but hidden under the step that follows it. Its ticked consent box was
+ * reported as the only field of My Information in five stuck runs (8 Nov 2026): it is not the step's.
+ */
+const ACCOUNT_FORM = "[data-automation-id='signInContent'], [data-automation-id='createAccountCheckbox']";
+const accountLeftover = (el: HTMLElement) => !!el.closest(ACCOUNT_FORM) && isHidden(el);
+
 function inChrome(el: Element): boolean {
   if (el.closest(CHROME)) return true;
   // The site's language picker, wherever it sits.
@@ -490,7 +500,7 @@ export function discoverFields(root: ParentNode): Field[] {
   const fields: Field[] = [];
   const consumed = new Set<Element>();
   const secCache = new Map<Element, Field["section"]>();
-  const usable = (el: HTMLElement) => !consumed.has(el) && !inOwnUi(el) && !(el as HTMLInputElement).disabled && !inChrome(el);
+  const usable = (el: HTMLElement) => !consumed.has(el) && !inOwnUi(el) && !(el as HTMLInputElement).disabled && !inChrome(el) && !accountLeftover(el);
 
   // 1. Workday date widgets: one logical field made of month / day / year inputs.
   for (const wrap of deepQueryAll(root, "[data-automation-id='dateInputWrapper'], [data-automation-id^='formField-']")) {
@@ -525,6 +535,16 @@ export function discoverFields(root: ParentNode): Field[] {
     if (twin?.tagName === "INPUT" && !twin.name && !twin.id && !twin.getAttribute("aria-label") && !twin.placeholder) consumed.add(twin);
     const container = btn.closest("[data-automation-id^='formField-']") as HTMLElement | null;
     const label = cleanLabel(text(container?.querySelector("label, legend") ?? null) || controlLabel(btn));
+    // iCIMS's dropdown (drivers.ts): its list's search box is part of it, not a question ("— Type to Search —", IDEMIA,
+    // 8 Nov 2026); a list kept whole in its hidden <select> gives its rows from there.
+    if (btn.matches(ICIMS_DROPDOWN)) {
+      btn.nextElementSibling?.querySelectorAll<HTMLElement>("input").forEach((i) => consumed.add(i));
+      const native = btn.ownerDocument.getElementById(btn.id.replace(/_icimsDropdown$/, "")) as HTMLSelectElement | null;
+      const options = native?.tagName === "SELECT" ? Array.from(native.options).map((o) => cleanLabel(o.textContent || "")) : [];
+      if (native) consumed.add(native);
+      fields.push(make("listbox_button", btn, label, { required: isRequired(btn, label, container), ...(options.length > 1 ? { options } : {}) }, secCache));
+      continue;
+    }
     fields.push(make("listbox_button", btn, label, { required: isRequired(btn, label, container) }, secCache));
   }
 

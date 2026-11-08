@@ -7,6 +7,8 @@ echo "Node $(node -v)"
 if [ ! -d node_modules ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then
   npm install --no-audit --no-fund || { echo "npm install failed"; read; exit 1; }
 fi
+# A fresh copy has no settings: start from the owner's (no keys in them; add yours to apps/web/.env.local).
+[ -f apps/web/.env.local ] || cp apps/web/.env.owner.example apps/web/.env.local
 npm run build:ext || { echo "Extension build failed"; read; exit 1; }
 npm run build:cli >/dev/null 2>&1 || echo "Note: the command line (packages/cli) did not build; the app still runs."
 npm run dev &

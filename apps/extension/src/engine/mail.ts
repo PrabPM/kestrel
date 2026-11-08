@@ -202,6 +202,21 @@ export function describe(m: MailMessage): { kind: "link"; host: string } | { kin
   return r.v.kind === "link" ? { kind: "link", host: new URL(r.v.url).hostname } : { kind: "code", hint: `${"•".repeat(Math.max(0, r.v.code.length - 2))}${r.v.code.slice(-2)}` };
 }
 
+/**
+ * Workday's activation link carries the application it was made for (`?redirect=/en-US/<site>/job/…/apply/…`), and
+ * after the account is confirmed the site goes on there. An email from an earlier run on the same site (a day's
+ * mail is looked through) would lead to that run's job: on an application page, the link is pointed at the
+ * application on screen instead. Only the path changes, on this same site; any other link is left as it is.
+ */
+export function aimLink(url: string, here: string): string {
+  try {
+    const u = new URL(url), h = new URL(here);
+    if (u.origin !== h.origin || !u.searchParams.has("redirect") || !/\/job\/.+\/apply(\/|$)/.test(h.pathname)) return url;
+    u.searchParams.set("redirect", `${h.pathname}${h.search}`);
+    return u.toString();
+  } catch { return url; }
+}
+
 /** Is `url` one the page on `host` may be sent to? The same site, and an address that confirms something. */
 export function safeVerificationLink(url: string, host: string): boolean {
   try {
