@@ -31,6 +31,20 @@ async function show(f: Front): Promise<boolean | null> {
 }
 
 /**
+ * Runs `work` with the tab in front (once Chrome draws it, or after 3 s), then gives the window back. Where the tab cannot
+ * come forward, `work` runs where it is.
+ */
+export async function inFront<T>(f: Front, work: () => Promise<T>): Promise<T> {
+  if (!(await f.ask(true))) return work();
+  try {
+    await waitFor(() => !f.hidden(), 3000, 100);
+    return await work();
+  } finally {
+    await f.ask(false);
+  }
+}
+
+/**
  * Waits for `ready` where the tab is; if it has not come and Chrome is not drawing the tab, brings the tab forward,
  * waits there (then lets `after` run, still in front: the rest of the step drawing), and gives the window back.
  */
