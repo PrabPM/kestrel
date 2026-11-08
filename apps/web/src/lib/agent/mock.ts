@@ -1,4 +1,4 @@
-import { classifyField, emptyProfile, SENSITIVE_KEYS, type AgentField, type Profile } from "@kestrel/shared";
+import { classifyField, emptyProfile, questionCurrency, SENSITIVE_KEYS, type AgentField, type Profile } from "@kestrel/shared";
 import { estimateYears } from "../jobs/match";
 import { termsIn } from "../jobs/lexicon";
 import { mockDraft, yearsSubject } from "../llm/mock";
@@ -207,6 +207,15 @@ function recordAnswer(f: AgentField, p: Profile, job: { title?: string; company?
   const options = (f.options ?? []).filter((o) => o.trim());
   const l = f.label;
   const b0 = p.basics;
+  // "Salary Currency" as a list of currencies (NCR, Workday, 8 Nov 2026): the one the candidate's pay expectation is in.
+  if (options.length >= 2 && /\bcurrency\b/i.test(l) && !/\b(current|previous|last|prior|most recent)\b/i.test(l)) {
+    const want = (p.extras?.salaryCurrency || "USD").toUpperCase().replace(/[^A-Z]/g, "") || "USD";
+    const coded = options.filter((o) => new RegExp(`\\b${want}\\b`, "i").test(o));
+    const rows = coded.length ? coded : options.filter((o) => questionCurrency(o) === want);
+    // "Hong Kong Dollar" is dollars too: the US one says so.
+    const one = want === "USD" && rows.length > 1 ? rows.filter((o) => /\bu\.?s\.?\b|united states|american/i.test(o)) : rows;
+    if (one.length === 1) return one[0];
+  }
   // "Please confirm your 10-digit mobile phone number (without the country code) using numeric values only" (Walmart,
   // 8 Nov 2026): the profile's number, digits only. Too long a label for the filler's phone rule.
   if (!options.length && /\byour\b.{0,40}\b(mobile|cell(ular)?|phone|telephone)( phone)? number\b/i.test(l) && /\b(confirm|re-?enter|verify|enter|provide)\b/i.test(l) && !/\b(reference|referee|referr\w*|manager|supervisor|emergency|recruiter|their|his|her)\b/i.test(l) && /\d/.test(b0?.phone ?? "")) {
