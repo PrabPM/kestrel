@@ -62,8 +62,14 @@ function comboShell(input: HTMLElement): HTMLElement {
   );
 }
 
-export function readValue(f: Field): string {
+/**
+ * What the control shows as chosen ("" for nothing). `chosen`: the row just picked. A real row that reads like a placeholder
+ * ("N/A", "None") is the answer once it was picked: the Federal Reserve's "…do you recall your work email…?" offers Yes / No /
+ * N/A, and its N/A was picked, read back as no answer, and reported "Could not select" (Workday, 8 Nov 2026).
+ */
+export function readValue(f: Field, chosen?: string): string {
   const el = f.el as HTMLInputElement;
+  const picked = (t: string) => !!chosen && t.replace(/\s+/g, " ").trim().toLowerCase() === chosen.replace(/\s+/g, " ").trim().toLowerCase();
   switch (f.kind) {
     case "text":
     case "textarea":
@@ -71,7 +77,8 @@ export function readValue(f: Field): string {
     case "select": {
       const sel = f.el as unknown as HTMLSelectElement;
       const opt = sel.options[sel.selectedIndex];
-      if (!opt || !opt.value || isPlaceholder((opt.textContent || "").trim())) return "";
+      // The empty row is the one with no value, or a first row worded like one ("Select…"); an "N/A" or "None" further down is an answer.
+      if (!opt || !opt.value || (sel.selectedIndex === 0 && isPlaceholder((opt.textContent || "").trim()))) return "";
       return (opt.textContent || "").trim();
     }
     case "radio": {
@@ -89,12 +96,12 @@ export function readValue(f: Field): string {
       const shell = comboShell(el);
       const shown = shell.querySelector("[class*='single-value' i], [class*='singleValue' i], [class*='multi-value__label' i], [class*='multiValue' i]");
       const t = shown ? text(shown) : (el.value || "").trim();
-      return isPlaceholder(t) && !el.value ? "" : t;
+      return isPlaceholder(t) && !el.value && !picked(t) ? "" : t;
     }
     case "listbox_button": {
       // Some kits keep the list inside the control (react-widgets): read what is chosen, never the rows.
       const t = el.querySelector("[role='listbox']") ? textOutside(el, "[role='listbox'], [class*='popup' i]") : text(el);
-      return isPlaceholder(t) ? "" : t;
+      return isPlaceholder(t) && !picked(t) ? "" : t;
     }
     case "multiselect": {
       // Most specific first: the label node, else the chip, else the list row.
@@ -530,12 +537,12 @@ async function writeCombobox(f: Field, key: FieldKey, value: string): Promise<Wr
   click(opts[idx]);
   notePlace(key, chosen);
   await sleep(80);
-  const shown = readValue(f);
+  const shown = readValue(f, chosen);
   if (shown) return { ok: true, shown };
   // Some kits commit on Enter rather than click.
   press(input, "Enter");
   await sleep(80);
-  return readValue(f) ? { ok: true, shown: readValue(f) } : fail(`Could not select "${chosen}"`);
+  return readValue(f, chosen) ? { ok: true, shown: readValue(f, chosen) } : fail(`Could not select "${chosen}"`);
 }
 
 /** The same choice made through the component's own handler, for a menu that will not open here. */
@@ -585,7 +592,7 @@ async function writeIcimsDropdown(f: Field, key: FieldKey, value: string): Promi
   if (idx < 0) { note(btn, "no match", opts); shut(); return fail("No option matches your saved answer", true, opts.map((o) => text(o))); }
   const chosen = text(opts[idx]);
   click(opts[idx]);
-  const shown = await waitFor(() => readValue(f), 1500);
+  const shown = await waitFor(() => readValue(f, chosen), 1500);
   shut();
   return shown ? { ok: true, shown } : fail(`Could not select "${chosen}"`);
 }
@@ -618,7 +625,7 @@ async function writeListboxButton(f: Field, key: FieldKey, value: string, bridge
   if (idx < 0) { note(btn, "no match", opts); closePopup(btn); return fail("No option matches your saved answer", true, opts.map((o) => text(o))); }
   const chosen = text(opts[idx]);
   click(opts[idx]);
-  const shown = await waitFor(() => readValue(f), 800);
+  const shown = await waitFor(() => readValue(f, chosen), 800);
   return shown ? { ok: true, shown } : fail(`Could not select "${chosen}"`);
 }
 
@@ -919,7 +926,7 @@ async function writeChoiceOnce(f: Field, key: FieldKey, value: string, bridge?: 
     case "select": {
       const sel = f.el as unknown as HTMLSelectElement;
       // Never "match" the placeholder row.
-      const usable = f.options.map((o, i) => (isPlaceholder(o) || !sel.options[i].value ? "" : o));
+      const usable = f.options.map((o, i) => ((i === 0 && isPlaceholder(o)) || !sel.options[i].value ? "" : o));
       const idx = matchOption(key, value, usable);
       if (idx < 0) return fail("No option matches your saved answer", true);
       focus(sel);
