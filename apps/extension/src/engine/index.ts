@@ -1,6 +1,6 @@
 import {
-  AI_ATTESTATION, KEY_LABELS, MEMORY_AUTO, SENSITIVE_KEYS, bestMemoryMatch, classifyByOptions, classifyField, classifySectionField, displayValue,
-  interviewAiPolicy, matchOption, parseYearMonth, pickLocationOption, resolveChoice, resolveFor, resolveSectionValue, resolveValue, residenceAnswer, salaryAnswer, stateCode,
+  AI_ATTESTATION, EXPORT_STATUS_LIST, KEY_LABELS, MEMORY_AUTO, SENSITIVE_KEYS, bestMemoryMatch, classifyByOptions, classifyField, classifySectionField, displayValue,
+  exportControlRow, interviewAiPolicy, matchOption, parseYearMonth, pickLocationOption, resolveChoice, resolveFor, resolveSectionValue, resolveValue, residenceAnswer, salaryAnswer, stateCode,
   type FieldKey, type FillStats, type Profile, type SavedAnswer,
 } from "@kestrel/shared";
 import { detectAts, type AtsId, type AtsInfo } from "./ats";
@@ -204,6 +204,9 @@ function classify(f: Field, soleFile: boolean, ats: AtsId): { key: FieldKey; why
     if (sk && !DEMOGRAPHIC.has(classifyField({ label: f.label }).key)) return { key: sk, index: f.section.index };
   }
   if (specifiesHowHeard(f)) return { key: "how_heard", index: 0 };
+  // Workday's Terms and Conditions tick box (its field "acceptTermsAndAgreements" on Voluntary Disclosures), whatever the
+  // tenant labels it: GSK's "Please select the tick box to continue.", Travelers' "You must AGREE to proceed." (8 Nov 2026).
+  if (ats === "workday" && f.kind === "checkbox" && (/acceptTermsAndAgreements/i.test(`${f.id ?? ""} ${f.name ?? ""}`) || f.el.closest("[data-automation-id='formField-acceptTermsAndAgreements']"))) return { key: "acknowledgement", index: 0 };
   const c = classifyField({ label: f.label, name: f.name, id: f.id, autocomplete: f.autocomplete, type: f.inputType, choice: CHOICE_KINDS.has(f.kind) || f.kind === "checkbox" || f.kind === "checkbox_group", options: f.options });
   if (CHOICE_KINDS.has(f.kind) && (c.key === "custom" || c.key === "phone" || c.key === "country") && looksLikeDialCodes(f)) return { key: "phone_country", index: 0 };
   if (f.section && PERSONAL_KEYS.has(c.key)) return { key: "custom", index: 0 };
@@ -325,7 +328,21 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
   // ---- questions that are never ours to answer ----------------------------
   if (key === "restricted") {
     const cur = readValue(f);
-    return cur ? done("kept", { value: cur }) : done("needs_you", { reason: `${why ?? "Sensitive"} — Kestrel never fills this` });
+    if (cur) return done("kept", { value: cur });
+    // An export-control status list (NGC's "For purposes of complying with Federal Export Control laws, please select one of
+    // the following", 8 Nov 2026) has one row a citizen's record settles: the one stating U.S. citizenship. Its rows show only
+    // once it is opened. Nothing else on it, and nothing else of this kind, is ever chosen.
+    if (write && why === "Clearance / export control" && CHOICE_KINDS.has(f.kind) && f.kind !== "multiselect" && EXPORT_STATUS_LIST.test(f.label) && profile.eligibility.usCitizen === "yes") {
+      let rows = f.options.filter((o) => o.trim());
+      if (!rows.length) { const peek = await writeChoice(f, "custom", " ", bridge).catch(() => null); rows = peek && !peek.ok ? peek.options ?? [] : []; }
+      const at = exportControlRow(f.label, rows, profile);
+      if (at >= 0) {
+        const r = await writeChoice(f, "custom", rows[at], bridge);
+        if (r.ok) return done("filled", { value: r.shown, source: "profile" });
+      }
+      if (rows.length && !item.options?.length) item.options = rows;
+    }
+    return done("needs_you", { reason: `${why ?? "Sensitive"} — Kestrel never fills this` });
   }
 
   let current = readValue(f);
@@ -615,7 +632,17 @@ async function custom(f: Field, item: ReportItem, input: EngineInput, why?: stri
   if (!hit) {
     item.status = "unanswered";
     if (item.key !== "custom") item.reason = why ?? "Not in your profile yet";
+    const probed = !item.options?.length;
     await peekRows();
+    // Rows that say what the list asks, as classify() reads them when they are on the page from the start: Recar's and
+    // Thyssenkrupp's "You answered 'Yes' to the previous question. Please choose the answer below…" offers "I have an active
+    // temporary work permit" / "I am authorized to work permanently in the country", shown only once opened (8 Nov 2026).
+    const asks = probed && item.options?.length ? classifyByOptions(item.options.filter((o) => o.trim() && !/^select one$/i.test(o.trim()))) : null;
+    const want = asks ? resolveFor(asks, f.label, input.profile) : null;
+    if (asks && want?.kind === "value") {
+      const r = await writeChoice(f, asks, want.value, input.bridge);
+      if (r.ok) return Object.assign(item, { key: asks, sensitive: SENSITIVE_KEYS.has(asks), status: "filled" as Status, value: r.shown, source: "profile" as const, reason: undefined });
+    }
     return item;
   }
   const answer = hit.item.answer;
