@@ -161,7 +161,7 @@ function runServerTool(call: ToolCall, rec: Record_, s: Session, job: AgentStepR
   }
   if (call.name === "find_saved_answer") {
     const q = String(call.args.question ?? "").trim();
-    const hit = q ? bestMemoryMatch(q, job.company, rec.answers) : null;
+    const hit = q ? bestMemoryMatch(q, job.company, rec.answers, job.aliases) : null;
     if (!hit) return "No saved answer to a similar question.";
     s.evidence += `\n${hit.item.answer}`;
     const other = hit.item.company && !hit.forThisCompany ? ` It was written for ${hit.item.company}: adapt it, do not name that employer.` : "";

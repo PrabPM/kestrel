@@ -174,6 +174,14 @@ function main() {
     return (resume = new File([bytes], r.data.filename, { type: r.data.mime }));
   }
 
+  /** The employer Autopilot is applying to, as its queue names it: the surest name there is. */
+  let apCompany = "";
+  /**
+   * The employer's other names, beside the one the page gives first: the queue's, and the rest the page shows. Answers the
+   * candidate saved under any of them are this employer's (Evercommerce's two essays were left unused because the page
+   * calls it "EverCommerce Solutions Inc.", 8 Nov 2026).
+   */
+  const companyAliases = () => [apCompany, ...(state.job.aliases ?? [])].filter((c, i, all) => c && c.toLowerCase() !== state.job.company.toLowerCase() && all.indexOf(c) === i);
   /** Fields the site refused on the last press, to be entered afresh on the next fill (see refusedFields). */
   let redo: string[] = [];
   async function fill(asked = false) {
@@ -186,7 +194,7 @@ function main() {
     try {
       state.job = extractJobMeta(document, ats);
       const report = await runAutofill({
-        doc: document, profile: state.boot!.profile, answers: state.boot!.answers, company: state.job.company, jobLocation: state.job.location,
+        doc: document, profile: state.boot!.profile, answers: state.boot!.answers, company: state.job.company, companyAliases: companyAliases(), jobLocation: state.job.location,
         resume: await getResume(), bridge: br, onItem: mark, redo: redo.length ? redo : undefined,
       });
       redo = [];
@@ -375,8 +383,6 @@ function main() {
   const OTP_BLOCK = "kestrel:otpBlocked";
   const OTP_ASKED = "kestrel:otpAsked";
   const normCode = (c: string) => c.replace(/[\s-]+/g, "").toLowerCase();
-  /** The employer Autopilot is applying to, as its queue names it: the surest name there is. */
-  let apCompany = "";
   /** Page words that name no one ("Confirm your identity", "Careers"): as a company name they would match every code email. */
   const GENERIC_HINT = /^(confirm|verify|verification|identity|your|the|an?|email|e-mail|code|security|enter|submit|apply|application|applications|job|jobs|careers?|home|sign|in|up|account|create|candidate|portal|search|for|to|of|and|my|information|experience|review|thank|you|welcome|step|page|back|next|continue|opportunities|join|our|team|talent|community|open|positions?|roles?|now|here|privacy|policy|terms|cookie|settings|menu|english)$/i;
   /** The employer's names: the queue's first, then what the page says (title, og:title, logo, "application to X"). */
@@ -886,7 +892,7 @@ function main() {
           sensitive: i.sensitive || undefined, consent: i.key === "acknowledgement" || undefined,
         })),
       };
-      const res = await send({ type: "agent:step", payload: { session, job: { title: state.job.title, company: state.job.company, description: state.job.description, url: state.job.url }, observation, results, allowConsent, application } });
+      const res = await send({ type: "agent:step", payload: { session, job: { title: state.job.title, company: state.job.company, aliases: companyAliases(), description: state.job.description, url: state.job.url }, observation, results, allowConsent, application } });
       if (!res.ok) { record({ event: "agent", error: res.error }); return `The agent stopped: ${res.error}`; }
       const out = res.data;
       session = out.session;
@@ -919,7 +925,7 @@ function main() {
       await sleep(300); // dependent questions appear once an answer is in
       if (state.report === report) {
         // Fields that appeared because of an answer join the report, as the built-in filler sees them.
-        const again = await runAutofill({ doc: document, profile: state.boot!.profile, answers: state.boot!.answers, company: state.job.company, jobLocation: state.job.location, bridge: br, write: false }).catch(() => null);
+        const again = await runAutofill({ doc: document, profile: state.boot!.profile, answers: state.boot!.answers, company: state.job.company, companyAliases: companyAliases(), jobLocation: state.job.location, bridge: br, write: false }).catch(() => null);
         for (const it of again?.items ?? []) if (!report.items.some((i) => i.uid === it.uid)) report.items.push(it);
       }
     }
