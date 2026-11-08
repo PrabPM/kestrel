@@ -467,6 +467,9 @@ export function sectionKind(heading: string): SectionKind | null {
   // A block is named in a few words ("Work Experience 2"). A question that only mentions employment
   // ("Are you subject to a non-compete…?", with a paragraph of policy) is not a block heading.
   if (h.length > 60 || /\?/.test(heading)) return null;
+  // "Equal Employment Opportunity", "Voluntary Self-Identification": a block of the candidate's own, not of their work history.
+  // Taken as one, "Select your ethnicity:" was read as a job's city (ethni-city, Acxiom, 8 Nov 2026).
+  if (/equal (employment )?opportunit|\beeo\b|self[- ]?identif|voluntary|disclosure|diversity|demographic/.test(h)) return null;
   if (/work experience|employment|professional experience|work history|^experience\b|job history/.test(h)) return "experience";
   if (/education|academic|school/.test(h)) return "education";
   return null;
@@ -477,9 +480,10 @@ const SECTION_RULES: Record<SectionKind, Array<{ key: FieldKey; re: RegExp }>> =
     { key: "exp_current", re: /current(ly)? (work|employ)|i (currently )?work here|(current|present) (job|position|role|employer)|still (work|employ)/ },
     { key: "exp_title", re: /job title|\btitle\b|position|\brole\b(?! description)/ },
     { key: "exp_company", re: /company|employer|organi[sz]ation/ },
-    { key: "exp_location", re: /location|city/ },
-    { key: "exp_start", re: /^from\b|start/ },
-    { key: "exp_end", re: /^to\b|end/ },
+    // Whole words: "ethnicity" holds "city", "gender" holds "end".
+    { key: "exp_location", re: /location|\bcity\b/ },
+    { key: "exp_start", re: /^from\b|\bstart/ },
+    { key: "exp_end", re: /^to\b|\bend(ed|ing)?\b/ },
     { key: "exp_description", re: /description|responsibilit|duties|summary|accomplishment/ },
   ],
   education: [
@@ -487,8 +491,8 @@ const SECTION_RULES: Record<SectionKind, Array<{ key: FieldKey; re: RegExp }>> =
     { key: "edu_degree", re: /degree|qualification|level/ },
     { key: "edu_field", re: /field of study|major|discipline|area of study|concentration/ },
     { key: "edu_gpa", re: /gpa|g\.p\.a|grade|overall result/ },
-    { key: "edu_start", re: /^from\b|start|first year/ },
-    { key: "edu_end", re: /^to\b|end|graduat|last year/ },
+    { key: "edu_start", re: /^from\b|\bstart|first year/ },
+    { key: "edu_end", re: /^to\b|\bend(ed|ing)?\b|graduat|last year/ },
   ],
 };
 
