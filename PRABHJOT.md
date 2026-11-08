@@ -150,7 +150,7 @@ Each stopped run on the Autopilot page shows its reason, its receipt (expand it)
 | **Greenhouse** | No | Fills and submits. | At Submit, Greenhouse may email a security code: press **Enter the code** (section 5). |
 | **Lever** | No | Fills and submits. | None noted. |
 | **Ashby** | No | Fills and submits, and recognises Ashby's thank-you screen. | None noted. |
-| **SmartRecruiters** | Yes | Presses Apply once and fills. | **Known issue, not fixed:** on the newer "oneclick-ui" form (Sportradar, Mirantis, Versant), the City list shows blank rows, and phone country code, country and résumé upload fail. Finish these by hand for now. |
+| **SmartRecruiters** | Yes | Presses Apply once and fills, in a tab of its own. On the newer "oneclick-ui" form it fills City, phone country code and the résumé, and finds the Next inside its components. | Its Next moves on only in a tab Chrome is drawing: keep the Chrome window on screen (not covered by another window) while these run. |
 | **SuccessFactors, ADP, UKG, Taleo** | Usually | Creates or signs in, then fills. | These have run less often. Watch the first few. |
 | **Smaller systems** (Workable, Rippling, BambooHR, Jobvite, Recruitee, Breezy, JazzHR, Teamtailor, Personio, Paylocity, Dayforce) | Mostly no | Fill and submit. | BambooHR lists open only on a drawn tab, and Kestrel brings the tab forward for them. |
 
@@ -173,37 +173,51 @@ Open questions (essays, "why us", years with a tool, yes/no questions your profi
 - **With a Claude key:** in `apps/web/.env.local`, set `KESTREL_AGENT=anthropic` and add `ANTHROPIC_API_KEY=…`. Never commit the key. The model is already set to `KESTREL_MODEL=claude-haiku-5-5`. Restart Kestrel afterwards.
 - On the Autopilot page, **AI fills everything, A to Z** shows which model is answering.
 
-## 9. Where things stand (8 November 2026)
+## 9. Where things stand (8 November 2026, evening)
 
-**143 applications submitted.**
+**145 applications submitted** (Muon Space and Defense Unicorns today, after 143).
 
 **Waiting on you:**
 
-- **Older password: 30 applications.** Sites where an account already existed under another password, including Thyssenkrupp, Guidewire and Santander. Save it under **Older password** (section 2, step 7) and retry them.
-- **Cover letters:** FUJIFILM, Emerson and Sinclair require one.
+- **Keep the Chrome window on screen during rounds.** Chrome stops drawing a window that another window covers. Workday and SmartRecruiters forms do not move on in a page Chrome is not drawing. Sportradar, Mirantis and Versant (SmartRecruiters) are filled and stop at Next for this reason, and the two GHR runs (Workday) need it too. Put Chrome beside the Claude app, or on a screen of its own, then press **Try again** on them.
+- **Older password: 38 applications.** Sites where an account already existed under another password, including Santander, Thyssenkrupp, Guidewire, CME Group, MSK, Ensemble, HP and UMB. Save it under **Older password** (section 2, step 7) and retry them.
+- **Greenhouse security codes** (press **Enter the code**, section 5): LeoLabs (2), impact.com, Remodel Health, FourKites, Katalyst and Insurify.
+- **Submit was pressed, but no confirmation was recognised.** Look for the employer's email before applying again: InterSystems, Questanalytics, EXA, Mercor, Clasp Group, Toast, Zoox, Runpod, Openloop Health, Flint, Embedding VC and Bjak.
+- **Your résumé header:** it reads "Prabhjot S. A." with the older number (404) 464-6692. Oracle fills its form from the résumé, so **Photon was submitted as "Prabhjot A" with that number.** Kestrel now enters your name and phone again from your Profile when a form holds something else. Consider updating the résumé file itself.
+- **Cover letters:** FUJIFILM, Emerson, Sinclair and Hilton require one.
+- **Race lists with no way to decline:** ADI, GCI and Nokia (Oracle, which reports only "issues to fix"), Subaru (also gender, and it would not keep Postal Code, City and State) and ABC Fitness. Tell Kestrel what to choose, or finish these by hand.
+- **iCIMS, CAPTRUST and Urban Outfitters:** the profile step comes back after each submit. It asks for an account password and has an hCaptcha. Finish these by hand.
+- **Sign-ins and identity checks:** Navitus (sign in at `login.icims.com`), Ford (identity check), Medtronic ("Invalid Token"), Mercury and Emerson.
 - **Questions only you can answer:**
   - CSI: customer waiver.
   - Caris: prior offer, engagements, ownership, essential functions.
   - Hitachi: essential functions.
   - Frost Bank: bond, pending charges, salary history.
-  - Northrop: debarment and the False Claims Act. Citizenship is now answered.
+  - Northrop: debarment and the False Claims Act.
   - Boeing: years with each tool.
   - Abbott and J&J: health-care-professional questions.
   - Envista: years in IT.
   - Commerce Bank: reason for leaving each job.
   - Chamberlain: minimum experience in PM, engineering or product-owner roles.
-  - Goldman: Kestrel now answers "Name of Latest Employer" with WebMD. If the list has no WebMD row, choose "Other" and type WebMD.
-  - Emerson: its identity page.
+  - Goldman: "Name of Latest Employer" has no WebMD row. Choose "Other" and type WebMD.
+  - J&J and H&R Block: your proficiency in English and in Hindi.
+  - Westlake: "How did you hear" offers only "Advertising" and "Recruiter".
+  - Prosper: an unlabelled required "Yes" box.
+  - AZ Blue: relationship and board questions.
+  - HP: the export-control question (only its preamble shows).
+  - Cohesity: citizenship or permanent residency in a list of nations Kestrel cannot see.
+  - Iceye: every country where you hold a right to permanent residency.
+  - TRM Labs: seniority level, remote-work years, whether you had heard of TRM, and how you found the job. Its second-citizenship question is now answered (None).
+  - RevenueCat, Netic, Life.Church, Wonderschool, USAFacts, Surge AI and Perplexity: open-ended questions or exercises.
   - ICE: press Submit Profile, then do the hCaptcha.
-- **Answered today, no longer waiting** (now in your Profile): regulatory history (none), citizenship (U.S. only), non-compete (none), languages (English, Hindi), latest employer (WebMD). Baldwin and Barclays were then submitted. Santander's site turned down the sign-in, so it waits for the older password. Goldman's list has no WebMD row (see above).
-- **Still yours after today's answers:** your proficiency in English and in Hindi (J&J and H&R Block ask), Northrop's debarment and False Claims Act questions, and whether you are a licensed health-care professional (Abbott, J&J).
 - **Confirm three answers Kestrel gave:**
   - **Northrop:** "Have you ever held a security clearance?" → No.
   - **Boeing:** "experience with data and metrics reports" → Yes, from your merchant dashboards and MIS work.
   - **J&J:** relevant years → 5, but your saved Synechron answer says 4.
-- **Don't re-run:** Tempus (most likely submitted already) and Flutter (Candidate Home already lists an application).
-- **Follow-up, not built yet:** the SmartRecruiters oneclick-ui form (section 6).
-- **When you're done:** revoke the "Claude session monitor (8 Nov)" tokens on the **Connect** page. They were made for today's monitoring.
+- **Five saved answers to delete** (Answers page): "Address 2", "Address 3", "Address Line 2", "Address line 3" and "Home Address - Line 2" each hold your whole address. Kestrel no longer uses them for a later address line, but they are wrong.
+- **IDEMIA** (iCIMS) ran 25 minutes twice without finishing. Finish it by hand.
+- **Don't re-run:** Tempus (most likely submitted already), Flutter (Candidate Home already lists an application) and NCR "Agentic Commerce" (3 applications to NCR in 30 days).
+- **When you're done:** revoke the "Claude session monitor (8 Nov)" and "Claude session monitor (8 Nov, evening)" tokens on the **Connect** page. They were made for today's monitoring.
 
 ## 10. Updating Kestrel
 
