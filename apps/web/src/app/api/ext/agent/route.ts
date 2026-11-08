@@ -28,13 +28,18 @@ export const POST = ext(async (user, req): Promise<AgentStepResponse> => {
     await spend(user, "agent", 1, application);
   }
 
-  // An application's own pages (Workday's /apply/…) rarely show the posting: an Autopilot run's job has it.
-  if (!body.session && (body.job?.description ?? "").trim().length < 200 && application.startsWith("run:")) {
+  const aliases = (Array.isArray(body.job?.aliases) ? body.job.aliases : []).filter((a): a is string => typeof a === "string" && !!a.trim()).map((a) => a.trim().slice(0, 120)).slice(0, 6);
+  body.job = { ...body.job, aliases };
+  if (application.startsWith("run:")) {
     const db = await getDb();
     const [row] = await db.select({ title: schema.jobs.title, company: schema.jobs.company, description: schema.jobs.description })
       .from(schema.autopilotRuns).innerJoin(schema.jobs, eq(schema.jobs.id, schema.autopilotRuns.jobId))
       .where(and(eq(schema.autopilotRuns.id, application.slice(4)), eq(schema.autopilotRuns.userId, user.id))).limit(1).catch(() => []);
-    if (row?.description) body.job = { ...body.job, title: body.job?.title || row.title, company: body.job?.company || row.company, description: row.description };
+    // The queue's name for the employer is one of its names, whatever the page calls it: answers the candidate saved
+    // for this run are kept under it (Evercommerce, whose page says "EverCommerce Solutions Inc.", 8 Nov 2026).
+    if (row?.company && row.company !== body.job.company && !aliases.includes(row.company)) aliases.push(row.company);
+    // An application's own pages (Workday's /apply/…) rarely show the posting: an Autopilot run's job has it.
+    if (!body.session && (body.job.description ?? "").trim().length < 200 && row?.description) body.job = { ...body.job, title: body.job.title || row.title, company: body.job.company || row.company, description: row.description };
   }
   const work = agentStep(user, { ...body, observation: { ...body.observation, fields: body.observation.fields.slice(0, 120) } }, who);
   const quick = await Promise.race([work.then((r) => ({ r }), (e: unknown) => ({ e })), new Promise<null>((r) => setTimeout(() => r(null), 2000))]);

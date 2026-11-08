@@ -4,6 +4,11 @@ import type { AtsInfo } from "./ats";
 export interface JobMeta {
   title: string;
   company: string;
+  /**
+   * Every other name the page gives the employer: a Workday posting's tenant ("Evercommerce") beside its legal name
+   * ("EverCommerce Solutions Inc."). Answers saved under any of them are this employer's.
+   */
+  aliases?: string[];
   location: string;
   /** Plain-text description, capped; used as context for AI drafts. */
   description: string;
@@ -155,10 +160,13 @@ export function extractJobMeta(doc: Document, ats: AtsInfo): JobMeta {
       title = first("h1");
   }
 
+  const site = first("meta[property='og:site_name']") || doc.querySelector("meta[property='og:site_name']")?.getAttribute("content") || "";
+  const named = [ld.company, company, fromT.company, site].map((c) => (c || "").replace(/\s+/g, " ").trim().slice(0, 120)).filter(Boolean);
   const desc = ld.description || first("[data-automation-id='jobPostingDescription']", "#content .job__description", ".section-wrapper.page-full-width", "[class*='job-description' i]", "main", "article");
   return {
     title: (title || ld.title || fromT.title || "").slice(0, 200),
-    company: (ld.company || company || fromT.company || first("meta[property='og:site_name']") || doc.querySelector("meta[property='og:site_name']")?.getAttribute("content") || "").slice(0, 120),
+    company: named[0] ?? "",
+    aliases: named.slice(1).filter((c, i, all) => c.toLowerCase() !== named[0].toLowerCase() && all.findIndex((o) => o.toLowerCase() === c.toLowerCase()) === i),
     location: (where || ld.location || "").slice(0, 120),
     description: desc.slice(0, 8000),
     url: loc?.href || "",
