@@ -147,6 +147,15 @@ export function refusedLabels(said: string[], labels: string[]): string[] {
  * "The step did not finish loading" (round 4, 8 Nov 2026: Synechron, GSK, Barclays…); the same page reloaded drew its step
  * at once. Read as text: the message has no automation id of its own.
  */
+/**
+ * A date still to type on this Workday step, or one typed and refused (`refused`). Workday takes a typed date only when focus
+ * leaves its box, and focus does not move in a tab Chrome is not drawing: Recar's Self Identify "Date" showed 11/8/2026, was
+ * never taken, and the step was refused twice ("The field Date is required", 8 Nov 2026).
+ */
+export function workdayDateToType(doc: Document, refused = false): boolean {
+  return Array.from(doc.querySelectorAll<HTMLInputElement>("input[data-automation-id^='dateSection']")).some((i) => (refused || !i.value) && !isHidden(i));
+}
+
 export function workdayAsksRefresh(doc: Document): boolean {
   const flow = doc.querySelector("[data-automation-id='applyFlowPage']") ?? doc.body;
   const t = (flow?.textContent ?? "").replace(/\s+/g, " ");

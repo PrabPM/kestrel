@@ -9,7 +9,7 @@ import { discoverFields } from "../engine/discover";
 import { INVALID_OTP_PATTERN, clearOtpFields, fillOtp, findOtpSubmitButton, findVisibleOtpField, getOtpCompanyHints, hasInvalidOtpText, otpPromptShowing } from "../engine/otp-page";
 import { findApplyControl, knownApplyControl, pressMark } from "../engine/open";
 import { awaitFrames, hearBusy, sayBusy } from "../engine/frames";
-import { candidateHome, workdayAsksRefresh } from "../engine/workday";
+import { candidateHome, workdayAsksRefresh, workdayDateToType } from "../engine/workday";
 import { framesAtWork, icimsShell } from "../engine/sites";
 import { AWAITING, EXISTED, NEITHER, REDRAWN, VERIFY_FIRST, accountStep, enterCode, isCandidatePage, onExisted, readAccountPage, type AccountPage, type StepOptions } from "../engine/account";
 import { safeVerificationLink } from "../engine/mail";
@@ -18,7 +18,7 @@ import { GAVE_UP, NOT_HERE, SPENT, UNREADABLE, backFromSpentLink, resendDue } fr
 import { aimLink } from "../engine/mail";
 import { send, type AutopilotJob, type AutopilotResult, type AutopilotStop, type FormCapture } from "../messages";
 import { Panel, type PanelState } from "./panel";
-import { NOT_DRAWN, pressNext, untilDrawn, type Front } from "./front";
+import { NOT_DRAWN, inFront, pressNext, untilDrawn, type Front } from "./front";
 
 /**
  * Content script: finds an application form in this frame, shows the Kestrel
@@ -1137,7 +1137,10 @@ function main() {
 
     let repairs = 0;
     for (let step = 0; step < 12; step++) {
-      await fill();
+      // A Workday date is taken only when focus leaves its box, which needs a drawn tab (workdayDateToType): a step with a
+      // date to type, or typed and refused, is filled with the tab in front.
+      if (ats.id === "workday" && front.hidden() && workdayDateToType(document, repairs > 0)) await inFront(front, fill);
+      else await fill();
       // Some lists only open on a page Chrome is drawing, and a background tab is not drawn (BambooHR's
       // State). Bring this tab forward once, fill what failed, and give the window back.
       // …and lists that never drew their rows at all: Oracle's dropdowns render on animation frames, which Chrome
