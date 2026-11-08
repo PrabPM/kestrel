@@ -73,7 +73,8 @@ const norm = (s: string) =>
 
 /** The row a list shows when nothing has been chosen. */
 const NO_CHOICE = /^(no selection|not selected|none selected|nothing selected|select( one| an option)?|please select|choose( one)?|[-–—\s]*(select|choose|none)?[-–—\s]*|[-–—\s]+no answer[-–—\s]+)$/i;
-const DECLINE = /decline|prefer not|rather not|choose not|do not wish|don'?t wish|not wish|do not want|don'?t want|not to (say|answer|disclose|identify|specify|self)|no answer|not specified|not disclosed|undisclosed|non-?disclosure|wish to remain anonymous|not provided/i;
+// "Undeclared (United States of America)" is Workday's decline row in some tenants' ethnicity lists (Amcor, 8 Nov 2026).
+const DECLINE = /decline|prefer not|rather not|choose not|do not wish|don'?t wish|not wish|do not want|don'?t want|not to (say|answer|disclose|identify|specify|self)|no answer|not specified|not disclosed|undisclosed|undeclared|non-?disclosure|wish to remain anonymous|not provided/i;
 const NEGATED = /\b(not|no|don'?t|do not|never|none|neither)\b/i;
 
 export type Resolved =
@@ -131,6 +132,19 @@ export function resolveValue(key: FieldKey, p: Profile): Resolved {
     case "us_citizen": return v(p.eligibility.usCitizen);
     // A citizen is a U.S. person; nothing else about a candidate settles it.
     case "us_person": return v(p.eligibility.usPerson ?? (p.eligibility.usCitizen === "yes" ? "yes" : null));
+    // A citizen is never on a student visa's OPT or CPT; for anyone else the record does not say.
+    case "student_visa": return v(p.eligibility.usCitizen === "yes" ? "no" : null);
+    // A citizen's authorization is permanent; for anyone else the record does not say which.
+    case "work_permit_kind": return v(p.eligibility.usCitizen === "yes" ? "permanent" : null);
+    case "discharged": return v(p.standing.discharged);
+    // Asked together ("non-compete, confidentiality and/or NDA"): yes if either is, no only when neither is.
+    case "confidentiality": { const c = p.standing.confidentiality, n = p.standing.nonCompete; return v(c === "yes" || n === "yes" ? "yes" : c === "no" && n === "no" ? "no" : null); }
+    case "arbitration": return v(p.standing.arbitration === "yes" ? "yes" : null);
+    case "ai_screening": return v(p.standing.aiScreening);
+    case "drivers_license": return v(p.standing.driversLicense);
+    // Ties to a sanctioned country: none, when neither citizenship nor home is one of them.
+    case "sanctions": { const SANCTIONED = /\b(cuba|iran|north korea|syria|russia|belarus|crimea)\b/i; const where = `${p.eligibility.citizenship ?? ""} ${p.basics.country ?? ""}`; return v(where.trim() && !SANCTIONED.test(where) ? "none" : null); }
+    case "prefix": { const g = p.demographics.gender === "male" || p.demographics.gender === "female" ? p.demographics.gender : p.demographics.genderIfRequired; return v(g === "male" ? "Mr." : g === "female" ? "Ms." : null); }
     case "clearance": return v(p.eligibility.holdsClearance);
     case "clearance_willing": return v(p.eligibility.clearanceWilling);
     case "citizenship": return v(p.eligibility.citizenship);
@@ -201,6 +215,74 @@ export function askedPart(question: string): string {
 
 /** Does this ask where the candidate lives now ("located in the tri-state area", "local to", "within commuting distance")? */
 const ASKS_RESIDENCE = /\b(are you|do you|currently) (currently )?(located|based|living|live|reside|residing|local)\b|\blocal to\b|\b(live|reside|located|based) (with)?in (a )?(commut\w+ distance|the (\w+[- ])?(area|region|metro))|tri-?state|within (a )?(reasonable )?commut\w* (distance|range)|commuting distance/i;
+
+/** The U.S. time zone most of each state keeps. */
+const ZONE: Record<string, "eastern" | "central" | "mountain" | "pacific"> = Object.fromEntries([
+  ...["CT", "DE", "DC", "FL", "GA", "IN", "KY", "ME", "MD", "MA", "MI", "NH", "NJ", "NY", "NC", "OH", "PA", "RI", "SC", "VT", "VA", "WV"].map((s) => [s, "eastern"]),
+  ...["AL", "AR", "IL", "IA", "KS", "LA", "MN", "MS", "MO", "NE", "ND", "OK", "SD", "TN", "TX", "WI"].map((s) => [s, "central"]),
+  ...["AZ", "CO", "ID", "MT", "NM", "UT", "WY"].map((s) => [s, "mountain"]),
+  ...["CA", "NV", "OR", "WA"].map((s) => [s, "pacific"]),
+]) as Record<string, "eastern" | "central" | "mountain" | "pacific">;
+/** Places questions name, and the states they are in. */
+const METROS: Array<[RegExp, string[]]> = [
+  [/\b(san francisco|sf bay|bay area|silicon valley|san jose|oakland|palo alto|mountain view|sunnyvale|menlo park|los angeles|playa vista|santa monica|san diego|irvine|orange county)\b/i, ["CA"]],
+  [/\b(new york|nyc|manhattan|brooklyn)\b/i, ["NY"]], [/\btri-?state\b/i, ["NY", "NJ", "CT"]], [/\b(seattle|bellevue|redmond)\b/i, ["WA"]],
+  [/\b(boston|cambridge, ma)\b/i, ["MA"]], [/\bchicago\b/i, ["IL"]], [/\b(austin|dallas|houston|san antonio)\b/i, ["TX"]], [/\b(denver|boulder)\b/i, ["CO"]],
+  [/\b(washington,? d\.?c\.?|d\.?c\.? metro|dmv area)\b/i, ["DC", "MD", "VA"]], [/\batlanta\b/i, ["GA"]], [/\bmiami\b/i, ["FL"]], [/\b(philadelphia|pittsburgh)\b/i, ["PA"]],
+  [/\bphoenix\b/i, ["AZ"]], [/\bsalt lake\b/i, ["UT"]], [/\bminneapolis\b/i, ["MN"]], [/\bdetroit\b/i, ["MI"]], [/\bnashville\b/i, ["TN"]], [/\b(raleigh|durham|charlotte)\b/i, ["NC"]],
+];
+/** The U.S. states a piece of text names: by name, by a two-letter code after a comma ("Pittsburgh, PA"), or by a city in METROS. */
+function statesNamed(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const [code, name] of Object.entries(US_STATES)) {
+    // "Washington" alone is as often the city: only "Washington State" / "state of Washington" count.
+    if (code === "WA" ? /\bwashington state\b|\bstate of washington\b/i.test(text) : new RegExp(`\\b${name}\\b`, "i").test(text)) out.add(code);
+    if (new RegExp(`,\\s*${code}\\b`).test(text)) out.add(code);
+  }
+  for (const [re, codes] of METROS) if (re.test(text)) codes.forEach((c) => out.add(c));
+  return out;
+}
+
+/**
+ * "Do you live in the San Francisco Bay Area?", "Are you located in San Francisco or New York City?", "Are you located in
+ * the eastern time zone?", "Do you currently reside within the continental United States?", and "Is the position you are
+ * applying to within the state of Maryland?": answered from where the candidate lives (or where the posting is), when the
+ * question names a place Kestrel can place. Null when it cannot tell. Prosper, Unify, ŌURA, Lila and F.N.B. stopped on these (8 Nov 2026).
+ */
+export function residenceAnswer(question: string, p: Profile, jobLocation = ""): "yes" | "no" | null {
+  const q = question.replace(/\s+/g, " ");
+  // About the posting, not the candidate.
+  if (/\b(position|role|job|opening)\b.{0,50}\b(in|within|located|based)\b/i.test(q) && !/\byou (live|reside|are (located|based))\b/i.test(q)) {
+    const asked = statesNamed(q);
+    const there = statesNamed(jobLocation);
+    if (!asked.size || !there.size) return null;
+    return [...asked].some((s) => there.has(s)) ? "yes" : "no";
+  }
+  if (!/\b(live|living|reside|residing|located|based|local)\b/i.test(q)) return null;
+  const us = /^(united states|usa|us|u\.s\.a?\.?)$/i.test(p.basics.country.trim());
+  const home = us ? stateCode(p.basics.region) : "";
+  const city = p.basics.city.trim().toLowerCase();
+  if (!home && !city) return null;
+  const asked = statesNamed(q);
+  // A time zone.
+  const word = /\b(eastern|central|mountain|pacific)\b(?=.{0,20}\b(time|zone|timezone)\b)/i.exec(q)?.[1];
+  const abbr = /\b(EST|EDT|CST|CDT|MST|MDT|PST|PDT)\b/.exec(q)?.[1];
+  if ((word || abbr) && home && ZONE[home]) {
+    const z = word ? word.toLowerCase() : { E: "eastern", C: "central", M: "mountain", P: "pacific" }[abbr![0] as "E" | "C" | "M" | "P"];
+    return ZONE[home] === z ? "yes" : "no";
+  }
+  const named = asked.size > 0 || (!!city && new RegExp(`\\b${city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(q));
+  if (named) return (home && asked.has(home)) || (city && q.toLowerCase().includes(city)) ? "yes" : "no";
+  // The country alone.
+  if (/\b(continental|contiguous|lower 48)\b/i.test(q) && us) return home === "AK" || home === "HI" ? "no" : "yes";
+  if (/\b(the )?(united states|u\.s\.a?\.?|usa|us)\b/.test(q.replace(/\bUS\b/g, "us")) && /\b(in|within)\b/i.test(q) && !ANY_COUNTRY_OTHER.test(q)) return us ? "yes" : "no";
+  // Another country alone ("Do you currently reside within Canada?", ABC Fitness, 8 Nov 2026): not where a U.S. resident lives.
+  // A question that also asks about moving there is a relocation question, not this one.
+  if (us && ANY_COUNTRY_OTHER.test(q) && !/\b(united states|u\.s\.a?\.?|usa|america)\b/i.test(q) && !/\bUS\b/.test(q) && /\b(in|within)\b/i.test(q) && !/\b(willing|relocat\w*|move|moving|open to|able to|plan to|intend)\b/i.test(q)) return "no";
+  return null;
+}
+/** A country other than the U.S. named beside it ("the US or Canada"): the location rules answer those. */
+const ANY_COUNTRY_OTHER = /\b(canada|mexico|united kingdom|u\.?k\.?|england|ireland|germany|france|spain|italy|netherlands|poland|portugal|sweden|india|singapore|australia|japan|china|brazil|israel|emea|europe|european union|apac|latam)\b/i;
 
 /** On-site questions that are really "do you live there?": answered from where the candidate lives, never from willingness. */
 export function onsiteAnswer(question: string, p: Profile, jobLocation = ""): Resolved {
@@ -278,7 +360,7 @@ export function resolveFor(key: FieldKey, question: string, p: Profile): Resolve
 }
 
 /** "Georgia" → "GA" for a U.S. state; anything else as given. */
-function stateCode(region: string): string {
+export function stateCode(region: string): string {
   const hit = Object.entries(US_STATES).find(([, n]) => n.toLowerCase() === region.trim().toLowerCase());
   return hit ? hit[0] : region;
 }
@@ -467,12 +549,18 @@ function fuzzyIndex(value: string, options: string[]): number {
  */
 export function matchOption(key: FieldKey, value: string, options: string[], context: { employer?: string } = {}): number {
   if (!value || !options.length) return -1;
+  // A clearance-level list: "None" is the no (read before "None" is taken for the list's empty row, below).
+  if (key === "clearance" && value === "no" && options.some((o) => /\b(secret|public trust|confidential|ts\/sci)\b/i.test(o))) { const i = options.findIndex((o) => /^(none|no( clearance)?|n\/a|not applicable)\b/i.test(o.trim()) && !/^no,? (but|i)/i.test(o.trim())); if (i >= 0) return i; }
   // "No Selection" is the list's empty row, not a way of saying no.
   options = options.map((o) => (NO_CHOICE.test(o.trim()) ? "" : o));
 
   // "Do you have a LinkedIn profile?" asked as Yes / No: the profile holding the link is the answer (CSI, 30 Oct 2026).
   if ((key === "linkedin" || key === "github" || key === "portfolio" || key === "twitter") && isYesNoList(options.map((o) => o.toLowerCase()))) return yesNoIndex("yes", options);
 
+  if (key === "work_permit_kind") {
+    const hits = options.map((o, i) => (o && /\bpermanent(ly)?\b/i.test(o) && !/\b(not|temporar)/i.test(o) ? i : -1)).filter((i) => i >= 0);
+    return value === "permanent" && hits.length === 1 ? hits[0] : -1;
+  }
   if (key === "orientation" && value !== "decline") {
     const re = ({ heterosexual: /heterosexual|straight/i, gay_lesbian: /\bgay\b|lesbian/i, bisexual: /bisexual/i, queer: /\bqueer\b/i, asexual: /asexual/i, other: /^other|self[- ]?describe|not listed/i } as Record<string, RegExp>)[value];
     const hits = re ? options.map((o, i) => (o && re.test(o) && !/\bnot\b/i.test(o) ? i : -1)).filter((i) => i >= 0) : [];
@@ -506,7 +594,27 @@ export function matchOption(key: FieldKey, value: string, options: string[], con
 
   if (key === "phone_country") return dialIndex(value, options);
 
-  if (key === "acknowledgement") {
+  if (key === "sanctions" && value === "none") { const i = options.findIndex((o) => /^none of the above\.?$/i.test(o.trim())); return i; }
+  if (key === "prefix") { const want = value.replace(/\./g, "").toLowerCase(); const hits = options.map((o, i) => (o.trim().replace(/\./g, "").toLowerCase() === want ? i : -1)).filter((i) => i >= 0); return hits.length === 1 ? hits[0] : -1; }
+  // "U.S. Citizen or U.S. National / Permanent Resident / …" (Katalyst): a U.S. citizenship is the first.
+  if (key === "citizenship" && /^(u\.?s\.?a?\.?|united states( of america)?|american)$/i.test(value.trim())) { const i = options.findIndex((o) => /^(u\.?s\.?|united states) (citizen|national)/i.test(o.trim())); if (i >= 0) return i; }
+  // "Yes, I want to opt out" / "No, I do not want to opt out" (MSK): allowing AI screening is the "do not opt out" row.
+  if (key === "ai_screening") {
+    const optOut = options.some((o) => /opt[- ]?out/i.test(o));
+    const re = optOut
+      ? (value === "yes" ? /\b(do not|don'?t|not) (want|wish|choose) to opt[- ]?out\b|^no\b/i : /^yes\b|\bi (want|wish|choose) to opt[- ]?out\b/i)
+      : (value === "yes" ? /^(yes|i (consent|agree|allow|accept))\b/i : /^(no|i (do not|don'?t) (consent|agree))\b/i);
+    const hits = options.map((o, i) => (o && re.test(o.trim()) ? i : -1)).filter((i) => i >= 0);
+    return hits.length === 1 ? hits[0] : -1;
+  }
+  // Text-message and job-alert opt-ins are worded as the act, not Yes / No: "Opt-In to receive text messages from Walmart" /
+  // "Opt-Out from…", or a single "I understand and agree" (Walmart, 1-800 Contacts, 8 Nov 2026).
+  if (key === "marketing_consent" && !isYesNoList(options.map((o) => o.toLowerCase()))) {
+    const re = value === "yes" ? /^(opt(ed)?[- ]?in|subscribe|sign me up|i (would like|want) to (receive|be contacted)|i (understand and )?(agree|consent|accept))\b/i : /^(opt(ed)?[- ]?out|unsubscribe|do not|don'?t|no\b|i (do not|don'?t) (want|wish|agree|consent))/i;
+    const hits = options.map((o, i) => (o && re.test(o.trim()) && (value === "no" || !/\b(do not|don'?t|not)\b/i.test(o)) ? i : -1)).filter((i) => i >= 0);
+    if (hits.length === 1) return hits[0];
+  }
+  if (key === "acknowledgement" || key === "arbitration") {
     // The affirmative option: "Yes", "I agree", "I acknowledge", "Accept". Never the refusal.
     const hits = options.map((o, i) => (/^(yes|i (agree|acknowledge|consent|accept|confirm|understand|certify|attest|have read|do)|agree[ds]?|accept(ed|s)?|acknowledged?|confirm(ed)?|consent|understood)\b/i.test(o.trim()) && !/\b(do not|don'?t|not|decline|disagree)\b/i.test(o) ? i : -1)).filter((i) => i >= 0);
     return hits.length === 1 ? hits[0] : -1;
@@ -643,6 +751,25 @@ function noticeIndex(value: string, options: string[]): number {
   return hits.length ? hits[0] : -1;
 }
 
+/**
+ * "When are you available to start?" offered as "1 Week … 5 Weeks" (Synechron, 8 Nov 2026): the first row that is not
+ * sooner than the candidate can start, which is the later of their earliest start date and their notice period.
+ */
+function startOption(p: Profile, options: string[], now = new Date()): number {
+  const until = (() => { const ym = parseYearMonth(p.extras.earliestStart ?? ""); if (!ym?.month) return null; const d = new Date(Number(ym.year), Number(ym.month) - 1, Number(ym.day ?? 1)); return Math.max(0, Math.ceil((d.getTime() - now.getTime()) / 86_400_000)); })();
+  const notice = noticeDays(p.extras.noticePeriod ?? "");
+  if (until == null && notice == null) return -1;
+  const need = Math.max(until ?? 0, notice ?? 0);
+  const unit = (u: string) => (u.startsWith("day") ? 1 : u.startsWith("week") ? 7 : 30);
+  const rows = options.map((o, i) => {
+    const t = o.toLowerCase().trim();
+    if (/^(immediate(ly)?|right away|asap|now)\b/.test(t)) return { i, days: 0 };
+    const m = /^(?:within |in |up to )?(\d+)\s*(day|week|month)s?$/.exec(t);
+    return m ? { i, days: Number(m[1]) * unit(m[2]) } : null;
+  }).filter((r): r is { i: number; days: number } => !!r && r.days >= need).sort((a, b) => a.days - b.days);
+  return rows.length ? rows[0].i : -1;
+}
+
 const COUNTRY_WORDS: Array<[RegExp, RegExp]> = [
   [/united states|^usa?$|u\.s\.?a?\.?$|america/i, /\b(united states|u\.?s\.?a?\.?|america)\b/i],
   [/canada/i, /\bcanada\b/i],
@@ -663,8 +790,9 @@ const ANY_COUNTRY = /\b(united states|u\.?s\.?a?\.?|america|canada|mexico|united
  * or Canada?". Each answer follows from what the candidate set, and only when exactly one row is
  * consistent with it. Returns -1 otherwise: the candidate is asked.
  */
-export function resolveChoice(key: FieldKey, question: string, options: string[], p: Profile, ctx: { jobLocation?: string } = {}): number {
+export function resolveChoice(key: FieldKey, question: string, options: string[], p: Profile, ctx: { jobLocation?: string; now?: Date } = {}): number {
   if (key === "salary") return salaryOption(p, question, options);
+  if (key === "start_date") return startOption(p, options, ctx.now);
   const o = options.map((x) => (NO_CHOICE.test(x.trim()) ? "" : x.toLowerCase().replace(/[’‘]/g, "'")));
   const only = (keep: (x: string, i: number) => boolean) => { const hits = o.map((x, i) => (x && keep(x, i) ? i : -1)).filter((i) => i >= 0); return hits.length === 1 ? hits[0] : -1; };
   const q = question.toLowerCase();
@@ -895,6 +1023,12 @@ export function salaryOption(p: Profile, question: string, options: string[]): n
     if (hi != null && mid >= lo && mid <= hi) return i;
     if (hi == null && /\+|or more|and above|above|over/.test(o) && mid >= lo) return i;
     if (hi == null && /less than|under|below|up to/.test(o) && mid < lo) return i;
+  }
+  // A list of pay periods beside the amount ("Hourly" / "Annual Salary": Sysco's Workday, 8 Nov 2026): the profile's
+  // figure is a year's, unless the question asks for another period.
+  if (!options.some((o) => /\d/.test(o)) && period === "year") {
+    const yearly = options.map((o, i) => (/\b(annual|annually|yearly|per year|a year|salary|salaried)\b/i.test(o) && !/hour|month|week|day/i.test(o) ? i : -1)).filter((i) => i >= 0);
+    if (yearly.length === 1) return yearly[0];
   }
   return -1;
 }

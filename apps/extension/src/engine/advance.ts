@@ -17,6 +17,11 @@ export interface Advance {
 
 // "Next →", "« Back": the arrows are decoration.
 const label = (b: HTMLElement) => ((b as HTMLInputElement).value || text(b) || b.getAttribute("aria-label") || "").replace(/^[\s←‹«<]+|[\s→›»>]+$/g, "").trim();
+/** A button's words as the finder reads them (Autopilot keeps the Submit it pressed, to never press it twice). */
+export const advanceLabel = label;
+
+/** A button the page has switched off: pressed, it does nothing (Workday's Save and Continue while it is still at work). */
+export const switchedOff = (b: HTMLElement): boolean => (b as HTMLButtonElement).disabled || b.getAttribute("aria-disabled") === "true";
 
 export function findAdvanceButton(doc: Document): Advance | null {
   const wd = doc.querySelector<HTMLElement>("[data-automation-id='pageFooterNextButton'], [data-automation-id='bottom-navigation-next-button']");
@@ -25,7 +30,7 @@ export function findAdvanceButton(doc: Document): Advance | null {
   const df = doc.querySelector<HTMLElement>("button[test-id='application-next-step']");
   if (df && !isHidden(df) && !(df as HTMLButtonElement).disabled) return { el: df, kind: /submit/i.test(label(df)) ? "submit" : "next" };
 
-  const off = (b: HTMLElement) => (b as HTMLButtonElement).disabled || b.getAttribute("aria-disabled") === "true";
+  const off = switchedOff;
   // Some forms draw their submit control as a link that goes nowhere (JazzHR's "Submit Application").
   const all = Array.from(doc.querySelectorAll<HTMLElement>("button, input[type='submit'], [role='button'], form a[href='#'], form a:not([href])")).filter((b) => !inOwnUi(b) && !isHidden(b));
   const buttons = all.filter((b) => !off(b));
@@ -48,7 +53,11 @@ export function findAdvanceButton(doc: Document): Advance | null {
   }
   if (best) return { el: best, kind: "submit" };
 
-  const next = buttons.filter((b) => b.tagName !== "A" && /^(next|continue|save (and|&) continue|save and next|proceed|next step)$/i.test(label(b))).pop();
+  // iCIMS saves the candidate's profile with "Submit Profile" ("Update Profile" for one already there) and then shows the
+  // application's own steps: a step, not the application's submit. Neither was known, and both ICE runs stopped at their
+  // filled profile with "no button" (8 Nov 2026). Its "Finish Later" is never pressed.
+  const profile = (b: HTMLElement) => /^(submit|update) profile$/i.test(label(b)) && (b.tagName !== "A" || (b.getAttribute("role") === "button" && inForm(b)));
+  const next = buttons.filter((b) => (b.tagName !== "A" && /^(next|continue|save (and|&) continue|save and next|proceed|next step)$/i.test(label(b))) || profile(b)).pop();
   if (next) return { el: next, kind: "next" };
   // Nothing can be pressed. If the form's own submit is there but switched off, say so rather than "no button".
   const blocked = all.filter((b) => off(b) && rank(b) > 0).pop();

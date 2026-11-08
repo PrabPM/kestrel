@@ -52,6 +52,17 @@ export function knownApplyControl(doc: Document, ats: AtsId): HTMLElement | null
   return known ? Array.from(doc.querySelectorAll<HTMLElement>(known)).find((b) => usable(b, true)) ?? null : null;
 }
 
+/**
+ * What Autopilot keeps in the page's session storage once it has pressed a posting's Apply, so the page that press
+ * leads to does not press again. It names the try as well as the run: on Kestrel's Autopilot page every application
+ * shares that storage for as long as the page is open, and a run tried again there found its first try's mark and never
+ * pressed SmartRecruiters' "I'm interested" ("No application form was found" on open postings: Sportradar, Versant,
+ * 8 Nov 2026). `attempt` is when the extension handed the run out; without one, the run alone (as before).
+ */
+export function pressMark(runId: string, attempt?: number): string {
+  return attempt ? `${runId}@${attempt}` : runId;
+}
+
 export function findApplyControl(doc: Document, ats: AtsId): HTMLElement | null {
   const hit = knownApplyControl(doc, ats);
   if (hit) return hit;

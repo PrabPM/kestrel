@@ -2,6 +2,20 @@
 
 For whoever picks this up next, human or AI. First written 2026-10-09 at the end of the first build session; updated the same day at the end of the second (ATS coverage, [PR #1](https://github.com/EngineeringEverday/kestrel/pull/1)), on 2026-10-10 at the end of the third (the six smaller systems and Workday on a live tenant, [PR #2](https://github.com/EngineeringEverday/kestrel/pull/2)), and later that day at the end of the fourth (the ten largest systems, a dry run of the whole journey on 891 real postings, and accounts on employers' sites) and the fifth (answers drafted from the owner's own history by a free model, for the owner's account only). The fourth and fifth went in together as [PR #3](https://github.com/EngineeringEverday/kestrel/pull/3), branch `dry-run-at-scale`. Read this before the README: the README describes the product, this describes its true state and what the owner expects.
 
+## Next time you job-hunt: the owner's checklist (8 November 2026)
+
+Everything Kestrel knows about you is in this private repo (`apps/web/seed/owner`): profile, standing answers, 255 saved answers to application questions, résumé, cover letter and story bank. **No password or key is in the repo**: each one below is typed once on the machine.
+
+1. `git clone https://github.com/PrabPM/kestrel.git` (or `git pull` in the old copy), then double-click **Start Kestrel.command**. It installs, copies `apps/web/.env.owner.example` to `.env.local` if there is none, builds the extension, starts the app on http://localhost:3000 and loads your profile and answers.
+2. Kestrel's own sign-in password is generated into `apps/web/seed/owner/credentials.local.json` (git-ignored). Copy that file from the old machine to keep the same one.
+3. Chrome → `chrome://extensions` → Developer mode → Load unpacked → `apps/extension/dist`. In Kestrel: **Extension → Connect**.
+4. Type in yourself, once, on the new machine:
+   - your employer-site password, and the older one in **Older password**, under Profile (or the extension popup). The older one is tried only on sign-in forms where an account already exists, never to create one.
+   - **Connect Gmail** under Profile, so emailed codes are found.
+   - optionally `ANTHROPIC_API_KEY` in `apps/web/.env.local`, with `KESTREL_AGENT=anthropic`. Until then the stand-in answers open questions from your record.
+5. **Roles → Refresh from employer boards**, then **Autopilot → Start**. Keep the Chrome window on screen while it runs: Workday does not finish a step in a tab Chrome is not drawing.
+6. Before you stop, double-click **Save profile and answers.command**, then commit `apps/web/seed/owner` and push. The next start picks up where this one ended.
+
 **If you read one section, read "What needs doing next".** For the latest state (30 October 2026: 112 real submissions, which applicant systems run unattended and which do not, and where everything is stored) read the last section, "Session of 30 October 2026".
 
 **Where it stands, in one minute (2026-10-10, after PR #3):**

@@ -73,4 +73,8 @@ describe("scheduled runs", () => {
     const old = autopilotSettings({ mode: "auto", dailyCap: 5, acceptConsent: true, autoDraft: false } as never);
     expect(old).toMatchObject({ mode: "auto", dailyCap: 5, hybridMin: 75, schedule: { enabled: false, time: "09:00", count: 10 } });
   });
+  it("there is no supervised fill: review mode, unreviewed drafts, the agent and acknowledgements are always on", () => {
+    const old = autopilotSettings({ mode: "review", acceptConsent: false, autoDraft: false, agent: false } as never);
+    expect(old).toMatchObject({ mode: "auto", acceptConsent: true, autoDraft: true, agent: true });
+  });
 });

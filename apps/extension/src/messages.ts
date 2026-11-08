@@ -15,11 +15,17 @@ export type Request =
   | { type: "saveAnswers"; payload: SaveAnswersRequest }
   | { type: "logApplication"; payload: LogApplicationRequest }
   | { type: "openApp"; path?: string }
-  | { type: "autopilot:start" }
+  /** `here`: run in the Kestrel tab that asked, each application shown in a frame on its Autopilot page (no new tabs). */
+  | { type: "autopilot:start"; here?: boolean }
   | { type: "autopilot:stop" }
+  /** From Kestrel's page: bring forward the tab an application is being filled in (one that cannot be shown in a frame). */
+  | { type: "autopilot:show"; runId?: string }
   | { type: "autopilot:status" }
-  /** A tab asks whether Autopilot opened it, and if so what to do. */
-  | { type: "autopilot:hello" }
+  /**
+   * A tab asks whether Autopilot opened it, and if so what to do. `lane`: the run a frame on the Autopilot page was
+   * opened for (its frame's name), since several applications can show there side by side.
+   */
+  | { type: "autopilot:hello"; lane?: string }
   /** Wake me in `ms`: timers in a background tab are throttled, the service worker's are not. */
   | { type: "wait"; ms: number }
   /** Autopilot's tab asks to be shown (on) while it retries a control that only works on a drawn page, then gives the window back (off). */
@@ -28,18 +34,21 @@ export type Request =
   | { type: "trace:add"; entry: Record<string, unknown> }
   | { type: "dev:trace"; action: "on" | "off" | "read" | "clear" }
   /** The tab is about to press Submit. */
-  | { type: "autopilot:pressed"; at: number }
-  /** The job-site password: kept in this browser only. `account:secret` answers application pages alone. */
+  | { type: "autopilot:pressed"; at: number; runId?: string }
+  /**
+   * The job-site password, and the candidate's older one (`fallback`): kept in this browser only. `account:set` takes either,
+   * keeping the other; an empty `fallback` removes it. `account:secret` answers application pages alone.
+   */
   | { type: "account:status" }
-  | { type: "account:set"; password: string }
+  | { type: "account:set"; password?: string; fallback?: string }
   | { type: "account:clear" }
   | { type: "account:secret" }
-  /** An account was created on, or signed in to on, the site this tab is showing. */
-  | { type: "account:known" }
+  /** An account was created on, or signed in to on, the site this tab is showing. `fallback`: signed in with the older password. */
+  | { type: "account:known"; fallback?: boolean }
   /** An application form is showing in this tab: whatever sign-in was tried on the way here worked. */
   | { type: "account:through" }
   | { type: "account:forget" }
-  | { type: "autopilot:result"; payload: AutopilotResult }
+  | { type: "autopilot:result"; payload: AutopilotResult; runId?: string }
   /** Gmail, read-only, for verification emails. Connect, disconnect and the client ID: from the popup or the app only. */
   | { type: "mail:status" }
   | { type: "mail:connect" }
@@ -52,8 +61,10 @@ export type Request =
   /**
    * getEmailOtp: the newest code email for this application (owner's older extension's rules, engine/otp.ts).
    * Company names are required; messages before `baselineTimestamp` - 60 s and ids in `ignoreMessageIds` are skipped.
+   * `mailbox`: "form" for a code a form emails at Submit (Greenhouse's security code: it goes to the email typed in the
+   * form), "account" (the default) for an employer-site account's code (it goes to the employer-account email).
    */
-  | { type: "otp:get"; companyHints: string[]; ignoreMessageIds: string[]; baselineTimestamp: number }
+  | { type: "otp:get"; companyHints: string[]; ignoreMessageIds: string[]; baselineTimestamp: number; mailbox?: "form" | "account" }
   /** Reading employers' replies in Gmail (outcomes.ts). Turning it on or off: from the popup or the app only. */
   | { type: "outcomes:status" }
   | { type: "outcomes:set"; on: boolean }
@@ -78,7 +89,14 @@ export type MailFind =
  * when the posting's fit score clears the candidate's line and "review" (with `holdReason`) when it does not.
  */
 export interface AutopilotSettings { mode: "review" | "auto" | "hybrid"; dailyCap: number; acceptConsent: boolean; autoDraft: boolean; holdReason?: string; score?: number | null; /** The application agent is on for this run, and available. */ agent?: boolean }
-export interface AutopilotJob { run: { id: string; url: string; title: string; company: string; jobId: string }; settings: AutopilotSettings }
+export interface AutopilotJob {
+  run: { id: string; url: string; title: string; company: string; jobId: string };
+  settings: AutopilotSettings;
+  /** The application is showing in the frame on Kestrel's Autopilot page: that frame, not the tab, is the run's page. */
+  framed?: boolean;
+  /** When the extension handed this run out: a run tried again is a new attempt, though its id is the same. */
+  attempt?: number;
+}
 /**
  * Where a run ended, as a word a program can act on (`reason` is the sentence for the candidate).
  *   before Submit   excluded · no_form · fill_error · blockers · gate · captcha · disabled · no_button · review · stuck · too_many_steps · answer_dropped
@@ -114,11 +132,31 @@ export interface FormCapture {
   buttons: string[];
   fields: Array<{ label: string; kind: string; key: string; required: boolean; status: string; reason?: string; options?: string[]; section?: string }>;
   extension: string;
+  /** A run stopped as "stuck": the page when the advance button was pressed and when Kestrel gave up (content/index.ts look()). */
+  diag?: { press: Record<string, unknown>; stop: Record<string, unknown>; sameButton: boolean; buttonConnected: boolean; fronted?: boolean };
 }
-export interface AutopilotStatus { running: boolean; note: string }
+/** The application Autopilot is showing in the frame on Kestrel's Autopilot page (null: the frame is empty). */
+export interface AutopilotFrame { runId: string; url: string; title: string; company: string }
+export interface AutopilotStatus {
+  running: boolean;
+  note: string;
+  /** Running in that Kestrel tab, in its frame, rather than in tabs of its own. */
+  here?: boolean;
+  /** The first of `frames`, for a page from before several ran at once. */
+  frame?: AutopilotFrame | null;
+  /** The applications showing side by side on the Autopilot page, each in a frame named "kestrel-run:<runId>". */
+  frames?: AutopilotFrame[];
+  /** Applications being filled in tabs of their own (sites that keep the candidate signed in, or a page that will not open in a frame). */
+  tabs?: AutopilotFrame[];
+  /** In-page mode, and an application is being filled in a background tab of its own. */
+  away?: boolean;
+}
 
-/** Whether a job-site password is saved in this browser. Never the password itself. */
-export interface AccountStatus { saved: boolean; sites: number }
+/**
+ * Whether a job-site password is saved in this browser, and an older one beside it (`fallback`; `fallbackSites`: the
+ * sites it got through on). Never the passwords themselves.
+ */
+export interface AccountStatus { saved: boolean; sites: number; fallback: boolean; fallbackSites: number }
 
 export interface Status {
   connected: boolean;
@@ -147,6 +185,7 @@ export interface ResponseMap {
   openApp: null;
   "autopilot:start": AutopilotStatus;
   "autopilot:stop": AutopilotStatus;
+  "autopilot:show": boolean;
   "autopilot:status": AutopilotStatus;
   "autopilot:hello": AutopilotJob | null;
   wait: null;
@@ -158,7 +197,8 @@ export interface ResponseMap {
   "account:status": AccountStatus;
   "account:set": AccountStatus;
   "account:clear": AccountStatus;
-  "account:secret": { password: string; known: boolean } | null;
+  /** `fallbackFirst`: the older password is the one that got through on this site before. */
+  "account:secret": { password: string; known: boolean; fallback?: string; fallbackFirst: boolean } | null;
   "account:known": null;
   "account:through": null;
   "account:forget": null;

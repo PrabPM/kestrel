@@ -47,12 +47,13 @@ export interface AutopilotGuard {
 }
 export const DEFAULT_GUARD: AutopilotGuard = { perCompany: 3, companyDays: 30, minFit: 55, reapplyDays: 180 };
 export const DEFAULT_SCHEDULE: AutopilotSchedule = { enabled: false, time: "09:00", count: 10 };
-export const DEFAULT_AUTOPILOT: AutopilotSettings = { mode: "auto", hybridMin: 75, dailyCap: 10, acceptConsent: false, autoDraft: true, agent: true, schedule: DEFAULT_SCHEDULE, guard: DEFAULT_GUARD };
+export const DEFAULT_AUTOPILOT: AutopilotSettings = { mode: "auto", hybridMin: 75, dailyCap: 10, acceptConsent: true, autoDraft: true, agent: true, schedule: DEFAULT_SCHEDULE, guard: DEFAULT_GUARD };
 /** Settings saved before a field existed read as the default for that field. */
 export function autopilotSettings(raw: Partial<AutopilotSettings> | null | undefined): AutopilotSettings {
   const r = raw ?? {};
-  // Owner's decision (31 Oct 2026): the mode is always "auto", whatever an older saved setting says.
-  return { ...DEFAULT_AUTOPILOT, ...r, mode: "auto", schedule: { ...DEFAULT_SCHEDULE, ...(r.schedule ?? {}) }, guard: { ...DEFAULT_GUARD, ...(r.guard ?? {}) } };
+  // Owner's decisions: the mode is always "auto" (31 Oct 2026), and there is no supervised fill for anyone (8 Nov 2026):
+  // the agent, unreviewed drafts and acknowledgements are always on, whatever an older saved setting says.
+  return { ...DEFAULT_AUTOPILOT, ...r, mode: "auto", acceptConsent: true, autoDraft: true, agent: true, schedule: { ...DEFAULT_SCHEDULE, ...(r.schedule ?? {}) }, guard: { ...DEFAULT_GUARD, ...(r.guard ?? {}) } };
 }
 
 export const users = pgTable("users", {

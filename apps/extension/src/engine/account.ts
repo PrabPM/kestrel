@@ -1,5 +1,6 @@
+import { dialCode, matchOption } from "@kestrel/shared";
 import type { AtsId } from "./ats";
-import { click, deepQueryAll, inOwnUi, isHidden, setText, sleep, text, typeKeys } from "./dom";
+import { click, deepQueryAll, fire, inOwnUi, isHidden, setNativeValue, setText, sleep, text, typeKeys } from "./dom";
 
 /**
  * The account an employer's site wants before it shows its application form: "Create Account" and
@@ -12,9 +13,14 @@ import { click, deepQueryAll, inOwnUi, isHidden, setText, sleep, text, typeKeys 
  *
  * What this module never does: answer a CAPTCHA, use a "Sign in with Google / LinkedIn" button, or try
  * a password twice. Each of those ends the attempt with the page left as it is and a sentence saying
- * what the candidate has to do. The link or code a site emails to confirm the address is read from the
- * candidate's own Gmail, and only when they have connected it (engine/mail.ts, background.ts): this
- * module recognises the page that waits for it and types a code it is handed (`enterCode`).
+ * what the candidate has to do. The one second try is the candidate's older password, if they saved one,
+ * for accounts they made under it long ago (17 Workday sites turned the job-site password down, 8 Nov
+ * 2026): one sign-in with it per site, on a sign-in form only, once the job-site password has been
+ * refused there on an account that existed already; or first, on a site where it is the one that got
+ * through before. It is never typed into a form that makes an account. The link or code a site emails
+ * to confirm the address is read from the candidate's own Gmail, and only when they have connected it
+ * (engine/mail.ts, background.ts): this module recognises the page that waits for it and types a code
+ * it is handed (`enterCode`).
  */
 
 /**
@@ -34,6 +40,18 @@ const CANDIDATE_PAGES: Partial<Record<AtsId, (loc: { hostname: string; pathname:
   adp: (l) => (l.hostname === "workforcenow.adp.com" && /\/mdf\/recruitment\//.test(l.pathname)) || l.hostname === "myjobs.adp.com",
 };
 
+/**
+ * The systems that keep the candidate signed in to an account of theirs. Their sign-in does not hold inside the
+ * frame on Kestrel's Autopilot page (their session cookies are not kept for a site shown inside another: Cohesity's
+ * Workday sign-in came straight back to the sign-in page, 8 Nov 2026), so Autopilot gives them a tab of their own.
+ */
+export const ACCOUNT_SYSTEMS = Object.keys(CANDIDATE_PAGES) as AtsId[];
+/**
+ * Their hosts, as host-name endings the server can match a queued posting's address against: Autopilot runs one
+ * of these at a time (each may need its tab brought forward), beside the applications in frames.
+ */
+export const ACCOUNT_HOSTS = ["myworkdayjobs.com", "myworkdaysite.com", "workday.com", "oraclecloud.com", "icims.com", "taleo.net", "successfactors.com", "successfactors.eu", "sapsf.com", "sapsf.eu", "ultipro.com", "ukg.com", "ukg.net", "saashr.com", "workforcenow.adp.com", "myjobs.adp.com"];
+
 /** May the candidate's employer-site account be used on this page? `practice` is the Kestrel app's own practice employer. */
 export function isCandidatePage(ats: AtsId, loc: { hostname: string; pathname: string; search: string }, referrer = "", practice = false): boolean {
   if (practice) return /^\/practice\//.test(loc.pathname);
@@ -45,9 +63,13 @@ export interface Credentials {
   /** For the few sites that ask for a user name rather than an email (Taleo). */
   username: string;
   password: string;
+  /** The candidate's older password, for accounts made under it before Kestrel (see the header). Sign-in forms only. */
+  fallback?: string;
   firstName: string;
   lastName: string;
   phone: string;
+  /** The country the phone number belongs to (the profile's country), for a page that asks for its code apart from the number. */
+  country?: string;
 }
 
 export type AccountMode =
@@ -69,6 +91,8 @@ export interface AccountPage {
   firstName?: HTMLInputElement;
   lastName?: HTMLInputElement;
   phone?: HTMLInputElement;
+  /** Where the page keeps the phone's country code, when it asks for it apart from the number. */
+  phoneCode?: HTMLInputElement | HTMLSelectElement;
   /** Boxes the page will not go on without, not yet ticked. */
   consents: HTMLInputElement[];
   submit?: HTMLElement;
@@ -84,11 +108,15 @@ export interface AccountPage {
   awaitingEmail: boolean;
   /** A bot check guards this page (hCaptcha, reCAPTCHA, Turnstile): "Protected by hCaptcha" under the email box, on iCIMS. */
   botCheck: boolean;
+  /** On a page that says the account is not confirmed yet: the page's own way to send the confirmation email again. */
+  resend?: HTMLElement;
   /** On a code page: the box for the code, or one box per character in order. */
   code?: HTMLInputElement[];
+  /** The site turned down an emailed link as used or out of date (`SPENT_LINK`): no word on the password. */
+  spentLink?: boolean;
 }
 
-type Hooks = Partial<Record<"email" | "username" | "password" | "confirm" | "consent" | "submitCreate" | "submitSignIn" | "submitEmail" | "toCreate" | "toSignIn" | "viaEmail" | "agree", string>>;
+type Hooks = Partial<Record<"email" | "username" | "password" | "confirm" | "consent" | "submitCreate" | "submitSignIn" | "submitEmail" | "toCreate" | "toSignIn" | "viaEmail" | "agree" | "phoneCode", string>>;
 
 /** Hooks seen on each system's own account pages (fixtures: test/fixtures/gates). Anything not listed is found by what it says. */
 const HOOKS: Partial<Record<AtsId, Hooks>> = {
@@ -100,7 +128,9 @@ const HOOKS: Partial<Record<AtsId, Hooks>> = {
     submitSignIn: "[data-automation-id='click_filter'][aria-label='Sign In'], [data-automation-id='click_filter'][aria-label='Submit'], [data-automation-id='signInSubmitButton']",
     toCreate: "[data-automation-id='createAccountLink']", toSignIn: "[data-automation-id='signInLink']", viaEmail: "[data-automation-id='SignInWithEmailButton']",
   },
-  icims: { email: "input[name='css_loginName'], form#enterEmailForm input[type='email']", consent: "form#enterEmailForm input[type='checkbox']", submitEmail: "#enterEmailSubmitButton" },
+  // Some employers' email step also asks for a phone, its country code a list of its own that keeps the choice in a hidden
+  // box (Navitus, 8 Nov 2026: "Invalid phone number. Verify the phone country code and number." with the code left empty).
+  icims: { email: "input[name='css_loginName'], form#enterEmailForm input[type='email']", consent: "form#enterEmailForm input[type='checkbox']", submitEmail: "#enterEmailSubmitButton", phoneCode: "form#enterEmailForm #selectedCountryCode, form#enterEmailForm input[name='countryCodeSelect']" },
   oracle: { email: "input[name='primary-email']", consent: "#legal-disclaimer-checkbox", submitEmail: "button.apply-flow-pagination__button[type='submit']" },
   taleo: {
     username: "[id$='login-name1']", password: "[id$='login-password']", email: "[id$='dialogForm-email']",
@@ -176,6 +206,49 @@ function sameRow(box: HTMLInputElement, inputs: HTMLInputElement[]): HTMLInputEl
  */
 export const VERIFY_FIRST = /verify your (e-?mail|account)|(account|e-?mail)( address)? (has )?not (yet )?(been )?(verified|activated|confirmed)|request a (new )?verification (e-?mail|link)|activate your (candidate )?account|confirm your e-?mail/i;
 
+/** The control that sends a site's confirmation email again ("…or request a verification email"). Never a code's "Resend code". */
+const RESEND = /^(request a (new )?verification (e-?mail|link)|resend( (the|a|account))? (verification|confirmation|activation)( e-?mail| link)?|(re)?send (a |the )?(new )?(verification|confirmation|activation) (e-?mail|link)|resend e-?mail)$/i;
+
+/**
+ * Workday's answer to an emailed link opened a second time, or after its 24 hours: "Invalid Token" over the sign-in
+ * form, at …/login/error. Its own email says so ("If you click on the link a second time, you will receive an error
+ * stating the token is invalid"). It is about the link, never the password (Medtronic, DraftKings, 8 Nov 2026).
+ */
+export const SPENT_LINK = /\binvalid token\b|\b(token|link) (is invalid|is not valid|has expired|is expired|has already been used)\b/i;
+/** One notice on the page that is only that answer (a short one: a longer text may say more than it). */
+const spent = (t: string) => t.length < 80 && SPENT_LINK.test(t);
+/** Said when that is where the account step ends. */
+export const SPENT = "The site turned down the confirmation link from your email as used or out of date (Workday's links work once, for 24 hours). Your account may well be confirmed already: sign in on this site yourself (or use “Forgot your password?”), then press Try again.";
+
+/**
+ * Where the account step stops on a page it will not or cannot work, for a candidate who lets Kestrel sign in. Each
+ * said in its own words: all three used to give the gate's general sentence ("Sign in to this employer's site…", "This
+ * site confirms who you are…", which also tells them to allow what they already have), so a stopped run did not say
+ * which it was (Ford, Mercury Insurance, 8 Nov 2026).
+ */
+export const NOT_HERE = (host: string) => `This sign-in page (${host}) is not one of the pages candidates apply through, so Kestrel does not use your employer-site account on it. If it is the right page, sign in yourself, then press Try again.`;
+export const UNREADABLE = "Kestrel could not make out this site's account page: it shows no email, password or code box Kestrel knows. Do this step yourself, then press Try again.";
+export const GAVE_UP = "Kestrel went round this site's account pages ten times without reaching the form. Finish this step yourself, then press Try again.";
+
+/**
+ * Where to go once the site has turned an emailed link down as spent: back to the page that asked for the email
+ * (`from`, kept when the link was opened), once, where the sign-in gets a clean first try. Null: stop and say `SPENT`.
+ * Never anywhere but this same site.
+ */
+export function backFromSpentLink(from: string | null, here: string, wentBack: boolean): string | null {
+  if (!from || wentBack) return null;
+  try { return new URL(from).origin === new URL(here).origin && from !== here ? from : null; } catch { return null; }
+}
+
+/**
+ * When to press the page's own "send the confirmation email again" (Workday's "Resend Account Verification", CME Group,
+ * 8 Nov 2026): at once for an account made before this tab (its email is used, out of date, or was never sent); for one
+ * this tab has just asked for, once its email has had a minute to come.
+ */
+export function resendDue(o: { earlier: boolean; waited: number; resent: boolean; offered: boolean }): boolean {
+  return o.offered && !o.resent && (o.earlier || o.waited >= 60_000);
+}
+
 const AWAIT_EMAIL = /verify your (e-?mail|account)|verification (e-?mail|link)|check your (e-?mail|inbox)|we('ve| have) sent (you )?an? (e-?mail|link|code)|confirm your e-?mail|activation (e-?mail|link)|(security|verification|one[- ]time) (code|pin)|enter the code/i;
 
 /** Reads the account page on screen. Null when there is none it can make sense of (a bot check, a federated sign-in). */
@@ -195,11 +268,18 @@ export function readAccountPage(doc: Document, ats: AtsId): AccountPage | null {
   const scope = (password ?? email ?? username)?.closest("form, [role='dialog'], [data-automation-id='signInContent'], main, section") ?? doc.body;
   const pageText = text(doc.body).slice(0, 6000);
   // Notices in the same boxes are not errors: Oracle's "The verification code was sent to this email address…" was
-  // reported as the code being refused (CX 3, CX 1001, 30 Oct 2026).
-  const error = deepQueryAll<HTMLElement>(doc, ERRORS).filter(shown).map((e) => text(e)).filter((t) => t && t.length < 300 && !/success|uploaded/i.test(t) && !/^(the |a |your )?(verification |security |one-time )?(code|link|e-?mail) (was|has been|is being) sent\b|^we('ve| have)? (just )?(sent|emailed)\b/i.test(t.trim())).join(" ").slice(0, 240);
+  // reported as the code being refused (CX 3, CX 1001, 30 Oct 2026); Workday's "Account Activated", above its sign-in after
+  // the emailed link, was read as the password being turned down (GHR, Frostbank, Ensemble, 8 Nov 2026).
+  const notes = deepQueryAll<HTMLElement>(doc, ERRORS).filter(shown).map((e) => text(e)).filter((t) => t && t.length < 300 && !/success|uploaded|\baccount (has been |is |was )?(activated|verified|confirmed)\b/i.test(t) && !/^(the |a |your )?(verification |security |one-time )?(code|link|e-?mail) (was|has been|is being) sent\b|^we('ve| have)? (just )?(sent|emailed)\b/i.test(t.trim()));
+  // Workday's "Invalid Token" stays on its sign-in page after an emailed link was turned down: it is no answer to a
+  // sign-in pressed under it, and was reported as the password being refused (Medtronic, DraftKings, 8 Nov 2026).
+  // (Workday's only: elsewhere a "token" can be the emailed code itself, and its refusal is an answer.)
+  const spentLink = ats === "workday" && notes.some((t) => spent(t.trim()));
+  const error = notes.filter((t) => !(spentLink && spent(t.trim()))).join(" ").slice(0, 240);
   const botCheck = !!doc.querySelector("iframe[src*='hcaptcha.com'], iframe[src*='recaptcha'], iframe[src*='challenges.cloudflare.com'], .h-captcha, [data-hcaptcha-widget-id], .g-recaptcha, .cf-turnstile")
     || /protected by (h|re)captcha/i.test(pageText);
-  const base = { consents: [] as HTMLInputElement[], error, awaitingEmail: (AWAIT_EMAIL.test(pageText) && !password) || VERIFY_FIRST.test(error), botCheck };
+  const unconfirmed = VERIFY_FIRST.test(error);
+  const base = { consents: [] as HTMLInputElement[], error, awaitingEmail: (AWAIT_EMAIL.test(pageText) && !password) || unconfirmed, botCheck, resend: unconfirmed || VERIFY_FIRST.test(pageText) ? button(doc, RESEND) : undefined, ...(spentLink ? { spentLink } : {}) };
 
   // The emailed code: a page with its box (or boxes) and no password. Whatever email box it still shows is the one already given.
   const code = password ? [] : codeBoxes(inputs.filter((i) => !i.readOnly && !i.disabled));
@@ -226,11 +306,14 @@ export function readAccountPage(doc: Document, ats: AtsId): AccountPage | null {
   const mode: AccountMode = password ? (confirm ? "create" : "sign_in") : "email";
   const firstName = texts.find((i) => /first ?name|given ?name/.test(labelOf(i)));
   const lastName = texts.find((i) => /last ?name|family ?name|surname/.test(labelOf(i)));
-  const phone = inputs.find((i) => i.type === "tel" || /phone|mobile/.test(labelOf(i)));
+  // (Not the search box of a country-code list, labelled "Phone Country Code".)
+  const phone = inputs.find((i) => (i.type === "tel" || /phone|mobile/.test(labelOf(i))) && !/country ?code|dial(l?ing)? code|calling code/.test(labelOf(i)));
+  const phoneCode = (hooks.phoneCode ? doc.querySelector<HTMLInputElement>(hooks.phoneCode) : null)
+    ?? Array.from(scope.querySelectorAll<HTMLSelectElement>("select")).find((s) => !inOwnUi(s) && /country ?code|dial(l?ing)? code|calling code/.test(labelOf(s as unknown as HTMLInputElement))) ?? undefined;
   const submit = first<HTMLElement>(doc, mode === "create" ? hooks.submitCreate : mode === "sign_in" ? hooks.submitSignIn : hooks.submitEmail)
     ?? (scope.querySelector<HTMLElement>("button[type='submit'], input[type='submit']") && shown(scope.querySelector<HTMLElement>("button[type='submit'], input[type='submit']")!) ? scope.querySelector<HTMLElement>("button[type='submit'], input[type='submit']")! : undefined)
     ?? button(doc, mode === "create" ? /^(create (my |an? )?account|sign up|register|submit|continue|next)$/i : mode === "sign_in" ? /^(sign in|log ?in|login|submit|continue|next)$/i : /^(next|continue|submit|start|get started|verify)$/i, scope);
-  return { ...base, mode, email, username, password, confirm, firstName, lastName, phone, consents, submit, toCreate: mode === "create" ? undefined : toCreate, toSignIn: mode === "sign_in" ? undefined : toSignIn };
+  return { ...base, mode, email, username, password, confirm, firstName, lastName, phone, phoneCode: phone ? phoneCode : undefined, consents, submit, toCreate: mode === "create" ? undefined : toCreate, toSignIn: mode === "sign_in" ? undefined : toSignIn };
 }
 
 /** The candidate's to do, when Kestrel may not read their mail (or found nothing in it). */
@@ -239,21 +322,69 @@ export const AWAITING = "This site has emailed you a link or a code to confirm i
 
 export type StepResult =
   /** Something was pressed: look at the page again once it has settled. */
-  | { ok: true; did: "chose_email" | "to_create" | "to_sign_in" | "signed_in" | "created" | "created_again" | "gave_email" | "agreed" | "entered_code" }
+  | { ok: true; did: "chose_email" | "to_create" | "to_sign_in" | "signed_in" | "signed_in_fallback" | "created" | "created_again" | "gave_email" | "agreed" | "entered_code" }
   | { ok: false; reason: string };
+
+/** Both of the candidate's saved passwords have been turned down on this site's sign-in. */
+export const NEITHER = "Neither of your saved passwords was accepted here. Sign in yourself or use “Forgot your password?”, then press Try again.";
+/** A sign-in turned down after Create Account, and no confirmation email for it in the candidate's Gmail (content/index.ts). */
+export const EXISTED = "The site turned down the sign-in, and no confirmation email for it is in your Gmail, so the account most likely existed already. Sign in here yourself (or use “Forgot your password?”), then press Try again.";
+
+/**
+ * The account was there before this run (EXISTED), made under a password other than the job-site one. Null: the older
+ * password gets its one sign-in, and `tried` now says so. Otherwise the sentence to stop with.
+ */
+export function onExisted(tried: StepOptions["tried"], fallbackSaved: boolean): string | null {
+  if (tried.fallback) return NEITHER;
+  if (!fallbackSaved) return EXISTED;
+  tried.existed = true;
+  return null;
+}
 
 export interface StepOptions {
   /** The candidate lets Kestrel tick "I agree" boxes (Profile → Standing answers). Without it an account's terms box stops the step. */
   mayAgree: boolean;
-  /** What this tab has already tried on this site: nothing is tried twice. */
-  tried: { signIn?: boolean; create?: boolean; email?: boolean; recreate?: boolean; createRefused?: boolean };
+  /**
+   * What this tab has already tried on this site: nothing is tried twice. `fallback`: the older password has had its one
+   * sign-in. `existed`: the caller has worked out that the account was there before this run (a refused sign-in after
+   * Create Account, and no confirmation email for it).
+   */
+  tried: { signIn?: boolean; create?: boolean; email?: boolean; recreate?: boolean; createRefused?: boolean; fallback?: boolean; existed?: boolean };
   /** An account is known to exist on this site (Kestrel created it, or signed in to it, before). */
   known: boolean;
+  /** The older password is the one that got through on this site before: its sign-in comes first, in place of the job-site password's. */
+  fallbackFirst?: boolean;
 }
 
 function type(el: HTMLInputElement, value: string): boolean {
   setText(el, value);
   return el.value === value;
+}
+
+/**
+ * Sets a phone's country code to the candidate's country. Returns its dialling code ("1"), or "" when it could not.
+ * iCIMS's list is a row per country (<li value="US">(+1) United States</li>) that keeps the choice in a hidden box: the
+ * row is clicked, as a person would, and the box given the row's own value if the page's script did not do it.
+ */
+function choosePhoneCode(box: HTMLInputElement | HTMLSelectElement, country: string): string {
+  const d = dialCode(country);
+  if (!d) return "";
+  if (box.tagName === "SELECT") {
+    const sel = box as HTMLSelectElement;
+    const i = matchOption("phone_country", country, Array.from(sel.options).map((o) => text(o)));
+    if (i < 0) return "";
+    sel.selectedIndex = i;
+    fire(sel, "change");
+    return sel.selectedIndex === i ? d.dial : "";
+  }
+  const scope = box.closest(".country-code, .country-phone-group, form") ?? box.ownerDocument;
+  const rows = Array.from(scope.querySelectorAll<HTMLElement>("li[value], [role='option'][value]")).filter((r) => !!r.getAttribute("value") && r.getAttribute("value") !== "-1");
+  const i = matchOption("phone_country", country, rows.map((r) => text(r)));
+  if (i < 0) return "";
+  const want = rows[i].getAttribute("value")!;
+  if (box.value !== want) click(rows[i]);
+  if (box.value !== want) setNativeValue(box, want);
+  return box.value === want ? d.dial : "";
 }
 
 /**
@@ -320,7 +451,13 @@ export async function accountStep(page: AccountPage, creds: Credentials, o: Step
     if (page.email && !type(page.email, creds.email)) return stop("The email box did not keep what was typed.");
     if (page.firstName && !page.firstName.value) type(page.firstName, creds.firstName);
     if (page.lastName && !page.lastName.value) type(page.lastName, creds.lastName);
-    if (page.phone && page.phone.value.replace(/\D/g, "").length < 7 && creds.phone) type(page.phone, creds.phone);
+    if (page.phone && page.phone.value.replace(/\D/g, "").length < 7 && creds.phone) {
+      // A number whose country code is asked for apart from it: the code first, then the number without it. Where the
+      // code cannot be set, the number is left out rather than sent without one.
+      const dial = page.phoneCode ? choosePhoneCode(page.phoneCode, creds.country ?? "") : "";
+      if (!page.phoneCode) type(page.phone, creds.phone);
+      else if (dial) type(page.phone, creds.phone.replace(new RegExp(`^\\s*(\\+|00)\\s*${dial}[\\s.-]*`), ""));
+    }
     for (const c of page.consents) click(c);
     await sleep(150);
     if (!(await press(page.submit))) return stop(SWITCHED_OFF);
@@ -331,22 +468,30 @@ export async function accountStep(page: AccountPage, creds: Credentials, o: Step
   if (!creds.password) return stop("No job-site password is saved in this browser. Add one from the Kestrel toolbar button, then press Try again.");
 
   if (page.mode === "sign_in") {
-    if (o.tried.signIn) {
+    // The older password's one sign-in. First, on a site where it is the one that got through before; otherwise only once
+    // the job-site password has been turned down on an account that was there already: the caller found no email after
+    // Create Account, or the site answered Create Account with "already exists". Never the same password twice.
+    const existed = !!o.tried.existed || (!!o.tried.create && !!o.tried.createRefused);
+    const older = !!creds.fallback && creds.fallback !== creds.password && !o.tried.fallback && (o.tried.signIn ? existed : !!o.fallbackFirst && !o.tried.create);
+    if (o.tried.signIn && !older) {
       // The password was turned down once. Trying it again risks locking the account: make one instead, if that has not been tried.
       // Also when the site was thought to have one: that record can be stale (an account made under an earlier password, or
       // none at all), and the refusal has just disproved it (Workday, HP and BD, 30 Oct 2026). If one does exist, the site says so.
       if (!o.tried.create && page.toCreate) { click(page.toCreate); return { ok: true, did: "to_create" }; }
+      // The older password had its sign-in here, and the job-site one has been turned down since Create Account.
+      if (o.tried.fallback && o.tried.create) return stop(NEITHER);
       return stop(page.error ? `This site did not accept your saved email and password: ${page.error}` : "This site did not accept your saved email and password. Sign in yourself (or reset the password there), then press Try again.");
     }
     const who = page.username ?? page.email;
     if (!who || !page.password || !page.submit) return stop("Kestrel could not find this sign-in form's fields.");
     if (![who, page.password, page.submit].every((el) => el.isConnected)) return stop(REDRAWN);
     if (!type(who, page.username && creds.username ? creds.username : creds.email)) return stop("The sign-in box did not keep what was typed.");
-    if (!type(page.password, creds.password)) return stop("The password box did not keep what was typed.");
+    if (!type(page.password, older ? creds.fallback! : creds.password)) return stop("The password box did not keep what was typed.");
     await sleep(150);
     if (!(await press(page.submit))) return stop(SWITCHED_OFF);
     o.tried.signIn = true;
-    return { ok: true, did: "signed_in" };
+    if (older) o.tried.fallback = true;
+    return { ok: true, did: older ? "signed_in_fallback" : "signed_in" };
   }
 
   // Create an account.

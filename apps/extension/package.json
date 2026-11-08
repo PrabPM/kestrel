@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "build:e2e": "KESTREL_DIST=dist-e2e KESTREL_APP_ORIGINS=http://localhost:3999 KESTREL_MAIL_STUB=1 node build.mjs",
     "e2e:workday": "npm run build:e2e && tsx e2e/workday.e2e.ts && tsx e2e/account.e2e.ts && tsx e2e/mail.e2e.ts",
+    "e2e:inpage": "npm run build:e2e && tsx e2e/inpage.e2e.ts",
     "e2e:journey": "node build.mjs && tsx e2e/journey.e2e.ts",
     "e2e:live": "npm run build:e2e && NO_RESUME=1 tsx e2e/live.e2e.ts",
     "e2e:gates": "tsx e2e/gates.e2e.ts",

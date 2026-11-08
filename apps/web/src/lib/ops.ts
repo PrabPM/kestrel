@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
 import { APPLICATION_STATUSES, type ApplicationStatus } from "@kestrel/shared";
 import type { User } from "./auth";
 import { getDb, schema } from "./db";
@@ -38,10 +38,27 @@ export async function applicationsOf(userId: string, status?: string) {
   return rows.map((a) => ({ id: a.id, jobId: a.jobId, title: a.title, company: a.company, status: a.status, via: a.via, url: a.url, appliedAt: a.appliedAt, updatedAt: a.updatedAt }));
 }
 
-export async function runsOf(userId: string) {
+/**
+ * The person's Autopilot runs, newest first: 100 by default, up to 1000. `detail` adds what each run left behind (the
+ * receipt's tallies and, for one that did not go through, the form as Kestrel saw it), for looking over a large run.
+ */
+/** Puts finished runs back in the queue, as each run's "Try again" does. Only the user's own; never one that was submitted. */
+export async function retryRuns(userId: string, ids: string[]): Promise<number> {
   const db = await getDb();
-  const rows = await db.select().from(schema.autopilotRuns).where(eq(schema.autopilotRuns.userId, userId)).orderBy(desc(schema.autopilotRuns.updatedAt)).limit(100);
-  return rows.map((r) => ({ id: r.id, jobId: r.jobId, title: r.title, company: r.company, state: r.state, stop: r.stop, reason: r.reason, updatedAt: r.updatedAt }));
+  const done = await db.update(schema.autopilotRuns).set({ state: "queued", reason: "", updatedAt: new Date() })
+    .where(and(eq(schema.autopilotRuns.userId, userId), inArray(schema.autopilotRuns.id, ids), notInArray(schema.autopilotRuns.state, ["submitted", "queued", "running"])))
+    .returning({ id: schema.autopilotRuns.id });
+  return done.length;
+}
+
+export async function runsOf(userId: string, opts: { limit?: number; detail?: boolean } = {}) {
+  const db = await getDb();
+  const limit = Math.min(1000, Math.max(1, Math.floor(opts.limit ?? 100)));
+  const rows = await db.select().from(schema.autopilotRuns).where(eq(schema.autopilotRuns.userId, userId)).orderBy(desc(schema.autopilotRuns.updatedAt)).limit(limit);
+  return rows.map((r) => ({
+    id: r.id, jobId: r.jobId, title: r.title, company: r.company, state: r.state, stop: r.stop, reason: r.reason, updatedAt: r.updatedAt,
+    ...(opts.detail ? { url: r.url, stats: (r.receipt as { stats?: unknown } | null)?.stats ?? null, capture: r.capture ?? null } : {}),
+  }));
 }
 
 /** Asks the candidate's browser to start Autopilot: the extension checks every five minutes (api/ext/autopilot/scheduled). */
