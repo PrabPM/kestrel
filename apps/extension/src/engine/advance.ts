@@ -1,4 +1,4 @@
-import { inOwnUi, isHidden, text } from "./dom";
+import { deepQueryAll, inOwnUi, isHidden, text } from "./dom";
 
 /**
  * Finds the control that moves an application forward: "Save and Continue" on a
@@ -30,9 +30,19 @@ export function findAdvanceButton(doc: Document): Advance | null {
   const df = doc.querySelector<HTMLElement>("button[test-id='application-next-step']");
   if (df && !isHidden(df) && !(df as HTMLButtonElement).disabled) return { el: df, kind: /submit/i.test(label(df)) ? "submit" : "next" };
 
-  const off = switchedOff;
   // Some forms draw their submit control as a link that goes nowhere (JazzHR's "Submit Application").
-  const all = Array.from(doc.querySelectorAll<HTMLElement>("button, input[type='submit'], [role='button'], form a[href='#'], form a:not([href])")).filter((b) => !inOwnUi(b) && !isHidden(b));
+  const CONTROLS = "button, input[type='submit'], [role='button'], form a[href='#'], form a:not([href])";
+  const page = pick(Array.from(doc.querySelectorAll<HTMLElement>(CONTROLS)));
+  if (page) return page;
+  // A design system's own button keeps its <button> in its shadow root, its words slotted in: SmartRecruiters' <spl-button>
+  // "Next". Sportradar, Mirantis and Versant were filled whole and stopped on "no button" (8 Nov 2026). Looked for only
+  // when the page itself offers nothing, so no other form's choice changes.
+  return pick(deepQueryAll<HTMLElement>(doc, CONTROLS));
+}
+
+function pick(found: HTMLElement[]): Advance | null {
+  const off = switchedOff;
+  const all = found.filter((b) => !inOwnUi(b) && !isHidden(b));
   const buttons = all.filter((b) => !off(b));
   const inForm = (b: HTMLElement) => !!b.closest("form")?.querySelector("input:not([type='hidden']), textarea, select");
   const rank = (b: HTMLElement): number => {
