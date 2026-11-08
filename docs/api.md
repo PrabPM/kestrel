@@ -17,6 +17,10 @@ Make a token on the app's **Connect** page (`/app/connect`). Each token is liste
 | PATCH | `/applications/:id` `{status}` | Set a status: saved, applied, interviewing, offer or rejected. |
 | GET | `/insights` | Interview and response rates, and success rate by job site. |
 | POST | `/refresh` `{discover?: true}` | Read every board again; with `discover`, look for new employers first. |
+| POST | `/codes` `{code?, link?, company?, host?, source?, receivedAt?}` | Hand Kestrel a verification code (4–12 letters, digits or hyphens) or link an applicant site sent: from an SMS or mail service's webhook, a script, or an orchestrator. The extension enters it on that site's code step (`host` ties it to the site, `company` to the application). |
+| GET | `/codes?since=` | Codes and verification mail that came in since a moment (default: the last hour): id, time, sender, subject. |
+
+**Verification codes.** The extension looks for an applicant site's code or link in the candidate's Gmail and in Kestrel's own code inbox: mail forwarded to their Kestrel address, and codes pushed to `POST /codes`. `KESTREL_CODES` sets how it behaves. `inbox` (default) waits for a code only where a mailbox is connected. `api` also waits with none, for a service or orchestrator to push it. `mock` is `api` plus a stand-in that answers a code step on a site served from this machine with `KESTREL_MOCK_CODE` (default 246810), so the step runs end to end with no mailbox. It never answers for an employer's real site. A code a site sends at Submit to check for automated applications (Greenhouse's security code) is found and offered, and the candidate presses "Enter the code".
 
 Nothing in the API submits an application. Autopilot does that in the candidate's browser, under their rules.
 

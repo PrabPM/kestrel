@@ -1,7 +1,7 @@
 import type { AgentStepResponse, Bootstrap, DraftResponse } from "@kestrel/shared";
 import { ATS, detectAts } from "./engine/ats";
 import { ACCOUNT_HOSTS, ACCOUNT_SYSTEMS, AWAITING, isCandidatePage } from "./engine/account";
-import { findVerification, linksIn, oracleTenant, readCode, tenantHost } from "./engine/mail";
+import { findVerification, linksIn, mailSources, oracleTenant, readCode, tenantHost, type CodeInbox } from "./engine/mail";
 import { pickOtp } from "./engine/otp";
 import * as mail from "./gmail";
 import { OUTCOME_QUERY, verdicts } from "./outcomes";
@@ -499,24 +499,29 @@ async function findMail(req: Extract<Request, { type: "mail:find" }>, sender?: c
   const host = await onApplicantSystem(sender);
   if (!host) return { status: "off", reason: AWAITING };
   const auth = await getAuth();
-  let read = await mail.recent(req.since, auth?.apiBase, auth?.token, (req.window ?? 0) > 3_600_000);
-  // No Gmail: mail the candidate forwards to their Kestrel address carries the code or link instead.
-  if (!read.ok && read.why === "not_connected" && auth) {
-    const fw = await api<{ forwarding: boolean; email: string; messages: MailMessage[] }>(auth, `/api/ext/mail/recent?since=${req.since}`).catch(() => null);
-    if (fw?.forwarding) read = { ok: true, email: fw.email, messages: fw.messages };
-  }
-  if (!read.ok) return { status: "off", reason: read.why === "not_connected" ? AWAITING : `${read.message} Until then, open the email yourself, then press Try again.` };
+  const gmail = await mail.recent(req.since, auth?.apiBase, auth?.token, (req.window ?? 0) > 3_600_000);
   // The mailbox must be the one the application gives: anyone else's mail is no answer for this page.
   const boot = auth ? await bootstrap(auth).catch(() => null) : null;
   const applying = boot ? (boot.profile.account.email || boot.profile.basics.email).trim().toLowerCase() : "";
-  if (applying && read.email.trim().toLowerCase() !== applying) {
-    return { status: "off", reason: `Kestrel is connected to ${read.email}, but this application uses ${applying}. Connect that Gmail from the Kestrel toolbar button, or confirm the email yourself, then press Try again.` };
-  }
+  // Beside Gmail, Kestrel's own code inbox: forwarded mail, and links or codes pushed through its API (lib/codes.ts).
+  const read = mailSources(gmail, await codeInbox(auth, req.since, host), applying, {
+    awaiting: AWAITING,
+    mismatch: (email) => `Kestrel is connected to ${email}, but this application uses ${applying}. Connect that Gmail from the Kestrel toolbar button, or confirm the email yourself, then press Try again.`,
+    failed: (message) => `${message} Until then, open the email yourself, then press Try again.`,
+  });
+  if (!read.ok) return { status: "off", reason: read.reason };
   // A message one tab has used is used: Autopilot's tabs follow each other a few seconds apart, and a code
   // taken at one site was offered again at the next (Oracle, 30 Oct 2026).
   const v = findVerification(read.messages, { host, since: req.since, used: [...req.used, ...(await taken()).map((t) => t.id)], names: req.names, want: req.want, window: req.window });
   if (v) await take(v.messageId);
   return v ? { status: "found", v } : { status: "waiting" };
+}
+
+/** Kestrel's own code inbox (api/ext/codes): forwarded mail, codes pushed through the API, and the mock stand-in's. */
+async function codeInbox(auth: Awaited<ReturnType<typeof getAuth>>, since: number, host: string): Promise<CodeInbox> {
+  if (!auth) return { live: false, messages: [] };
+  const r = await api<CodeInbox>(auth, `/api/ext/codes?since=${since}&host=${encodeURIComponent(host)}`).catch(() => null);
+  return r && Array.isArray(r.messages) ? { live: !!r.live, messages: r.messages } : { live: false, messages: [] };
 }
 
 /**
@@ -544,14 +549,17 @@ async function getEmailOtp(req: Extract<Request, { type: "otp:get" }>, sender?: 
   const host = (await onApplicantSystem(sender)) ?? (req.mailbox === "form" ? await onKnownAts(sender) : null);
   if (!host) return { otp: null, reason: AWAITING, seenMessageIds: [], off: true };
   const auth = await getAuth();
-  const read = await mail.otpMessages(auth?.apiBase, auth?.token);
-  if (!read.ok) return { otp: null, reason: read.why === "not_connected" ? AWAITING : `${read.message} Until then, open the email yourself and type the code.`, seenMessageIds: [], off: true };
+  const gmail = await mail.otpMessages(auth?.apiBase, auth?.token);
   const boot = auth ? await bootstrap(auth).catch(() => null) : null;
   // A form's own code goes to the email on the form; an account's code to the employer-account email (8 Nov 2026).
   const applying = boot ? (req.mailbox === "form" ? boot.profile.basics.email : boot.profile.account.email || boot.profile.basics.email).trim().toLowerCase() : "";
-  if (applying && read.email.trim().toLowerCase() !== applying) {
-    return { otp: null, reason: `Kestrel is connected to ${read.email}, but this application uses ${applying}. Connect that Gmail from the Kestrel toolbar button, or type the code yourself.`, seenMessageIds: [], off: true };
-  }
+  // Beside Gmail, Kestrel's own code inbox: an SMS or mail service, a script or an orchestrator can hand it the code.
+  const read = mailSources(gmail, await codeInbox(auth, req.baselineTimestamp || Date.now() - 3_600_000, host), applying, {
+    awaiting: AWAITING,
+    mismatch: (email) => `Kestrel is connected to ${email}, but this application uses ${applying}. Connect that Gmail from the Kestrel toolbar button, or type the code yourself.`,
+    failed: (message) => `${message} Until then, open the email yourself and type the code.`,
+  });
+  if (!read.ok) return { otp: null, reason: read.reason, seenMessageIds: [], off: true };
   // An Oracle site's own sender ("ejko.fa.sender…") names it: its tenant counts as the employer's name, and
   // another tenant's message is never this site's.
   // A site on its own short name ("jpmc.fa.oraclecloud.com", no region) mails from a tenant its name does not show

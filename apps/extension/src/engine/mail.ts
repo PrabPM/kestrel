@@ -25,6 +25,33 @@ export interface MailMessage {
   html: string;
 }
 
+/** A read of the candidate's Gmail (gmail.ts), as far as choosing a source needs it. */
+export type GmailRead = { ok: true; email: string; messages: MailMessage[] } | { ok: false; why: string; message: string };
+/** Kestrel's own code inbox (the app's api/ext/codes): forwarded mail, codes pushed through the API, the mock stand-in. */
+export interface CodeInbox { live: boolean; messages: MailMessage[] }
+
+/**
+ * Where a code or link is looked for (8 Nov 2026): the candidate's Gmail, read in this browser, and Kestrel's own code
+ * inbox, where an SMS or mail service, a script or an orchestrator can put it. One source's trouble is no answer while the
+ * other can still bring it: a run stops for want of a mailbox only when neither is there. Gmail counts only when it is
+ * the mailbox the application gives; the code inbox is the candidate's own.
+ */
+export function mailSources(
+  gmail: GmailRead,
+  own: CodeInbox,
+  applying: string,
+  say: { awaiting: string; mismatch: (email: string) => string; failed: (message: string) => string },
+): { ok: true; messages: MailMessage[] } | { ok: false; reason: string } {
+  const ownCounts = own.live || own.messages.length > 0;
+  if (gmail.ok) {
+    const right = !applying || gmail.email.trim().toLowerCase() === applying.trim().toLowerCase();
+    if (right) return { ok: true, messages: [...gmail.messages, ...own.messages] };
+    return ownCounts ? { ok: true, messages: own.messages } : { ok: false, reason: say.mismatch(gmail.email) };
+  }
+  if (ownCounts) return { ok: true, messages: own.messages };
+  return { ok: false, reason: gmail.why === "not_connected" ? say.awaiting : say.failed(gmail.message) };
+}
+
 export interface MailContext {
   /** The host of the page asking: the application site itself. */
   host: string;
