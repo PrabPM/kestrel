@@ -92,4 +92,54 @@ describe("bringing an Autopilot tab forward", () => {
     await ask(8, false);
     expect(tabs.get(1)!.active).toBe(true);
   });
+
+  // SmartRecruiters' form runs in a frame of Kestrel's Autopilot page, and stayed on its first page after Next once the
+  // candidate was on another tab: the frame's ask was refused (Sportradar, Mirantis, Versant, 8 Nov 2026).
+  const framedLane = (host: number, frameId: number, id: string) => ({ run: { id, url: `https://jobs.smartrecruiters.com/c${frameId}/1`, title: "PM", company: "Acme" }, settings: {}, tabId: host, framed: true, frameId, startedAt: Date.now(), helloAt: Date.now() });
+  const askFrom = (tabId: number, frameId: number, on: boolean) => new Promise<unknown>((resolve) => {
+    onMessage!({ type: "autopilot:front", on }, { tab: tabs.get(tabId), frameId }, (r) => resolve((r as { data: unknown }).data));
+  });
+
+  it("brings Kestrel's Autopilot tab forward for an application in one of its frames", async () => {
+    tabs.clear();
+    for (const id of [1, 10]) tabs.set(id, { id, windowId: 7, active: id === 1 });
+    session.autopilot = { running: true, note: "", done: 0, host: 10, lanes: [framedLane(10, 3, "g")] };
+    expect(await askFrom(10, 3, true)).toBe(true);
+    expect(tabs.get(10)!.active).toBe(true);
+    await askFrom(10, 3, false);
+    expect(tabs.get(1)!.active).toBe(true);
+  });
+
+  it("keeps the page in front until the last frame that asked is done", async () => {
+    tabs.clear();
+    for (const id of [1, 10]) tabs.set(id, { id, windowId: 7, active: id === 1 });
+    session.autopilot = { running: true, note: "", done: 0, host: 10, lanes: [framedLane(10, 3, "h"), framedLane(10, 4, "i")] };
+    const t0 = Date.now();
+    await askFrom(10, 3, true);
+    await askFrom(10, 4, true);
+    expect(Date.now() - t0).toBeLessThan(2000);
+    await askFrom(10, 3, false);
+    expect(tabs.get(10)!.active).toBe(true);
+    await askFrom(10, 4, false);
+    expect(tabs.get(1)!.active).toBe(true);
+  });
+
+  it("does not keep the page in front for a frame whose application ended", async () => {
+    tabs.clear();
+    for (const id of [1, 10]) tabs.set(id, { id, windowId: 7, active: id === 1 });
+    session.autopilot = { running: true, note: "", done: 0, host: 10, lanes: [framedLane(10, 3, "j"), framedLane(10, 4, "k")] };
+    await askFrom(10, 3, true);
+    await askFrom(10, 4, true);
+    session.autopilot = { running: true, note: "", done: 1, host: 10, lanes: [framedLane(10, 4, "k")] };
+    await askFrom(10, 4, false);
+    expect(tabs.get(1)!.active).toBe(true);
+  });
+
+  it("still refuses a page that is not an application under way", async () => {
+    tabs.clear();
+    for (const id of [1, 10, 11]) tabs.set(id, { id, windowId: 7, active: id === 1 });
+    session.autopilot = { running: true, note: "", done: 0, host: 10, lanes: [framedLane(10, 3, "l")] };
+    expect(await askFrom(11, 0, true)).toBe(false);
+    expect(tabs.get(1)!.active).toBe(true);
+  });
 });
