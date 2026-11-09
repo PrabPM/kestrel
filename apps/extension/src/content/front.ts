@@ -13,6 +13,11 @@ export interface Front {
   ask: (on: boolean) => Promise<boolean>;
   /** Chrome is not drawing this page. */
   hidden: () => boolean;
+  /**
+   * Brings Chrome's window itself to the front (it takes the focus from the app in front of it). For a tab that came
+   * forward and still was not drawn: its window is behind another app's window (9 Nov 2026: behind the Claude app).
+   */
+  raise?: () => Promise<boolean>;
 }
 
 /** The stop reason when the tab came forward and Chrome still did not draw it: only the candidate can change that. */
@@ -27,7 +32,8 @@ export interface Waits { here: number; front: number }
 /** Shows the tab, waits for Chrome to draw it (true), and says whether it did. */
 async function show(f: Front): Promise<boolean | null> {
   if (!(await f.ask(true))) return null;
-  return !!(await waitFor(() => !f.hidden(), 3000, 100));
+  if (await waitFor(() => !f.hidden(), 3000, 100)) return true;
+  return f.raise && (await f.raise()) ? !!(await waitFor(() => !f.hidden(), 3000, 100)) : false;
 }
 
 /**
@@ -37,7 +43,7 @@ async function show(f: Front): Promise<boolean | null> {
 export async function inFront<T>(f: Front, work: () => Promise<T>): Promise<T> {
   if (!(await f.ask(true))) return work();
   try {
-    await waitFor(() => !f.hidden(), 3000, 100);
+    if (!(await waitFor(() => !f.hidden(), 3000, 100)) && f.raise && (await f.raise())) await waitFor(() => !f.hidden(), 3000, 100);
     return await work();
   } finally {
     await f.ask(false);

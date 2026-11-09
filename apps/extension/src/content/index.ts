@@ -602,6 +602,15 @@ function main() {
       return ok;
     },
     hidden: () => document.visibilityState === "hidden",
+    raise: async () => {
+      // Chrome takes the keyboard when it comes to the front: nothing in the form keeps it, so a candidate still typing
+      // elsewhere types into nothing (review, 9 Nov 2026).
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      const r = await send({ type: "autopilot:front", on: true, raise: true, place: placeOf(window) });
+      const ok = !!(r.ok && r.data);
+      holdsFront ||= ok;
+      return ok;
+    },
   };
   // A page that goes while its tab is in front (the account step's confirmation link opened in this tab) never gave the
   // window back, and every other Autopilot tab then waited 45 s for it (8 Nov 2026).
@@ -640,7 +649,7 @@ function main() {
       if (apActive && document.visibilityState === "hidden" && readAccountPage(document, ats.id)) {
         fronted = await front.ask(true);
         if (fronted) {
-          await waitFor(() => document.visibilityState === "visible", 3000, 100);
+          if (!(await waitFor(() => document.visibilityState === "visible", 3000, 100)) && (await front.raise?.())) await waitFor(() => document.visibilityState === "visible", 3000, 100);
           // A page Chrome starts drawing again can draw its form afresh (Workday): read it once that is over.
           await settle(document, 600, 4000);
         }
@@ -1152,7 +1161,7 @@ function main() {
         || (ats.id === "oracle" && i.kind === "combobox" && /not one of this list's options|no option matches/i.test(i.reason ?? ""))));
       if (document.visibilityState === "hidden" && state.report?.items.some(stalled)) {
         if (await front.ask(true)) {
-          await waitFor(() => document.visibilityState === "visible", 3000, 100);
+          if (!(await waitFor(() => document.visibilityState === "visible", 3000, 100)) && (await front.raise?.())) await waitFor(() => document.visibilityState === "visible", 3000, 100);
           await sleep(300);
           await fill();
           await front.ask(false);

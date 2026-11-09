@@ -280,3 +280,18 @@ describe("the simulator", () => {
     expect(findAdvanceButton(doc)).toBeNull();
   });
 });
+
+// The tab came forward and Chrome still did not draw it: its window was behind the Claude app's (Sportradar, Versant,
+// 9 Nov 2026). Chrome's window is raised, and the step goes on.
+describe("a tab in front of a window that another app covers", () => {
+  it("raises Chrome's window, and the step draws", async () => {
+    const { doc, draw } = undrawnMyInformation();
+    const tab = chromeTab(doc, "covered");
+    let raised = 0;
+    tab.front.raise = async () => { raised++; Object.defineProperty(doc, "visibilityState", { get: () => "visible", configurable: true }); setTimeout(draw, 200); return true; };
+    tab.front.hidden = () => doc.visibilityState === "hidden";
+    const r = await untilDrawn(() => !!findAdvanceButton(doc), tab.front, { here: 300, front: 5000 });
+    expect(r).toEqual({ ready: true, fronted: true, shown: true });
+    expect(raised).toBe(1);
+  });
+});
