@@ -183,7 +183,11 @@ const RULES: Rule[] = [
   // "Are you legally permitted to reside and work in the United States…?" (Cambium Learning, 8 Nov 2026).
   // "I am legally authorized for employment in the United States and understand my employment will be contingent on proper
   // documentation…" with Yes / No (Northwest, 8 Nov 2026).
-  { key: "work_authorization", re: /(authori[sz]ed|eligible|legally able|legally permitted|legally allowed|allowed|legal right|right|permitted) to ((live|reside) and )?work|work authori[sz]ation|employment eligibility|eligib\w+ to work|authori[sz]ation to work|(legally |lawfully )?(eligible|authori[sz]ed|permitted) for employment/ },
+  // "If you are eligible, please select the status that allows you to work and live in that Country" over "I am a citizen /
+  // permanent resident of the country where I plan to live/work from" and visa / sponsorship rows: read as the Country
+  // box, it stopped Camunda (9 Nov 2026). Only a status, visa or permit that allows it: "does your schedule allow you to
+  // work weekends?" is not this question.
+  { key: "work_authorization", re: /(status|visa|permit|documentation|authori[sz]ation) (that |which )?(allows?|permits?|entitles?) you to ((live|reside) and )?work|(authori[sz]ed|eligible|legally able|legally permitted|legally allowed|allowed|legal right|right|permitted) to ((live|reside) and )?work|work authori[sz]ation|employment eligibility|eligib\w+ to work|authori[sz]ation to work|(legally |lawfully )?(eligible|authori[sz]ed|permitted) for employment/ },
   { key: "over_18", re: /(at least|over|above) (the age of )?(18|eighteen)|(18|eighteen) (years )?(of age |old )?\(?or (older|over|above)|legal (working )?age|(be|are) (18|eighteen) years (of age|old)/ },
   { key: "hispanic", re: /hispanic|latin[oax]\b|latine\b/ },
   { key: "race", re: /\brace\b|ethnic/ },

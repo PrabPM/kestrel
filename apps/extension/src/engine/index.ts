@@ -1,6 +1,6 @@
 import {
   AI_ATTESTATION, EXPORT_STATUS_LIST, KEY_LABELS, MEMORY_AUTO, SENSITIVE_KEYS, bestMemoryMatch, classifyByOptions, classifyField, classifySectionField, displayValue,
-  exportControlRow, interviewAiPolicy, matchOption, ownerOnly, parseAnyDate, parseYearMonth, pickLocationOption, resolveChoice, resolveFor, resolveSectionValue, resolveValue, residenceAnswer, salaryAnswer, socialSite, stateCode,
+  exportControlRow, interviewAiPolicy, matchOption, ownerOnly, parseAnyDate, parseYearMonth, pickLocationOption, resolveChoice, resolveFor, resolveSectionValue, resolveValue, residenceAnswer, roleAbroad, salaryAnswer, socialSite, stateCode,
   type FieldKey, type FillStats, type Profile, type SavedAnswer,
 } from "@kestrel/shared";
 import { detectAts, type AtsId, type AtsInfo } from "./ats";
@@ -565,6 +565,8 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
       return from(await writeText(f, line, bridge), "profile");
     }
     if (CHOICE_KINDS.has(f.kind) || f.kind === "checkbox_group") {
+      // "Permanent or temporary right to work" is answered from the candidate's citizenship, which speaks for home only.
+      if (key === "work_permit_kind" && roleAbroad(profile, input.jobLocation)) return done("unanswered", { reason: "This asks about your right to work in another country — answer it yourself" });
       // Lists that put the profile's question in their own words (a work-authorization status, several
       // flavours of "yes": already there / will relocate): the profile says which row is true.
       let which = (key === "onsite" || key === "relocate") && resolved.value === "yes" ? pickLocationOption(f.label, f.options, profile, input.jobLocation) : -1;
@@ -685,13 +687,14 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
   // A required Facebook or X box the record has no profile for: "facebook.com" / "x.com" (socialSite). The full address
   // where the box is a URL box, or where the site turned the bare one down; optional boxes stay empty. The full address
   // ends in "/": SmartRecruiters takes "https://facebook.com/" as a Facebook profile URL and turns down
-  // "https://facebook.com" (Sportradar, 9 Nov 2026). Its X box takes only a handle, never an address, so a required one
-  // there is the candidate's to fill.
+  // "https://facebook.com" (Sportradar, 9 Nov 2026), so it gets the full address from the start. Its X box takes only a
+  // handle, never an address: a required one there is the candidate's to fill, unless they saved a handle for it.
   if (f.required && (f.kind === "text" || f.kind === "textarea")) {
     const site = socialSite(key, f.label);
-    if (site === "x.com" && ats === "smartrecruiters") return done("needs_you", { reason: "SmartRecruiters takes only an X handle here, not an address — enter yours" });
-    if (site) {
-      const say = named(f.label) || (f.el as HTMLInputElement).type === "url" ? `https://${site}/` : site;
+    const saved = site === "x.com" && ats === "smartrecruiters" ? bestMemoryMatch(f.label, company, answers, companyAliases) : null;
+    if (site === "x.com" && ats === "smartrecruiters" && !(saved && saved.score >= MEMORY_AUTO)) return done("needs_you", { reason: "SmartRecruiters takes only an X handle here, not an address — enter yours" });
+    if (site && !saved) {
+      const say = named(f.label) || (f.el as HTMLInputElement).type === "url" || ats === "smartrecruiters" ? `https://${site}/` : site;
       if (!write) return done("suggested", { suggestion: say, source: "profile" });
       return from(await writeText(f, say, bridge), "profile");
     }

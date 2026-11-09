@@ -30,7 +30,7 @@ export const profile: Profile = ProfileSchema.parse({
   extras: { salaryExpectation: "190000", noticePeriod: "2 weeks", earliestStart: "2 weeks after offer", howHeard: "Company careers page", willingToRelocate: "yes", yearsExperience: 7 },
 });
 
-const remember = (id: string, question: string, answer: string, kind: "text" | "choice" = "text", company?: string): SavedAnswer => ({
+export const remember = (id: string, question: string, answer: string, kind: "text" | "choice" = "text", company?: string): SavedAnswer => ({
   id, question, normalized: normalizeQuestion(question, company), answer, kind, source: "user",
 });
 

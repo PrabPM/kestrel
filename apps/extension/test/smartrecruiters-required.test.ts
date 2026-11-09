@@ -2,7 +2,7 @@ import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 import { runAutofill } from "../src/engine";
 import { discoverFields } from "../src/engine/discover";
-import { answers, profile } from "./profile";
+import { answers, profile, remember } from "./profile";
 
 /**
  * SmartRecruiters' <spl-input> as read from the live one-click form (Sportradar, 9 Nov 2026). Every label's words sit in
@@ -57,11 +57,18 @@ describe("SmartRecruiters' required marks", () => {
     expect(inner(doc, "twitter-input").value).toBe("");
   });
 
-  it("gives a required Facebook box the profile address SmartRecruiters takes once the bare one is turned down", async () => {
+  it("gives a required Facebook box the profile address SmartRecruiters takes, from the first pass", async () => {
     const doc = page([["facebook-input", "Facebook", true]]);
-    inner(doc, "facebook-input").value = "facebook.com";
-    await runAutofill({ doc, profile, answers, company: "Acme", redo: ["Facebook"] });
+    await runAutofill({ doc, profile, answers, company: "Acme" });
     expect(inner(doc, "facebook-input").value).toBe("https://facebook.com/");
+  });
+
+  it("uses an X handle the candidate saved for the box", async () => {
+    const doc = page([["twitter-input", "X (fka Twitter)", true]]);
+    const saved = [...answers, remember("x1", "X (fka Twitter)", "@prabhjot", "text")];
+    const r = await runAutofill({ doc, profile, answers: saved, company: "Acme" });
+    expect(inner(doc, "twitter-input").value).toBe("@prabhjot");
+    expect(r.items.find((i) => /twitter/i.test(i.label))).toMatchObject({ status: "filled" });
   });
 
   it("leaves a required X box to the candidate: SmartRecruiters takes only a handle there", async () => {
@@ -69,5 +76,13 @@ describe("SmartRecruiters' required marks", () => {
     const r = await runAutofill({ doc, profile, answers, company: "Acme" });
     expect(inner(doc, "twitter-input").value).toBe("");
     expect(r.items.find((i) => /twitter/i.test(i.label))).toMatchObject({ status: "needs_you" });
+  });
+});
+
+describe("a required mark drawn as an icon", () => {
+  it("counts an <svg> whose class says required", () => {
+    const doc = new JSDOM(`<!doctype html><body><form><div class="field"><label for="ph">Phone <svg class="required-icon" viewBox="0 0 8 8"><path d="M0 0"/></svg></label><input id="ph" name="phone"></div></form></body>`,
+      { url: "https://jobs.example.com/apply", pretendToBeVisual: true }).window.document;
+    expect(discoverFields(doc).find((f) => f.label.startsWith("Phone"))?.required).toBe(true);
   });
 });
