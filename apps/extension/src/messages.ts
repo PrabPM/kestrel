@@ -30,7 +30,7 @@ export type Request =
   /** Wake me in `ms`: timers in a background tab are throttled, the service worker's are not. */
   | { type: "wait"; ms: number }
   /** Autopilot's tab asks to be shown (on) while it retries a control that only works on a drawn page, then gives the window back (off). */
-  | { type: "autopilot:front"; on: boolean; place?: Place }
+  | { type: "autopilot:front"; on: boolean; place?: Place; raise?: boolean }
   | { type: "dev:reload" }
   | { type: "trace:add"; entry: Record<string, unknown> }
   | { type: "dev:trace"; action: "on" | "off" | "read" | "clear" }
