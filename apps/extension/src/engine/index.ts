@@ -1,6 +1,6 @@
 import {
   AI_ATTESTATION, EXPORT_STATUS_LIST, KEY_LABELS, MEMORY_AUTO, SENSITIVE_KEYS, bestMemoryMatch, classifyByOptions, classifyField, classifySectionField, displayValue,
-  exportControlRow, interviewAiPolicy, matchOption, parseYearMonth, pickLocationOption, resolveChoice, resolveFor, resolveSectionValue, resolveValue, residenceAnswer, salaryAnswer, stateCode,
+  exportControlRow, interviewAiPolicy, matchOption, parseYearMonth, pickLocationOption, resolveChoice, resolveFor, resolveSectionValue, resolveValue, residenceAnswer, salaryAnswer, socialSite, stateCode,
   type FieldKey, type FillStats, type Profile, type SavedAnswer,
 } from "@kestrel/shared";
 import { detectAts, type AtsId, type AtsInfo } from "./ats";
@@ -599,6 +599,17 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
     if (sensitive) return done("needs_you", { reason: "Set your answer once in your profile and Kestrel will reuse it. It is never guessed." });
     if (key === "exp_end" && profile.experience[index]?.current) return null; // current role has no end date
     // Fall through to memory: the user may have answered this on an earlier form.
+  }
+
+  // A required Facebook or X box the record has no profile for: "facebook.com" / "x.com" (socialSite). With its scheme
+  // where the box is a URL box, or where the site turned the bare address down; optional boxes stay empty.
+  if (f.required && (f.kind === "text" || f.kind === "textarea")) {
+    const site = socialSite(key, f.label);
+    if (site) {
+      const say = named(f.label) || (f.el as HTMLInputElement).type === "url" ? `https://${site}` : site;
+      if (!write) return done("suggested", { suggestion: say, source: "profile" });
+      return from(await writeText(f, say, bridge), "profile");
+    }
   }
 
   // "Do you live in the Bay Area?", "Is the position within the state of Maryland?": Yes / No from where the candidate

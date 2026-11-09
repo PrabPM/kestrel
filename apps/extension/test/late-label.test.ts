@@ -41,7 +41,8 @@ describe("a box whose label is drawn after it", () => {
     expect(new Set(uids).size).toBe(uids.length);
     expect(r.items).toHaveLength(BOXES.length);
     expect(r.items.find((i) => i.key === "first_name")).toMatchObject({ label: "First name", required: true, status: "filled" });
-    expect(r.items.find((i) => i.key === "twitter")).toMatchObject({ label: "X (fka Twitter)", required: true, status: "unanswered" });
+    // Required once drawn, and the record has no X profile: "x.com" (owner, 9 Nov 2026).
+    expect(r.items.find((i) => i.key === "twitter")).toMatchObject({ label: "X (fka Twitter)", required: true, status: "filled", value: "x.com" });
   });
 
   it("takes the agent's answer on the one item there is, so no blocker is left behind", async () => {
