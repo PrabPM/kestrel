@@ -8,6 +8,7 @@ import { OUTCOME_QUERY, verdicts } from "./outcomes";
 import type { AppRef } from "@kestrel/shared";
 import type { MailMessage } from "./engine/mail";
 import type { AccountStatus, AutopilotJob, AutopilotResult, AutopilotStatus, MailFind, OtpResult, OutcomeState, Request, Response, Status } from "./messages";
+import { backOnScreen, type Place } from "./place";
 
 /**
  * Service worker: the only part of the extension that talks to the Kestrel API.
@@ -363,7 +364,7 @@ function laneFor(ap: Ap, sender: chrome.runtime.MessageSender | undefined, hint:
 let front: { tabId: number; windowId: number; giveBack: number | null; holders: Set<string> } | null = null;
 /** The page (tab and frame) of an application under way. */
 const atWork = (ap: Ap, key: string) => lanesOf(ap).some((l) => laneKey(l.tabId, l.framed ? l.frameId : undefined) === key);
-async function bringForward(on: boolean, sender?: chrome.runtime.MessageSender): Promise<boolean> {
+async function bringForward(on: boolean, sender?: chrome.runtime.MessageSender, place?: Place): Promise<boolean> {
   const ap = await getAp();
   const tab = sender?.tab;
   if (!ap.running || !tab?.id || !lanesOf(ap).some((l) => l.tabId === tab.id)) return false;
@@ -383,6 +384,10 @@ async function bringForward(on: boolean, sender?: chrome.runtime.MessageSender):
     holders.add(holder);
     front = { tabId: tab.id, windowId: tab.windowId, giveBack: owed !== undefined ? owed : was?.id != null && was.id !== tab.id ? was.id : null, holders };
     await chrome.tabs.update(tab.id, { active: true });
+    // A window off the screen is never drawn, in front or not: it is put back on its screen (place.ts). Only a window in
+    // its normal state: a minimised, maximised or full-screen one is the candidate's to arrange.
+    const fit = place ? backOnScreen(place) : null;
+    if (fit && (await chrome.windows.get(tab.windowId).catch(() => null))?.state === "normal") await chrome.windows.update(tab.windowId, fit).catch(() => {});
     return true;
   }
   if (!front || front.tabId !== tab.id) return true;
@@ -915,7 +920,7 @@ chrome.runtime.onMessage.addListener((req: Request, sender, sendResponse: (r: Re
     return true;
   }
   if (req.type === "autopilot:front") {
-    void bringForward(req.on, sender).then((ok) => sendResponse({ ok: true, data: ok }), () => sendResponse({ ok: true, data: false }));
+    void bringForward(req.on, sender, req.place).then((ok) => sendResponse({ ok: true, data: ok }), () => sendResponse({ ok: true, data: false }));
     return true;
   }
   handle(req, sender)
