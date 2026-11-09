@@ -38,11 +38,22 @@ export interface BenchResult {
   error?: string;
 }
 
-export async function runBench(user: User, opts: { allowConsent?: boolean } = {}): Promise<BenchResult> {
+/**
+ * A set of fields to replay instead of the sample (apps/web/test/fixtures/agent-failures.json: the fields real runs failed
+ * on). Run by hand against the real model when there are credits, never in tests: the fixture's `expect` says what the
+ * owner's rules want, to read the result against.
+ */
+export interface BenchFixtures { job: { title?: string; company?: string; description?: string; url?: string; location?: string }; fields: Array<Partial<AgentField> & { uid: string; label: string; kind: string }> }
+
+export async function runBench(user: User, opts: { allowConsent?: boolean; fixtures?: BenchFixtures } = {}): Promise<BenchResult> {
   const who = agentFor(user);
   const started = Date.now();
   if ("error" in who) return { model: "", rounds: 0, answers: [], log: [], usage: { input: 0, output: 0 }, seconds: 0, error: who.error };
-  const fields = SAMPLE_FIELDS.map((f) => ({ ...f, value: f.uid === "first" ? user.profile.basics.firstName : f.value }));
+  const sample: AgentField[] = opts.fixtures
+    ? opts.fixtures.fields.map((f) => ({ uid: f.uid, label: f.label, kind: f.kind, required: f.required ?? true, status: f.status ?? "unanswered", ...(f.value ? { value: f.value } : {}), ...(f.options ? { options: f.options } : {}), ...(f.sensitive ? { sensitive: true } : {}), ...(f.consent ? { consent: true } : {}), ...(f.reason ? { reason: f.reason } : {}) }))
+    : SAMPLE_FIELDS;
+  const JOB = opts.fixtures ? { ...SAMPLE_JOB, ...opts.fixtures.job } : SAMPLE_JOB;
+  const fields = sample.map((f) => ({ ...f, value: f.uid === "first" ? user.profile.basics.firstName : f.value }));
   const record = await recordFor(user.id, user.profile);
   const answers = new Map<string, { answer?: string; left?: string }>();
   let session: string | undefined;
@@ -51,8 +62,8 @@ export async function runBench(user: User, opts: { allowConsent?: boolean } = {}
   let usage = { input: 0, output: 0 };
   let model = `${who.preset}:${who.provider.model}`;
   try {
-    for (; rounds < 6; rounds++) {
-      const out = await agentStep(user, { session, job: SAMPLE_JOB, observation: { url: SAMPLE_JOB.url, fields }, results, allowConsent: !!opts.allowConsent }, { ...who, record });
+    for (; rounds < (opts.fixtures ? 8 : 6); rounds++) {
+      const out = await agentStep(user, { session, job: JOB, observation: { url: JOB.url, fields }, results, allowConsent: !!opts.allowConsent }, { ...who, record });
       session = out.session; usage = out.usage ?? usage; model = out.model ?? model;
       results = [];
       for (const a of out.actions) {
@@ -68,7 +79,7 @@ export async function runBench(user: User, opts: { allowConsent?: boolean } = {}
   }
   return {
     model, rounds, usage, seconds: Math.round((Date.now() - started) / 100) / 10,
-    answers: SAMPLE_FIELDS.filter((f) => f.uid !== "first").map((f) => ({ uid: f.uid, label: f.label, ...(answers.get(f.uid) ?? {}) })),
+    answers: sample.filter((f) => f.uid !== "first").map((f) => ({ uid: f.uid, label: f.label, ...(answers.get(f.uid) ?? {}) })),
     log: session ? await transcript(session, user.id) : [],
   };
 }

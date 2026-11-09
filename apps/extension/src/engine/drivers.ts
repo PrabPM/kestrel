@@ -26,7 +26,9 @@ export type WriteResult = { ok: true; shown: string } | { ok: false; reason: str
 // iCIMS's lists show "— Make a Selection —", and "Loading..." while they fetch the saved choice: both were read as answers,
 // so its required lists ("Highest Level of Education", IDEMIA, 8 Nov 2026) were reported as already answered and left empty.
 const PLACEHOLDER = /^(select|choose|please select|pick|search|type|start typing|none|n\/a|make a selection|loading|-+|—+|\.\.\.)\b|^$/i;
-const fail = (reason: string, noMatch = false, options?: string[]): WriteResult => ({ ok: false, reason, noMatch, ...(options?.length ? { options: options.slice(0, 60) } : {}) });
+/** The most rows a failed write reports: enough for a country list, so a cut list is never taken for a whole one (agent, 9 Nov 2026). */
+export const ROWS_KEPT = 400;
+const fail = (reason: string, noMatch = false, options?: string[]): WriteResult => ({ ok: false, reason, noMatch, ...(options?.length ? { options: options.slice(0, ROWS_KEPT) } : {}) });
 
 /** A dropdown that could not be answered: what it showed and what was on screen. For supervised runs on live forms. */
 export interface DriverNote { control: string; reason: string; options: string[]; popups: string[] }
@@ -152,7 +154,15 @@ export function uploaded(input: HTMLInputElement, name?: string): string {
 export function coerceForInput(f: Field, value: string): string {
   const t = f.inputType;
   if (t === "url" && value && !/^https?:\/\//i.test(value)) return `https://${value}`;
-  if (t === "number") return (value.match(/\d+(\.\d+)?/) ?? [""])[0];
+  // "150,000", "$1,200.50", "150k": the number it means, not its first group of digits ("150,000" was typed as 150).
+  if (t === "number") {
+    const plain = value.replace(/\b(usd|eur|gbp|inr|cad|aud)\b/gi, "").replace(/[$€£₹,\s]/g, "");
+    const m = /(\d+(?:\.\d+)?)([km])?/i.exec(plain);
+    if (!m) return "";
+    if (!m[2]) return m[1];
+    const n = Number(m[1]) * (m[2].toLowerCase() === "k" ? 1e3 : 1e6);
+    return String(Number.isInteger(n) ? n : Math.round(n * 100) / 100);
+  }
   if (f.maxLength && value.length > f.maxLength) return value.slice(0, f.maxLength);
   return value;
 }

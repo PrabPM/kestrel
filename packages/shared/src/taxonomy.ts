@@ -210,7 +210,8 @@ const RULES: Rule[] = [
   { key: "linkedin", re: /^link ?1$/ },
   { key: "github", re: /git ?hub/ },
   { key: "twitter", re: /twitter|\bx\.com\b|\bx (profile|handle|url)|^x$/ },
-  { key: "portfolio", re: /portfolio|personal (web)?site|\bwebsite\b|\bblog\b|other (link|url|website)/ },
+  // "What is the most interesting paper or blog post you read this month?" (Netic, 9 Nov 2026) asks for reading, not a link.
+  { key: "portfolio", re: /portfolio|personal (web)?site|\bwebsite\b|\bblog\b|other (link|url|website)/, not: /\b(read|reading|listen\w*|favou?rite|interesting)\b/ },
 
   // ---- identity -----------------------------------------------------------
   { key: "preferred_name", re: /preferred (first )?name|nickname|go(es)? by|what (would|should) (you like us|we) (to )?call you/ },

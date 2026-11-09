@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import type { AgentStepRequest, AgentStepResponse, DraftRequest, SaveAnswersRequest, SavedAnswer } from "@kestrel/shared";
 import { setWait } from "../src/engine/dom";
 import type { AutopilotJob, AutopilotResult } from "../src/messages";
 import { answers, profile } from "./profile";
@@ -15,12 +16,27 @@ export interface Started {
   /** Every message the page sent, by type. */
   sent: string[];
   results: AutopilotResult[];
+  /** Every agent step the page asked for, in order (with agent on). */
+  agentCalls: AgentStepRequest[];
+  /** Every saveAnswers the page sent, with when (the agent call count at that moment). */
+  saved: Array<{ payload: SaveAnswersRequest; afterAgentCalls: number; at: string }>;
+  /** Every draft request (the backup drafter), answered with no drafts. */
+  drafts: DraftRequest[];
 }
+
+/** The server's side of the agent, scripted: given the request (and how many came before), what it answers. */
+export type AgentScript = (req: AgentStepRequest, n: number) => AgentStepResponse | { error: string };
 
 export async function startRun(opts: {
   url: string; html: string; title?: string; mode?: "auto" | "review"; session?: Record<string, string>;
   /** Called once the page is in place and before the script is loaded: the test's stand-in for the site's own script. */
   site?: (doc: Document) => void;
+  /** Autopilot's settings for the run, over the defaults (auto, consent accepted, no drafting, no agent). */
+  settings?: Partial<AutopilotJob["settings"]>;
+  /** With agent on: what the server answers each agent:step. */
+  agent?: AgentScript;
+  /** The candidate's saved answers, over the test profile's. */
+  answers?: SavedAnswer[];
 }): Promise<Started> {
   (globalThis as unknown as { jsdom: { reconfigure(o: { url: string }): void } }).jsdom.reconfigure({ url: opts.url });
   // jsdom has no innerText (no layout): the text, as a browser gives it for what is shown.
@@ -38,19 +54,30 @@ export async function startRun(opts: {
 
   const job: AutopilotJob = {
     run: { id: "run-1", url: opts.url, title: "Senior Product Manager", company: "Acme", jobId: "job-1" },
-    settings: { mode: opts.mode ?? "auto", dailyCap: 50, acceptConsent: true, autoDraft: false, agent: false },
+    settings: { mode: opts.mode ?? "auto", dailyCap: 50, acceptConsent: true, autoDraft: false, agent: !!opts.agent, ...opts.settings },
   };
   const sent: string[] = [];
   const results: AutopilotResult[] = [];
+  const agentCalls: AgentStepRequest[] = [];
+  const saved: Started["saved"] = [];
+  const drafts: DraftRequest[] = [];
   let ended: (r: AutopilotResult) => void = () => {};
   const result = new Promise<AutopilotResult>((r) => { ended = r; });
-  const answer = (req: { type: string; payload?: AutopilotResult }): unknown => {
+  const answer = (req: { type: string; payload?: unknown }): unknown => {
     sent.push(req.type);
     switch (req.type) {
+      case "agent:step": {
+        const body = JSON.parse(JSON.stringify(req.payload)) as AgentStepRequest;
+        agentCalls.push(body);
+        const out = opts.agent ? opts.agent(body, agentCalls.length) : { session: "s", actions: [], done: true };
+        return "error" in out ? { ok: false, error: out.error } : { ok: true, data: out };
+      }
+      case "draft": drafts.push(req.payload as DraftRequest); return { ok: true, data: { drafts: [], draftsLeft: null } };
+      case "saveAnswers": saved.push({ payload: req.payload as SaveAnswersRequest, afterAgentCalls: agentCalls.length, at: document.location.href }); return { ok: true, data: { saved: 1 } };
       case "status": return { ok: true, data: { connected: true } };
-      case "bootstrap": return { ok: true, data: { user: { email: "maya@example.com", name: "Maya", plan: "free" }, profile, answers, resume: null, ai: { enabled: false, draftsLeft: 0 } } };
+      case "bootstrap": return { ok: true, data: { user: { email: "maya@example.com", name: "Maya", plan: "free" }, profile, answers: opts.answers ?? answers, resume: null, ai: { enabled: false, draftsLeft: 0 } } };
       case "autopilot:hello": return { ok: true, data: job };
-      case "autopilot:result": results.push(req.payload!); ended(req.payload!); return { ok: true, data: null };
+      case "autopilot:result": results.push(req.payload as AutopilotResult); ended(req.payload as AutopilotResult); return { ok: true, data: null };
       default: return { ok: true, data: null };
     }
   };
@@ -69,7 +96,7 @@ export async function startRun(opts: {
   vi.spyOn(Date, "now").mockImplementation(() => real() + offset);
   await import("../src/content/index");
   setWait((ms) => new Promise<void>((r) => { offset += ms; setTimeout(r, 1); }));
-  return { result, sent, results };
+  return { result, sent, results, agentCalls, saved, drafts };
 }
 
 /** Gives an element the box a browser would lay out (jsdom lays nothing out). */

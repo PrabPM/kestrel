@@ -46,7 +46,7 @@ export function yearsSubject(label: string): string {
 }
 
 /** Is that subject the candidate's own line of work, going by the titles they have held? Only then do total years answer it. */
-function ownField(subject: string, { profile }: Ctx): boolean {
+export function ownField(subject: string, { profile }: { profile: Profile }): boolean {
   const filler = new Set("a an the this that similar related role roles field position capacity environment setting or and of in".split(" "));
   const titles = [profile.basics.headline, ...profile.experience.map((e) => e.title)].join(" ").toLowerCase().split(/[^a-z0-9+#]+/).filter(Boolean);
   // "management" and "manager", "analytics" and "analyst": the same trade.
