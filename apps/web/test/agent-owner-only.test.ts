@@ -90,7 +90,8 @@ describe("questions only the candidate answers, against a model that answers the
     const record = await recordFor(saver.id, saver.profile);
     const provider = anthropic({ apiKey: "k", model: "claude-haiku-5-5", fetcher: anthropicServer(() => [careless.salary], []) });
     const out = await agentStep(saver, { job: { title: "PM", company: "Acme" }, observation: { url: "https://acme.example/apply", fields: [fields[6]] } }, { provider, preset: "anthropic", record });
-    expect(out.actions).toEqual([]); // "150000" is not what the candidate said
+    // "150000" is not what the candidate said: refused, and left for them when the model does not come back to it.
+    expect(out.actions).toMatchObject([{ tool: "leave", uid: "salary" }]);
     const right = anthropic({ apiKey: "k", model: "claude-haiku-5-5", fetcher: anthropicServer(() => [{ name: "fill", args: { uid: "salary", value: "140000" } }], []) });
     const ok = await agentStep(saver, { job: { title: "PM", company: "Acme" }, observation: { url: "https://acme.example/apply", fields: [fields[6]] } }, { provider: right, preset: "anthropic", record });
     expect(ok.actions).toMatchObject([{ tool: "fill", uid: "salary", value: "140000" }]);

@@ -199,10 +199,15 @@ function formatOf(f: Field, key: FieldKey): ReportItem["format"] {
   return undefined;
 }
 
-/** A date written any common way, in the shape this box takes (its type, its placeholder): as the filler types dates. */
+/**
+ * A date written any common way, in the shape this box takes (its type, its placeholder): as the filler types dates. At the
+ * precision given: "2020-05" into an MM/YYYY box is "05/2020", never a full date with a made-up day; "2020" stays a year.
+ */
 function dateInto(f: Field, answer: string): string | null {
-  const d = parseAnyDate(answer);
-  return d ? dateText(f, "start_date", `${d.year}-${d.month}-${d.day ?? "01"}`) : null;
+  const t = answer.trim();
+  const d = /^\d{4}$/.test(t) ? { year: t, month: "", day: undefined } : parseAnyDate(t);
+  if (!d) return null;
+  return dateText(f, "start_date", [d.year, d.month, d.day].filter(Boolean).join("-")) || null;
 }
 
 /**
@@ -269,6 +274,13 @@ function dateText(f: Field, key: FieldKey, stored: string): string {
   if (f.inputType === "date") return ym.month ? `${ym.year}-${ym.month}-${ym.day ?? "01"}` : "";
   if (/yyyy-mm-dd/.test(hint) && ym.day) return `${ym.year}-${ym.month}-${ym.day}`;
   if (/yyyy-mm/.test(hint)) return ym.month ? `${ym.year}-${ym.month}` : ym.year;
+  // A box that asks a month and year, or a year, takes no day, whatever the date holds (an MM/YYYY box given 05/01/2020
+  // garbles it against its mask or maxlength).
+  if (!/\bdd\b/.test(hint)) {
+    const my = /\bmm\s*([/.-])\s*yyyy\b/.exec(hint);
+    if (my) return ym.month ? `${ym.month}${my[1]}${ym.year}` : ym.year;
+    if (/^\s*yyyy\s*$/i.test(f.el.getAttribute("placeholder") || "") || (/\byyyy\b/.test(hint) && !/\bmm\b|month/.test(hint))) return ym.year;
+  }
   // A whole date in a text box (a date picker): month/day/year, which pickers read as a local date. An ISO
   // "2026-12-01" is read as midnight UTC and shows as 30 November west of Greenwich (Ashby, 30 Oct 2026).
   if (ym.day && ym.month) return /dd\/mm/.test(hint) ? `${ym.day}/${ym.month}/${ym.year}` : `${ym.month}/${ym.day}/${ym.year}`;
@@ -724,6 +736,9 @@ async function custom(f: Field, item: ReportItem, input: EngineInput, why?: stri
   // and 3, 8 Nov 2026). The record has no second line: such an answer is never used.
   const street = (input.profile.basics.address || "").trim().toLowerCase();
   const hit = found && street && LATER_ADDRESS_LINE.test(f.label) && found.item.answer.toLowerCase().includes(street) ? null : found;
+  // What the record does not settle (a bond refused, past pay) is answered from memory only in the candidate's own words:
+  // never from an answer the agent or the drafter once wrote.
+  if (own && hit && hit.item.source !== "user") return Object.assign(item, { status: "unanswered" as Status, reason: own.reason });
   // A list that only shows its rows once opened: look, so that a drafted answer (and the candidate) can pick from them.
   // Also when a saved answer is only offered: BDX's "How many years of relevant experience…" (Workday, 8 Nov 2026) went to
   // the agent with no rows, because a loosely similar saved answer had skipped the look.
@@ -979,7 +994,7 @@ export async function applyAnswer(doc: Document, uidValue: string, answer: strin
   // Workday's date group (month, day, year boxes): the agent's "2026-12-01" in its parts. Typed into the group's wrapper as
   // text, it threw, and the run hung with no result (agent, 9 Nov 2026).
   if (f.kind === "date_parts") {
-    const d = parseAnyDate(answer);
+    const d = /^\d{4}$/.test(answer.trim()) ? { year: answer.trim(), month: "" } : parseAnyDate(answer);
     return d ? writeDateParts(f, d, bridge) : { ok: false, reason: "Give the date as YYYY-MM-DD" };
   }
   if (f.kind === "checkbox_group") return writeCheckboxGroup(f, answer);

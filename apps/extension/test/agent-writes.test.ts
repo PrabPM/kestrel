@@ -1,4 +1,5 @@
 import { JSDOM } from "jsdom";
+import { normalizeQuestion } from "@kestrel/shared";
 import { describe, expect, it } from "vitest";
 import { applyAnswer, applyAnswers, runAutofill } from "../src/engine";
 import { advanceLabel, findAdvanceButton } from "../src/engine/advance";
@@ -123,6 +124,22 @@ describe("number and date boxes", () => {
     expect(await applyAnswer(doc, t.uid, "2026-12-01")).toMatchObject({ ok: true });
     expect((doc.getElementById("t") as HTMLInputElement).value).toBe("12/01/2026");
   });
+
+  it("writes a month and year, or a year, at that precision: no made-up day (review, 9 Nov 2026)", async () => {
+    const doc = dom(`<form><label for="g">Graduation date</label><input type="text" id="g" placeholder="MM/YYYY" maxlength="7">
+      <label for="y">Graduation date</label><input type="text" id="y" placeholder="YYYY" maxlength="4"></form>`);
+    const [g, y] = discoverFields(doc);
+    const box = (id: string) => (doc.getElementById(id) as HTMLInputElement).value;
+    expect(await applyAnswer(doc, g.uid, "2020-05")).toMatchObject({ ok: true });
+    expect(box("g")).toBe("05/2020");
+    // A whole date given for a month-and-year box: still its month and year.
+    expect(await applyAnswer(doc, g.uid, "2020-05-01")).toMatchObject({ ok: true });
+    expect(box("g")).toBe("05/2020");
+    expect(await applyAnswer(doc, y.uid, "2020")).toMatchObject({ ok: true });
+    expect(box("y")).toBe("2020");
+    expect(await applyAnswer(doc, y.uid, "2020-05-01")).toMatchObject({ ok: true });
+    expect(box("y")).toBe("2020");
+  });
 });
 
 describe("the buttons that move a form on", () => {
@@ -142,5 +159,17 @@ describe("what a refused Workday step says about each field", () => {
   it("keeps the message with the field it names", () => {
     expect(refusedWith(["Error-Desired pay The number entered is too large."], ["Desired pay", "Phone"])).toEqual([{ label: "Desired pay", message: "The number entered is too large." }]);
     expect(refusedLabels(["Error-Desired pay The number entered is too large."], ["Desired pay"])).toEqual(["Desired pay"]);
+  });
+});
+
+describe("memory for questions the record does not settle", () => {
+  it("fills them only from the candidate's own saved answer, never one the agent wrote (review, 9 Nov 2026)", async () => {
+    const q = "Have you ever been refused a bond by a previous employer?";
+    const page = () => dom(`<form><label for="b">${q}</label><select id="b" required><option value="">Select…</option><option>Yes</option><option>No</option></select></form>`);
+    const saved = (source: "user" | "ai_accepted") => [...answers, { id: "b1", question: q, normalized: normalizeQuestion(q, "Frost"), answer: "No", kind: "choice" as const, source }];
+    const ai = await runAutofill({ doc: page(), profile, answers: saved("ai_accepted"), company: "Frost" });
+    expect(ai.items[0]).toMatchObject({ status: "unanswered", reason: expect.stringContaining("bond") });
+    const own = await runAutofill({ doc: page(), profile, answers: saved("user"), company: "Frost" });
+    expect(own.items[0]).toMatchObject({ status: "filled", value: "No" });
   });
 });

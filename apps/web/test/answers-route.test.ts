@@ -52,3 +52,16 @@ describe("POST /api/ext/answers", () => {
     expect((await rows()).find((x) => /Espoo/.test(x.question))).toMatchObject({ company: "Xsolla" });
   });
 });
+
+describe("POST /api/ext/answers: whose an answer is", () => {
+  it("keeps an AI-written answer the AI's when it comes back unchanged labelled the candidate's, and makes a changed one theirs", async () => {
+    const q = "Have you ever been refused a bond by a previous employer?";
+    await save([{ question: q, answer: "No", kind: "choice", source: "ai_accepted" }]);
+    // The filler re-entered it from memory on another form, and the page was saved with it as "user".
+    await save([{ question: q, answer: "No", kind: "choice", source: "user" }]);
+    expect((await rows()).filter((x) => x.question === q)).toMatchObject([{ answer: "No", source: "ai_accepted", uses: 2 }]);
+    // The candidate changed it: now it is theirs.
+    await save([{ question: q, answer: "Yes", kind: "choice", source: "user" }]);
+    expect((await rows()).filter((x) => x.question === q)).toMatchObject([{ answer: "Yes", source: "user" }]);
+  });
+});

@@ -17,7 +17,8 @@ describe("saved answers as evidence", () => {
   it("does not take an AI-written saved answer's figure as the candidate's", async () => {
     const u = await makeUser("ai@example.com", ownerProfile(), [{ question: "Tell us about the payments growth you drove.", answer: "At Paytm I grew payments revenue by 300% in a year.", source: "ai_accepted" }]);
     const out = await agentStep(u, { job, observation: { url: "https://x.example/apply", fields: [GROWTH] } }, { provider: say("growth", "At Paytm I grew payments revenue by 300% in a year."), preset: "anthropic", record: await recordFor(u.id, u.profile) });
-    expect(out.actions).toEqual([]);
+    // Refused, and (the model never coming back to it) left for the candidate rather than to the drafter.
+    expect(out.actions).toMatchObject([{ tool: "leave", uid: "growth", reason: expect.stringContaining("300%") }]);
   });
 
   it("takes the same figure from an answer the candidate wrote", async () => {

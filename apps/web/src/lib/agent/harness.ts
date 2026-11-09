@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, lt } from "drizzle-orm";
-import { AI_ATTESTATION, MEMORY_SUGGEST, bestMemoryMatch, classifyField, normText, ownerOnly, SENSITIVE_KEYS, type AgentAction, type AgentActionResult, type AgentField, type AgentObservation, type AgentStepRequest, type AgentStepResponse, type Profile } from "@kestrel/shared";
+import { AI_ATTESTATION, MEMORY_AUTO, MEMORY_SUGGEST, bestMemoryMatch, classifyField, normText, ownerOnly, SENSITIVE_KEYS, type AgentAction, type AgentActionResult, type AgentField, type AgentObservation, type AgentStepRequest, type AgentStepResponse, type Profile } from "@kestrel/shared";
 import type { User } from "../auth";
 import { getDb, schema } from "../db";
 import { isOwner } from "../llm";
@@ -66,7 +66,7 @@ const RULES = `## Answering rules
 - Education: the highest completed degree (facts.degreesCompleted), or the nearest row below it. Working toward a degree: facts.degreesInProgress, else None. High-school diploma or equivalent: Yes. "Younger than 18?": No.
 - Languages: facts.languages. "Do you speak Spanish?": No unless listed. "Language 1", "Language 2": the first, the second listed. Proficiency or fluency: never.
 - "Do you meet the minimum qualifications?": Yes only when Posting facts' minimum years and degree are clearly met by the record; otherwise leave it.
-- Phone: the record's number (facts.phone), the last 10 digits when asked without a country code, digits only when the label says so.
+- Phone: the record's number (facts.phone), the last 10 digits when asked without a country code, digits only when the label says so. Someone else's phone (an emergency contact, a reference, a manager): leave it.
 - A list without the record's value but with "Other": choose Other, then type the value in the box that appears (Goldman's "Name of Latest Employer": Other, then the current employer).
 - A saved answer about a location, office, start date or pay band was written for another posting: work it out afresh.
 - Optional fields the record has nothing for: leave them empty (no tool call), never "N/A". A required Facebook box: "facebook.com". A required X or Twitter box: "x.com". Other required social boxes: "N/A". Links only from the record.
@@ -83,7 +83,7 @@ const RULES = `## Answering rules
 
 ## Formats
 - format "number": one figure, digits only ("150000"): no $, commas, ranges or words.
-- Dates: YYYY-MM-DD; Kestrel types it in the form's own shape.
+- Dates: YYYY-MM-DD; where the field asks only for a month and year (placeholder MM/YYYY) give YYYY-MM, only a year (YYYY) give YYYY. Kestrel types it in the form's own shape. A date in the candidate's past (a start at an employer, a graduation) only from the record; a start or availability date is theirs to give.
 - format "url": a full https:// link from the record. format "email": the record's address.
 - Options: one row exactly as written; several rows separated by " | " only for a checkbox_group or multiselect.
 - A single checkbox: use check, never fill.
@@ -140,10 +140,16 @@ interface Session {
   fields: Map<string, AgentField>;
   allowConsent: boolean;
   done: boolean;
-  /** Answers the candidate saved themselves (source "user") that the model has been shown: they may answer an ownerOnly question. */
-  savedUser?: string[];
-  /** The same, by the field they were shown against. */
+  /**
+   * The candidate's own saved answer (source "user") to each field's own question, matched closely (MEMORY_AUTO): only this
+   * may answer that field's ownerOnly question or repeat its tick. Never another question's answer (a "No" saved for "Have
+   * you worked for Frost?" says nothing about a bond).
+   */
   savedByUid?: Record<string, string>;
+  /** Page writes vet refused, by field, with why: left for the candidate when the model does not come back to them. */
+  refused?: Record<string, string>;
+  /** The posting's travel figure: the one figure of the posting a travel answer may state (never its pay). */
+  travel?: number;
   /** Fields the model has answered or left (each passed vet). */
   handled?: string[];
   /** finish arrived with answers in the same turn: said once the page shows them, unless something is still open. */
@@ -211,12 +217,16 @@ export function profileView(p: Profile, today: Date = new Date()): Record<string
 }
 
 /**
- * What the model is shown up front, as evidence: the record (with its worked-out facts: phone spellings, pay per period,
- * today), the posting's facts, and the travel figure the rules give when a posting states none.
+ * What the model is shown up front that an answer's figures may come from: the record, with its worked-out facts (phone
+ * spellings, pay per period, today). Not the posting's facts: its pay range is the employer's, never the candidate's answer
+ * (vet lets a travel answer state the posting's travel figure, and nothing else of it).
  */
-export function evidenceFor(view: string, posting: ReturnType<typeof postingFacts>): string {
-  return `\n${view}\n${postingLine(posting)}\nTravel when the posting states none: up to 25%.`;
+export function evidenceFor(view: string): string {
+  return `\n${view}`;
 }
+
+/** The figures a travel answer may state beside the record's: the posting's travel figure, or the rules' 25%. */
+const travelEvidence = (f: AgentField, travel?: number) => (/\btravel/i.test(f.label) ? `\n${travel !== undefined ? `${travel}% ` : ""}25%` : "");
 
 /** A saved answer written for another employer, as prose: never this employer's (Socure was given Sardine's, 8 Nov 2026). */
 const otherProse = (hit: { item: { question: string; answer: string; company?: string }; forThisCompany: boolean }) =>
@@ -253,10 +263,7 @@ function runServerTool(call: ToolCall, rec: Record_, s: Session, job: AgentStepR
     if (!hit) return "No saved answer to a similar question.";
     if (otherProse(hit)) return "No saved answer for this employer (the closest was written for another).";
     // Only the candidate's own words are evidence: an AI-written answer saved earlier proves nothing (its "300%" is not theirs).
-    if (hit.item.source === "user") {
-      s.evidence += `\n${hit.item.answer}`;
-      (s.savedUser ??= []).push(hit.item.answer);
-    }
+    if (hit.item.source === "user") s.evidence += `\n${hit.item.answer}`;
     const other = hit.item.company && !hit.forThisCompany ? ` It was written for ${hit.item.company}: adapt it, do not name that employer.` : "";
     return `Saved answer (similarity ${hit.score.toFixed(2)}) to "${hit.item.question}":\n${hit.item.answer}${other}`;
   }
@@ -285,13 +292,27 @@ const NOT_A_SOURCE = /referr|recruit|agency|advertis|\bevent\b|career fair/i;
 const EU = /\b(eu|european union|eea|uk|united kingdom|germany|france|spain|italy|netherlands|ireland|poland|portugal|belgium|sweden|denmark|finland|austria|greece|czech|romania|hungary)\b/i;
 
 /** What vet reads of a session: the page, the candidate's rule on consent, and what the model has been shown. */
-export type VetState = Pick<Session, "fields" | "allowConsent"> & Partial<Pick<Session, "evidence" | "held" | "savedUser" | "savedByUid" | "rows">>;
+export type VetState = Pick<Session, "fields" | "allowConsent"> & Partial<Pick<Session, "evidence" | "held" | "savedByUid" | "rows" | "travel">>;
 export interface VetContext { profile?: Profile; company?: string }
 
-/** Is this value one of the candidate's own saved answers the model was shown? */
+/** Is this value the candidate's own saved answer to this very field's question? */
 function saidByCandidate(s: VetState, uid: string, ...values: string[]): boolean {
-  const said = [...(s.savedUser ?? []), ...(s.savedByUid?.[uid] ? [s.savedByUid[uid]] : [])].map(normText);
-  return values.some((v) => !!v && said.includes(normText(v)));
+  const said = s.savedByUid?.[uid];
+  return !!said && values.some((v) => !!v && normText(v) === normText(said));
+}
+
+/** Questions about a date still to come (a start, availability, notice): the candidate's to give, not a fact of the record. */
+const FORWARD_DATE = /\b(earliest|availab\w*|notice|(can|could|would) you (start|begin|join|report)|desired start|preferred start|start date|date you can|when can you|today'?s date|current date|signature date|date signed|date of (signature|application))\b/i;
+const PAST_DATE = /\b(did|were|was|had|have you|previous(ly)?|prior|former|past|graduat\w*|attended|completed|received|earned|obtained|awarded|left|ended|current employer|since|last day|birth)\b/i;
+const MONTH_WORDS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** Does the record hold this date at the precision given (its year, and its month when one is given)? */
+function dateInRecord(value: string, evidence: string): boolean {
+  const [year, month] = value.split("-");
+  if (!year || !new RegExp(`\\b${year}\\b`).test(evidence)) return false;
+  if (!month) return true;
+  const m = Number(month);
+  const e = evidence.toLowerCase();
+  return e.includes(`${year}-${month}`) || new RegExp(`\\b0?${m}/${year}\\b`).test(e) || new RegExp(`\\b${MONTH_WORDS[m - 1]}[a-z]*\\.? ${year}\\b`).test(e);
 }
 
 /** Rows ranked by how many of the value's words they share, best first: what a refusal lists instead of the first 40. */
@@ -333,7 +354,7 @@ export function vet(call: ToolCall, s: VetState, ctx: VetContext = {}): AgentAct
   }
 
   // Questions only the candidate answers (ownerOnly): never, or only with their own saved answer.
-  const own = ownerOnly(f.label, { company: ctx.company, languages: profile?.extras.languages });
+  const own = ownerOnly(f.label, { company: ctx.company, languages: profile?.extras.languages, options: f.options });
   if (own && (own.always || !saidByCandidate(s, f.uid, checking === null ? value : checking ? "yes" : "no", ...(checking ? ["checked", "true"] : [])))) return `${own.reason} Use leave_for_candidate with this reason.`;
 
   if (checking !== null) {
@@ -383,7 +404,8 @@ export function vet(call: ToolCall, s: VetState, ctx: VetContext = {}): AgentAct
   }
 
   // ---- typed: the field's format, the candidate's voice, the field's length, and nothing the record does not back ----
-  const fitted = fit(f, value, s.evidence ?? "", profile);
+  const evidence = `${s.evidence ?? ""}${travelEvidence(f, s.travel)}`;
+  const fitted = fit(f, value, evidence, profile);
   if (typeof fitted === "string") return fitted;
   value = fitted.value;
   const format = formatOf(f);
@@ -392,8 +414,13 @@ export function vet(call: ToolCall, s: VetState, ctx: VetContext = {}): AgentAct
   else if (f.maxLength && value.length > f.maxLength) value = value.slice(0, f.maxLength);
   const kept = withhold(value, s.held ?? []);
   if (kept.removed.length) return `The answer states figures the candidate's own records disagree on (${kept.removed.slice(0, 3).join(", ")}). Rewrite it without them, or leave the field.`;
-  // A date is the candidate's to give, not a claim about their past: it is not looked for in the record.
-  const loose = format === "date" ? [] : unbacked(value, s.evidence ?? "");
+  // A date to come (a start, availability) is the candidate's to give. A date in their past (a start at an employer, a
+  // graduation) is a fact: its year and month must be the record's.
+  if (format === "date") {
+    const ahead = FORWARD_DATE.test(f.label) && !PAST_DATE.test(f.label) && !f.section;
+    if (!ahead && !dateInRecord(value, evidence)) return `The record does not give ${value} for "${f.label.slice(0, 80)}": a past date comes only from the record. Leave it.`;
+  }
+  const loose = format === "date" ? [] : unbacked(value, evidence);
   if (loose.length) return `The answer states ${loose.slice(0, 3).join(", ")}, which is not in anything you were shown of the candidate's record. Rewrite it from the record, or leave the field.`;
   return { id: call.id, tool: "fill", uid: f.uid, value };
 }
@@ -425,7 +452,7 @@ export interface Described { allowConsent: boolean; profile?: Profile; company?:
 
 /** The fields the model is asked about: open, not the candidate's alone, not files. */
 function askableFields(o: AgentObservation, ctx: { profile?: Profile; company?: string }): AgentField[] {
-  return o.fields.filter((f) => f.kind !== "file" && !isSensitive(f) && !attestation(f) && !ownerOnly(f.label, { company: ctx.company, languages: ctx.profile?.extras.languages })
+  return o.fields.filter((f) => f.kind !== "file" && !isSensitive(f) && !attestation(f) && !ownerOnly(f.label, { company: ctx.company, languages: ctx.profile?.extras.languages, options: f.options })
     && (ASKABLE_STATUS.has(f.status) || (!!f.error && (f.status === "filled" || f.status === "kept"))));
 }
 
@@ -440,7 +467,7 @@ export function describe(o: AgentObservation, ctx: Described): string {
     const rows = realRows(f.options).length ? f.options!.filter((x) => x.trim()) : s?.rows?.[f.uid] ?? [];
     const shown = shownRows(rows, ctx.profile);
     const total = Math.max(rows.length, f.optionCount ?? 0);
-    const own = ownerOnly(f.label, { company: ctx.company, languages: ctx.profile?.extras.languages });
+    const own = ownerOnly(f.label, { company: ctx.company, languages: ctx.profile?.extras.languages, options: f.options });
     // The candidate's saved answer to this question, as find_saved_answer would give it (the same rule on other employers' prose).
     let saved: { answer: string; score: number; yours: boolean } | undefined;
     const hit = ctx.answers?.length ? bestMemoryMatch(f.label, ctx.company, ctx.answers, ctx.aliases) : null;
@@ -448,8 +475,8 @@ export function describe(o: AgentObservation, ctx: Described): string {
       saved = { answer: hit.item.answer.slice(0, 300), score: Math.round(hit.score * 100) / 100, yours: hit.item.source === "user" };
       if (saved.yours && s) {
         s.evidence += `\n${hit.item.answer}`;
-        (s.savedUser ??= []).push(hit.item.answer);
-        (s.savedByUid ??= {})[f.uid] = hit.item.answer;
+        // Only an answer to this very question (near-exact) speaks for it: one to a merely similar question does not.
+        if (hit.score >= MEMORY_AUTO) (s.savedByUid ??= {})[f.uid] = hit.item.answer;
       }
     }
     const fmt = formatOf(f);
@@ -497,6 +524,21 @@ export async function agentStep(user: User, req: AgentStepRequest, opts: { provi
   return out.res;
 }
 
+/** Leaves for the fields vet refused and the model did not then answer or leave, while they are still open on the page. */
+function refusedLeaves(s: Session): AgentAction[] {
+  const handled = new Set(s.handled ?? []);
+  const out: AgentAction[] = [];
+  for (const [uid, why] of Object.entries(s.refused ?? {})) {
+    const f = s.fields.get(uid);
+    if (handled.has(uid) || !f || !OPEN_STATUS.has(f.status)) continue;
+    const reason = why.replace(/\s*(Use leave_for_candidate with this reason|Leave it|Leave file fields alone)\.?\s*$/i, "").replace(/\s*:?\s*leave it[^.]*\.?$/i, ".").trim();
+    out.push({ id: `refused-${uid}`, tool: "leave", uid, reason: `Kestrel stopped the agent's answer: ${reason}`.slice(0, 240) });
+    (s.handled ??= []).push(uid);
+  }
+  if (s.refused) s.refused = {};
+  return out;
+}
+
 /** The tool result for a page action the extension carried out (or did not). */
 function resultText(c: ToolCall, r: AgentActionResult | undefined, f: AgentField | undefined): string {
   if (!r) return "Not carried out.";
@@ -522,13 +564,14 @@ async function step(user: User, req: AgentStepRequest, opts: { provider: ChatPro
   let s = found ?? undefined;
 
   if (!s) {
-    s = { id: randomUUID(), userId: user.id, at: Date.now(), messages: [], pending: [], evidence: "", held: [], turns: 0, usage: { input: 0, output: 0 }, fields, allowConsent: !!req.allowConsent, done: false, savedUser: [], savedByUid: {}, handled: [], rows: {} };
+    s = { id: randomUUID(), userId: user.id, at: Date.now(), messages: [], pending: [], evidence: "", held: [], turns: 0, usage: { input: 0, output: 0 }, fields, allowConsent: !!req.allowConsent, done: false, savedByUid: {}, handled: [], rows: {}, refused: {} };
     const today = new Date();
     const view = JSON.stringify(profileView(record.profile, today));
     const posting = postingFacts(job.description ?? "");
     const aliases = (job.aliases ?? []).filter((a) => a && a !== job.company);
     // The record and what was worked out from it are shown up front: a figure, link or phone number in an answer is looked for here.
-    s.evidence += evidenceFor(view, posting);
+    s.evidence += evidenceFor(view);
+    s.travel = posting.travelPct;
     s.messages.push({
       role: "user",
       content: [
@@ -566,7 +609,7 @@ async function step(user: User, req: AgentStepRequest, opts: { provider: ChatPro
       s.pending = [];
       if (allOk && !still.length) {
         s.done = true;
-        return { s, res: { session: s.id, actions: [], done: true, summary: said, model: `${opts.preset}:${opts.provider.model}`, turns: s.turns, usage: s.usage } };
+        return { s, res: { session: s.id, actions: refusedLeaves(s), done: true, summary: said, model: `${opts.preset}:${opts.provider.model}`, turns: s.turns, usage: s.usage } };
       }
     }
     s.pending = [];
@@ -575,6 +618,9 @@ async function step(user: User, req: AgentStepRequest, opts: { provider: ChatPro
   const sess = s;
   const reply = (actions: AgentAction[], done: boolean, summary?: string): { s: Session; res: AgentStepResponse } => {
     if (done) sess.done = true;
+    // A write vet refused that the model never came back to (it finished, ran out of turns or time): left for the candidate,
+    // so the backup drafter does not write what vet refused (it skips only what the agent left).
+    if (done || !actions.length) actions = [...actions, ...refusedLeaves(sess)];
     return { s: sess, res: { session: sess.id, actions, done, summary, model, turns: sess.turns, usage: sess.usage } };
   };
   const askable = askableFields(req.observation, ctx);
@@ -619,7 +665,12 @@ async function step(user: User, req: AgentStepRequest, opts: { provider: ChatPro
       if (c.name === "finish") { finished = String(c.args.summary ?? "Done."); continue; }
       if (!PAGE_TOOLS.has(c.name)) { s.messages.push({ role: "tool", callId: c.id, name: c.name, content: runServerTool(c, record, s, job) }); continue; }
       const v = vet(c, s, { profile: record.profile, company: job.company });
-      if (typeof v === "string") { s.messages.push({ role: "tool", callId: c.id, name: c.name, content: `Refused: ${v}` }); continue; }
+      if (typeof v === "string") {
+        s.messages.push({ role: "tool", callId: c.id, name: c.name, content: `Refused: ${v}` });
+        if (s.fields.has(String(c.args.uid ?? ""))) (s.refused ??= {})[String(c.args.uid)] = v;
+        continue;
+      }
+      if (s.refused) delete s.refused[v.uid];
       actions.push(v);
       s.pending.push(c);
       (s.handled ??= []).push(v.uid);

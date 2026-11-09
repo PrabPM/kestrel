@@ -11,8 +11,8 @@ it("answers the questions but leaves the AI-use attestation, and stops before Su
   const { site, agent } = wizard({ attestation: true });
   const run = await startRun({ url: WIZARD_URL, html: WIZARD_HTML, site, agent });
   const r = await run.result;
-  expect(run.agentCalls.map((c) => new URL(c.observation.url).pathname)).toEqual(["/apply/2", "/apply/3"]);
-  const attest = run.agentCalls[1].observation.fields.find((f) => /certify/i.test(f.label));
+  expect(run.agentCalls.map((c) => new URL(c.observation.url).pathname)).toEqual(["/apply/2", "/apply/2", "/apply/3", "/apply/3"]);
+  const attest = run.agentCalls[2].observation.fields.find((f) => /certify/i.test(f.label));
   expect(attest).toMatchObject({ sensitive: true });
   expect(attest?.consent).toBeFalsy();
   expect((document.getElementById("attest") as HTMLInputElement).checked).toBe(false);

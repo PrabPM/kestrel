@@ -14,6 +14,21 @@ const PHONE_LABEL = /\b(phone|mobile|cell(ular)?|telephone)\b(?:.{0,20}\bnumber\
 const NOT_MINE = /\b(reference|referee|referr\w*|manager|supervisor|emergency|recruiter|their|his|her|employer'?s?|company)\b/i;
 const SOCIAL = /^\s*(facebook|instagram|tiktok|x( \(fka twitter\))?|twitter|threads|mastodon|bluesky)( (profile|url|handle|link))?\s*\*?:?\s*$/i;
 const LINK_KEYS = new Set(["linkedin", "github", "portfolio", "twitter"]);
+/** Someone else's phone (an emergency contact's, a reference's, a manager's): never the candidate's own number. */
+const OTHERS_PHONE = /\b(reference|referee|manager|supervisor|emergency|next of kin|recruiter|contact person|guardian|parent|spouse)\b/i;
+
+/**
+ * The site a required social box is for, by its label however worded ("Link to your Facebook profile", "X Profile URL",
+ * "X (formerly Twitter) profile", "X / Twitter"): where the owner's rule gives "facebook.com" or "x.com" (9 Nov 2026).
+ * Null for a question about one ("Do you have a Facebook account?") and for anyone else's page.
+ */
+export function socialBox(label: string): "facebook.com" | "x.com" | null {
+  const l = label.replace(/\*/g, "").replace(/\((required|optional)\)/gi, "").replace(/\s+/g, " ").trim();
+  if (!l || l.length > 80 || /\?$/.test(l) || /^(do|does|are|have|has|is|would|will)\b/i.test(l) || /\b(company|employer|our|their)\b/i.test(l)) return null;
+  if (/\bfacebook\b/i.test(l)) return "facebook.com";
+  if (/\btwitter\b/i.test(l) || /^(your )?x\b(?!-)/i.test(l) || /\bx (profile|url|link|handle|account|username)\b/i.test(l) || classifyField({ label: l }).key === "twitter") return "x.com";
+  return null;
+}
 
 /** The format a field asks for: what the extension read off the control, else what its label and kind say. */
 export function formatOf(f: AgentField): Format | undefined {
@@ -28,9 +43,11 @@ export function formatOf(f: AgentField): Format | undefined {
   if (!TEXTY.has(f.kind)) return undefined;
   const key = classifyField({ label: f.label }).key;
   // Before "numeric": Walmart's "…10-digit mobile phone number … using numeric values only" is the phone (8 Nov 2026).
+  // An emergency contact's or a reference's phone is still a phone box: fit() says it is not the candidate's to give.
   if (key === "phone" || (PHONE_LABEL.test(f.label) && /\b(your|confirm|enter|provide)\b/i.test(f.label) && !NOT_MINE.test(f.label))) return "tel";
+  if (PHONE_LABEL.test(f.label) && OTHERS_PHONE.test(f.label)) return "tel";
   if (NUMBER_LABEL.test(f.label)) return "number";
-  if (LINK_KEYS.has(key) || SOCIAL.test(f.label)) return "url";
+  if (LINK_KEYS.has(key) || SOCIAL.test(f.label) || socialBox(f.label)) return "url";
   return undefined;
 }
 
@@ -76,7 +93,22 @@ export function takesYesNo(label: string): boolean {
   return parts.some((p) => AUX.test(p) || YESNO_OPEN.test(p));
 }
 
-const bare = (s: string) => s.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
+const bare = (s: string) => s.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[/?#]+$/, "");
+/** Every link and email address in the record's text, normalised: an answer must be one of them whole, not a piece of one. */
+function linksIn(evidence: string): { links: Set<string>; emails: Set<string> } {
+  const emails = new Set([...evidence.matchAll(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi)].map((m) => m[0].toLowerCase()));
+  const links = new Set([...evidence.matchAll(/(?:https?:\/\/)?(?:www\.)?[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+(?:\/[^\s"'<>)\]},]*)?/gi)]
+    .filter((m) => evidence[(m.index ?? 0) - 1] !== "@")
+    .map((m) => bare(m[0].replace(/[.,;:!?]+$/, ""))));
+  return { links, emails };
+}
+
+/** A date written YYYY, YYYY-MM or YYYY-MM-DD, at the precision it was given. */
+function dateOf(v: string): { year: string; month?: string; day?: string } | null {
+  const y = /^(\d{4})$/.exec(v.trim());
+  if (y) return +y[1] >= 1900 && +y[1] <= 2200 ? { year: y[1] } : null;
+  return parseAnyDate(v);
+}
 
 /**
  * The value as the field takes it, or the reason it is refused (the model is told). `evidence`: everything of the record
@@ -94,11 +126,16 @@ export function fit(f: AgentField, value: string, evidence: string, profile?: Pr
     return { value: n };
   }
   if (fmt === "date") {
-    const d = parseAnyDate(v);
-    if (!d) return `"${v.slice(0, 60)}" is not a date Kestrel can read. Give the date as YYYY-MM-DD.`;
-    return { value: `${d.year}-${d.month}-${d.day ?? "01"}` };
+    // At the precision given: a month and year stays one (a box that asks MM/YYYY is not given a made-up day "01").
+    const d = dateOf(v);
+    if (!d) return `"${v.slice(0, 60)}" is not a date Kestrel can read. Give the date as YYYY-MM-DD (YYYY-MM or YYYY where the field asks only for a month and year, or a year).`;
+    const t = (f.inputType ?? "").toLowerCase();
+    if (t === "date" && !d.day) return "This box takes a whole date: give YYYY-MM-DD.";
+    if (t === "month") return d.month ? { value: `${d.year}-${d.month}` } : "This box takes a month: give YYYY-MM.";
+    return { value: [d.year, d.month, d.day].filter(Boolean).join("-") };
   }
   if (fmt === "tel" && !empty) {
+    if (OTHERS_PHONE.test(f.label) && !/\b(your|my)\b/i.test(f.label.replace(/\byour (reference|referee|manager|supervisor|emergency|next of kin|guardian|parent|spouse)\b/gi, ""))) return "This asks for someone else's phone number (a contact's, not the candidate's), which is not in the candidate's record: leave it.";
     const digits = v.replace(/\D/g, "");
     const own = (profile?.basics.phone ?? "").replace(/\D/g, "");
     if (!own) return "The record holds no phone number: leave this for the candidate.";
@@ -108,14 +145,15 @@ export function fit(f: AgentField, value: string, evidence: string, profile?: Pr
     return { value: v };
   }
   if ((fmt === "url" || fmt === "email") && !empty) {
-    const social = SOCIAL.exec(f.label);
     // The owner's rule for required Facebook and X boxes the record has no profile for (9 Nov 2026).
-    if (f.required && social && /^(facebook\.com|x\.com|https?:\/\/(www\.)?(facebook|x)\.com\/?)$/i.test(v)) {
-      const site = /^facebook/i.test(social[1]) ? "facebook.com" : /^(x|twitter)\b/i.test(social[1]) ? "x.com" : "";
-      if (site && bare(v) === site) return { value: v };
-    }
+    const site = f.required ? socialBox(f.label) : null;
+    if (site && bare(v) === site) return { value: v };
     if (/\s/.test(v) || !/[.@]/.test(v)) return fmt === "email" ? "Give an email address from the candidate's record." : "Give a link from the candidate's record (a full https:// address), or leave the field.";
-    if (!evidence.toLowerCase().includes(bare(v))) return `"${v.slice(0, 80)}" is not in the candidate's record: links and email addresses come only from it. Use the record's, or leave the field.`;
+    // The whole link or address, as the record has it: "linkedin.com/in/prabhjotsingh" is a piece of the record's
+    // ".../prabhjotsingh-ahluwalia", and someone else's profile.
+    const { links, emails } = linksIn(evidence);
+    const known = v.includes("@") && !/^https?:/i.test(v) ? emails.has(v.toLowerCase().replace(/^mailto:/, "")) : links.has(bare(v));
+    if (!known) return `"${v.slice(0, 80)}" is not in the candidate's record: links and email addresses come only from it, whole. Use the record's, or leave the field.`;
     return { value: v };
   }
 
