@@ -395,8 +395,11 @@ async function bringForward(on: boolean, sender?: chrome.runtime.MessageSender, 
     await chrome.tabs.update(tab.id, { active: true });
     // A window off the screen is never drawn, in front or not: it is put back on its screen (place.ts). Only a window in
     // its normal state: a minimised, maximised or full-screen one is the candidate's to arrange.
-    const fit = place ? backOnScreen(place) : null;
     const win = await chrome.windows.get(tab.windowId).catch(() => null);
+    // The window's own bounds, as Chrome knows them: a page in a tab that is not drawn reports its window as 0 x 0 at 0,0
+    // (every bring-forward traced on 9 Nov 2026). The screen's work area still comes from the page.
+    const at = place && win?.width && win.height ? { ...place, x: win.left ?? place.x, y: win.top ?? place.y, w: win.width, h: win.height } : place;
+    const fit = at ? backOnScreen(at) : null;
     let moved: string | boolean = false;
     if (fit && win?.state === "normal") moved = await chrome.windows.update(tab.windowId, fit).then(() => true, (e) => String(e));
     // Which window the page is in, where it is, and what was done: the trace a stop at Next is read against.

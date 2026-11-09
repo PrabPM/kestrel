@@ -165,6 +165,16 @@ describe("bringing an Autopilot tab forward", () => {
     await ask(12, false);
   });
 
+  it("goes by the window's own bounds when the page reports it as 0 x 0 (a tab that is not drawn)", async () => {
+    tabs.clear();
+    for (const id of [1, 14]) tabs.set(id, { id, windowId: 9, active: id === 1 });
+    windows.set(9, { id: 9, state: "normal", left: 0, top: 956, width: 1464, height: 732 });
+    session.autopilot = { running: true, note: "", done: 0, lanes: [lane(14, "o")] };
+    await askAt(14, { ...below, x: 0, y: 0, w: 0, h: 0 });
+    expect(windows.get(9)).toMatchObject({ left: 0, top: 32, width: 1464, height: 732 });
+    await ask(14, false);
+  });
+
   it("leaves a window on the screen, or a minimised one, where it is", async () => {
     tabs.clear();
     for (const id of [1, 13]) tabs.set(id, { id, windowId: 9, active: id === 1 });
