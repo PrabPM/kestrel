@@ -170,7 +170,14 @@ Each stopped run on the Autopilot page shows its reason, its receipt (expand it)
 Open questions (essays, "why us", years with a tool, yes/no questions your profile doesn't cover) go to Kestrel's application agent.
 
 - **Now (no API credits):** `KESTREL_AGENT=mock` and `KESTREL_LLM=mock` in `apps/web/.env.local`. The stand-in answers from your record and saved answers, and leaves anything it can't support for you, with a reason.
-- **With a Claude key:** in `apps/web/.env.local`, set `KESTREL_AGENT=anthropic` and add `ANTHROPIC_API_KEY=…`. Never commit the key. The model is already set to `KESTREL_MODEL=claude-haiku-5-5`. Restart Kestrel afterwards.
+- **With a Claude key:** in `apps/web/.env.local`, set `KESTREL_AGENT=anthropic` and add `ANTHROPIC_API_KEY=…`. Never commit the key. Restart Kestrel afterwards.
+  - The agent's model is `KESTREL_AGENT_MODEL` (default `claude-haiku-5-5`, so leave it unset). `KESTREL_MODEL` is the **backup drafter's** model, not the agent's.
+  - Leave `KESTREL_AGENT_BASE_URL` unset for Claude: Kestrel warns in its log if it is set, or if `KESTREL_AGENT_MODEL` is not a `claude-` model.
+  - To have the backup drafter use Haiku as well: `KESTREL_LLM=anthropic` and `KESTREL_MODEL=claude-haiku-5-5`. Set `KESTREL_RATE_DAILY=0` unless you want jobs rated in the background (that spends credits too).
+  - `KESTREL_AGENT_EFFORT` is `medium` by default (`low`, `high`, `xhigh` and `max` also work).
+- What Haiku is given on every page: today's date, the job and where it is, what the posting says (pay range, travel, hybrid/remote, minimum years), your whole profile with its figures worked out (pay per year, month and hour; your phone in each format; years; degrees; languages), your saved answers to the questions on the page, what earlier pages of the same application were answered with, and the answering rules you set (how-heard, travel, pay, consents…). It is told each field's format (numbers only, dates, links, the exact rows of a list).
+- What it can never do, whatever it says: answer eligibility, EEO, legal, clearance or export questions; answer English/Hindi proficiency, debarment or False Claims Act, health-care-professional questions, cover letters or AI-use attestations; tick a box nobody recognises; give a figure, link or phone number that is not in your record. Kestrel refuses those answers and Haiku leaves them for you with a reason.
+- If Anthropic refuses the key or says the credit balance is too low, the agent stops for 10 minutes and the run's stop message says "The AI agent could not run (…)". Busy or overloaded moments are retried automatically.
 - On the Autopilot page, **AI fills everything, A to Z** shows which model is answering.
 
 ## 9. Where things stand (8 November 2026, evening)

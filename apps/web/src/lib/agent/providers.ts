@@ -18,7 +18,13 @@ export type ChatMessage =
   | { role: "user"; content: string }
   | { role: "assistant"; content: string; calls: ToolCall[]; raw?: unknown }
   | { role: "tool"; callId: string; name: string; content: string };
-export interface Completion { text: string; calls: ToolCall[]; raw: unknown; usage: { input: number; output: number }; stop: string }
+export interface Completion {
+  text: string; calls: ToolCall[]; raw: unknown;
+  usage: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
+  stop: string;
+  /** Why the model declined, when stop is "refusal" (Anthropic's stop_details). */
+  stopDetails?: { category?: string; explanation?: string };
+}
 
 export interface ChatProvider {
   /** "anthropic", "deepseek", "openrouter"… */
@@ -27,32 +33,69 @@ export interface ChatProvider {
   complete(system: string, messages: ChatMessage[], tools: ToolSpec[]): Promise<Completion>;
 }
 
+export type ProviderErrorKind = "auth" | "billing" | "rate" | "overloaded" | "server" | "timeout" | "network" | "bad_request" | "refusal";
 export class ProviderError extends Error {
-  constructor(message: string, public status?: number) { super(message); }
+  constructor(message: string, public status?: number, public kind?: ProviderErrorKind) { super(message); }
 }
 
 type Fetch = typeof fetch;
-const TIMEOUT = 120_000;
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+/** One call: Haiku answers a page in well under this; the step's own deadline (harness) bounds the retries. */
+const TIMEOUT = 60_000;
+const RETRY_STATUS = new Set([408, 409, 429, 500, 502, 503, 504, 529]);
+/** Waits between attempts: 1 s, then 3 s, each with up to a quarter more at random. Overridable for tests. */
+export const retry = { delays: [1000, 3000], sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
 
+function kindOf(status: number, msg: string): ProviderErrorKind {
+  if (status === 401 || status === 403) return "auth";
+  if (/credit balance|billing/i.test(msg)) return "billing";
+  if (status === 429) return "rate";
+  if (status === 529) return "overloaded";
+  if (status === 408) return "timeout";
+  if (status >= 500) return "server";
+  return "bad_request";
+}
+
+/**
+ * One request, tried again on what passes (overloaded, rate-limited, a server error, a dropped connection): twice more at
+ * most, after the wait the service asks for (retry-after, up to 20 s) or the backoff. Never again on a request it refused.
+ */
 async function post(fetcher: Fetch, url: string, headers: Record<string, string>, body: unknown, who: string): Promise<Record<string, unknown>> {
-  let res: Response;
-  try {
-    res = await fetcher(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT) });
-  } catch (e) {
-    throw new ProviderError(`${who} could not be reached (${e instanceof Error ? e.message : "network"})`);
-  }
-  const text = await res.text();
-  if (!res.ok) {
+  let last: ProviderError | undefined;
+  for (let attempt = 0; attempt <= retry.delays.length; attempt++) {
+    let res: Response;
+    try {
+      res = await fetcher(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT) });
+    } catch (e) {
+      const timeout = e instanceof Error && /timeout|aborted/i.test(`${e.name} ${e.message}`);
+      last = new ProviderError(`${who} could not be reached (${e instanceof Error ? e.message : "network"})`, undefined, timeout ? "timeout" : "network");
+      if (attempt < retry.delays.length) { await retry.sleep(retry.delays[attempt] * (1 + Math.random() / 4)); continue; }
+      throw last;
+    }
+    const text = await res.text();
+    if (res.ok) {
+      try { return JSON.parse(text); } catch { throw new ProviderError(`${who} returned something that is not JSON`, res.status, "server"); }
+    }
     let msg = text.slice(0, 300);
     try { const j = JSON.parse(text); msg = j?.error?.message ?? j?.message ?? msg; } catch { /* not JSON */ }
-    throw new ProviderError(res.status === 401 || res.status === 403 ? `${who} rejected the API key` : res.status === 429 ? `${who} is rate-limiting: try again shortly` : `${who} error ${res.status}: ${msg}`, res.status);
+    const kind = kindOf(res.status, msg);
+    last = new ProviderError(
+      kind === "auth" ? `${who} rejected the API key`
+        : kind === "billing" ? `${who} says the credit balance is too low`
+        : kind === "rate" ? `${who} is rate-limiting: try again shortly`
+        : kind === "overloaded" ? `${who} is overloaded: try again shortly`
+        : `${who} error ${res.status}: ${msg}`,
+      res.status, kind);
+    if (!RETRY_STATUS.has(res.status) || attempt >= retry.delays.length) throw last;
+    const after = Number(res.headers.get("retry-after"));
+    await retry.sleep(Number.isFinite(after) && after > 0 ? Math.min(after, 20) * 1000 : retry.delays[attempt] * (1 + Math.random() / 4));
   }
-  try { return JSON.parse(text); } catch { throw new ProviderError(`${who} returned something that is not JSON`); }
+  throw last ?? new ProviderError(`${who} failed`);
 }
 
 // ---- Anthropic ---------------------------------------------------------------------------------------
 
-export function anthropic(opts: { apiKey: string; model: string; effort?: "low" | "medium" | "high"; baseUrl?: string; maxTokens?: number; fetcher?: Fetch }): ChatProvider {
+export function anthropic(opts: { apiKey: string; model: string; effort?: Effort; baseUrl?: string; maxTokens?: number; fetcher?: Fetch }): ChatProvider {
   const base = (opts.baseUrl || "https://api.anthropic.com").replace(/\/$/, "");
   const f = opts.fetcher ?? fetch;
   return {
@@ -61,21 +104,27 @@ export function anthropic(opts: { apiKey: string; model: string; effort?: "low" 
     async complete(system, messages, tools) {
       const body: Record<string, unknown> = {
         model: opts.model,
-        max_tokens: opts.maxTokens ?? 8000,
-        system,
+        max_tokens: opts.maxTokens ?? 16000,
+        // The instructions and tools are the same on every call: cached, and the conversation so far with them
+        // (top-level cache_control caches up to the last message, each turn).
+        system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
+        cache_control: { type: "ephemeral" },
         messages: toAnthropic(messages),
-        tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })),
+        // Strict: the arguments always match the schema (every tool's has additionalProperties false and its required list).
+        tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters, strict: true })),
       };
       if (opts.effort) body.output_config = { effort: opts.effort };
       const r = await post(f, `${base}/v1/messages`, { "x-api-key": opts.apiKey, "anthropic-version": "2023-06-01" }, body, "Anthropic");
       const content = (r.content as Array<Record<string, unknown>>) ?? [];
-      const usage = (r.usage as { input_tokens?: number; output_tokens?: number }) ?? {};
+      const usage = (r.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number }) ?? {};
+      const details = r.stop_details as { category?: string; explanation?: string } | undefined;
       return {
         text: content.filter((b) => b.type === "text").map((b) => String(b.text ?? "")).join("\n").trim(),
         calls: content.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id), name: String(b.name), args: (b.input as Record<string, unknown>) ?? {} })),
         raw: content,
-        usage: { input: usage.input_tokens ?? 0, output: usage.output_tokens ?? 0 },
+        usage: { input: usage.input_tokens ?? 0, output: usage.output_tokens ?? 0, cacheRead: usage.cache_read_input_tokens ?? 0, cacheWrite: usage.cache_creation_input_tokens ?? 0 },
         stop: String(r.stop_reason ?? ""),
+        ...(details ? { stopDetails: details } : {}),
       };
     },
   };
@@ -102,7 +151,7 @@ export function toAnthropic(messages: ChatMessage[]): Array<{ role: "user" | "as
 
 // ---- OpenAI-compatible (DeepSeek, OpenRouter, OpenAI, Ollama…) ------------------------------------------
 
-export function openaiCompatible(opts: { name: string; baseUrl: string; apiKey?: string; model: string; effort?: "low" | "medium" | "high"; maxTokens?: number; extra?: Record<string, unknown>; fetcher?: Fetch }): ChatProvider {
+export function openaiCompatible(opts: { name: string; baseUrl: string; apiKey?: string; model: string; effort?: Effort; maxTokens?: number; extra?: Record<string, unknown>; fetcher?: Fetch }): ChatProvider {
   const base = opts.baseUrl.replace(/\/$/, "");
   const f = opts.fetcher ?? fetch;
   return {
@@ -163,6 +212,7 @@ export const PRESETS: Record<string, { kind: "anthropic" | "openai" | "mock"; ba
 };
 
 export interface AgentConfig { preset: string; provider: ChatProvider }
+let warned = false;
 
 /**
  * The agent's model, from the environment. Left unset, the first key present wins: Claude, then DeepSeek.
@@ -179,11 +229,17 @@ export function agentConfig(env: NodeJS.ProcessEnv = process.env, fetcher?: Fetc
   const model = env.KESTREL_AGENT_MODEL || p.model || "";
   const base = env.KESTREL_AGENT_BASE_URL || p.base || "";
   const effortRaw = (env.KESTREL_AGENT_EFFORT || "medium").toLowerCase();
-  const effort = effortRaw === "none" ? undefined : (["low", "medium", "high"].includes(effortRaw) ? effortRaw : "medium") as "low" | "medium" | "high";
+  const effort = effortRaw === "none" ? undefined : (["low", "medium", "high", "xhigh", "max"].includes(effortRaw) ? effortRaw : "medium") as Effort;
   if (!model) return { error: `Set KESTREL_AGENT_MODEL for ${want}.` };
   if (p.kind === "mock") return { preset: want, provider: mockModel({ model }) };
   if (p.kind === "anthropic") {
     if (!apiKey) return { error: "ANTHROPIC_API_KEY is not set." };
+    // A base URL or a model meant for another service, left set from an earlier setup, would send the agent elsewhere.
+    const odd = [env.KESTREL_AGENT_BASE_URL ? `KESTREL_AGENT_BASE_URL=${env.KESTREL_AGENT_BASE_URL}` : "", env.KESTREL_AGENT_MODEL && !/^claude-/i.test(env.KESTREL_AGENT_MODEL) ? `KESTREL_AGENT_MODEL=${env.KESTREL_AGENT_MODEL}` : ""].filter(Boolean);
+    if (odd.length && !warned) {
+      warned = true;
+      console.warn(`[agent] KESTREL_AGENT=anthropic with ${odd.join(" and ")}: is that meant? Unset them to use Claude Haiku (claude-haiku-5-5) directly.`);
+    }
     return { preset: want, provider: anthropic({ apiKey, model, effort, baseUrl: env.KESTREL_AGENT_BASE_URL, fetcher }) };
   }
   if (!base) return { error: `Set KESTREL_AGENT_BASE_URL for ${want}.` };

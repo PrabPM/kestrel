@@ -2,7 +2,10 @@ import { classifyField, emptyProfile, questionCurrency, residenceAnswer, SENSITI
 import { estimateYears } from "../jobs/match";
 import { termsIn } from "../jobs/lexicon";
 import { mockDraft, yearsSubject } from "../llm/mock";
+import { postedRange } from "./context";
 import type { ChatMessage, ChatProvider, ToolCall, ToolSpec } from "./providers";
+
+export { postedRange };
 
 /**
  * A stand-in for the agent's model (KESTREL_AGENT=mock), for when there is no API allowance. It plays the
@@ -139,15 +142,6 @@ const MODE: Record<string, RegExp> = {
   hybrid: /\bhybrid\b/i,
   onsite: /\bin[- ]office\b|\bon-?site\b|\bin[- ]person\b|office full[- ]time/i,
 };
-
-/** The pay range a posting states ("$150,000 – $190,000", "$150K-$190K"), per year; null when it states none. */
-export function postedRange(description: string): [number, number] | null {
-  const m = /\$\s?(\d{2,3}(?:,\d{3})+|\d{2,3}(?:\.\d)?\s?[kK])\s*(?:-|–|—|to)\s*\$?\s?(\d{2,3}(?:,\d{3})+|\d{2,3}(?:\.\d)?\s?[kK])/.exec(description);
-  if (!m) return null;
-  const n = (x: string) => (/k$/i.test(x.trim()) ? parseFloat(x) * 1000 : Number(x.replace(/,/g, "")));
-  const [a, b] = [n(m[1]), n(m[2])];
-  return a >= 20000 && b >= a ? [a, b] : null;
-}
 
 /**
  * Does the record clearly meet what the posting asks for? Needs the posting to state its years (the highest figure
@@ -592,6 +586,9 @@ function answer(f: AgentField, ctx: { profile: Profile; job: ReturnType<typeof j
     const yes = consentRows(f, ctx.profile)[0];
     return yes ? { id: id(), name: "fill", args: { uid: f.uid, value: yes } } : leave("None of the options is a plain acknowledgement.");
   }
+  // A cover letter is the candidate's to write or attach, even where a saved answer or the drafter has prose for it
+  // (owner, 9 Nov 2026: never answered by Kestrel).
+  if (/\bcover ?letter\b/i.test(f.label)) return leave("A cover letter for this employer is yours to write or attach.");
   // A type-ahead lists blank rows until something is typed (Mirantis "City"): that is no options at all.
   const options = (f.options ?? []).filter((o) => o.trim());
 

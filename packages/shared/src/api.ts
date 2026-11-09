@@ -108,6 +108,20 @@ export interface AgentField {
   sensitive?: boolean;
   /** A plain acknowledgement ("I have read the privacy notice"). */
   consent?: boolean;
+  /** The control's own type ("number", "date", "url", "tel"…), and the hint it shows. */
+  inputType?: string;
+  placeholder?: string;
+  /** The text around a field whose label says little ("Yes", "I acknowledge the above"), up to 300 characters. */
+  context?: string;
+  /** A box that searches as it is typed into: its rows appear only then. */
+  typeahead?: boolean;
+  /** What the box accepts, as the page shows it: digits only, a date, a link, an email address, a phone number. */
+  format?: "number" | "date" | "url" | "email" | "tel";
+  /** The form's own message on this field ("Enter a whole number"). */
+  error?: string;
+  /** How many rows the list has, when more than are sent; partial: the extension could not read them all. */
+  optionCount?: number;
+  optionsPartial?: boolean;
 }
 
 export interface AgentObservation {
@@ -117,15 +131,20 @@ export interface AgentObservation {
   /** What the form says is wrong, word for word. */
   errors?: string;
   fields: AgentField[];
+  /** What earlier pages of this application were answered with (label: value), so this page agrees with them. */
+  earlier?: Array<{ label: string; value: string }>;
+  /** Why the form will not move on ("its Next button is switched off"), when that is what this pass is for. */
+  blocked?: string;
 }
 
-export interface AgentActionResult { id: string; ok: boolean; shown?: string; reason?: string }
+/** options: the rows the list showed when the write failed, for the model to choose from. */
+export interface AgentActionResult { id: string; ok: boolean; shown?: string; reason?: string; options?: string[] }
 
 export interface AgentStepRequest {
   /** Continue a session; left out, a new one starts. */
   session?: string;
   /** aliases: other names the employer goes by (the queue's, the page's legal name); answers saved under them are its own. */
-  job: { title?: string; company?: string; aliases?: string[]; description?: string; url?: string };
+  job: { title?: string; company?: string; aliases?: string[]; description?: string; url?: string; location?: string };
   observation: AgentObservation;
   /** What happened to the last step's actions. */
   results?: AgentActionResult[];
@@ -151,5 +170,5 @@ export interface AgentStepResponse {
   /** "anthropic:claude-haiku-5-5", "deepseek:deepseek-flash"… */
   model?: string;
   turns?: number;
-  usage?: { input: number; output: number };
+  usage?: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
 }

@@ -40,7 +40,8 @@ function openaiServer(policy: Policy, seen: unknown[]) {
 
 /** The script: look things up, try a few things the guardrails must stop, then do it right, then finish. */
 const script: Policy = (t) => {
-  if (!t.includes("firstName")) return [{ name: "get_profile", args: {} }, { name: "search_history", args: { query: "payments monetization" } }];
+  // (The record is in the first message now: the lookup turn is known by what search_history returns.)
+  if (!t.includes("Senior Product Manager, Payments")) return [{ name: "get_profile", args: {} }, { name: "search_history", args: { query: "payments monetization" } }];
   if (!t.includes("Refused")) return [
     { name: "fill", args: { uid: "why", value: "At Paytm I grew payments revenue by 300% in a year." } },           // 300% is not in the record
     { name: "fill", args: { uid: "years", value: "Eight" } },                                                      // not an option
@@ -69,7 +70,9 @@ const observation = (): AgentStepRequest["observation"] => ({
 let user: Awaited<ReturnType<typeof makeUser>>;
 async function makeUser() {
   const db = await getDb();
-  const profile = { ...emptyProfile(), basics: { ...emptyProfile().basics, firstName: "Prabhjot", lastName: "Ahluwalia", email: "owner@example.com" }, skills: ["Payments", "Monetization"], extras: { ...emptyProfile().extras, yearsExperience: 6 } };
+  const profile = { ...emptyProfile(), basics: { ...emptyProfile().basics, firstName: "Prabhjot", lastName: "Ahluwalia", email: "owner@example.com" }, skills: ["Payments", "Monetization"], extras: { ...emptyProfile().extras, yearsExperience: 6 },
+    // A product manager's record: years of product management are the record's own years (vet's years-with-a-subject guard).
+    experience: [{ company: "Paytm", title: "Senior Product Manager", location: "", startDate: "2019-01", endDate: "", current: true, bullets: [] }] };
   const [u] = await db.insert(schema.users).values({ email: "owner@example.com", passwordHash: "x", profile, families: [], onboarded: true, autopilot: autopilotSettings(undefined), resumeText: "Paytm — Senior Product Manager, Payments. Led monetization for merchant payments; grew take rate by 18 basis points." }).returning();
   await db.insert(schema.answers).values({ userId: u.id, question: "Why payments?", normalized: normalizeQuestion("Why payments?"), answer: "Payments is where I have done my best work.", source: "user" });
   return { ...u, profile: ProfileSchema.parse(u.profile), autopilot: autopilotSettings(u.autopilot) };

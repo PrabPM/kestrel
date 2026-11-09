@@ -128,17 +128,29 @@ export async function prepareWorkday(doc: Document, profile: Profile): Promise<v
  * matched none, and the refused answer was kept as it was. The longest label the row starts with is the field.
  */
 export function refusedLabels(said: string[], labels: string[]): string[] {
+  return [...new Set(refusedWith(said, labels).map((r) => r.label))];
+}
+
+/**
+ * The same, with what the row says is wrong with each field ("The number entered is too large."): the agent is shown it
+ * against the field it refused, so it can put that one right (agent, 9 Nov 2026). message is "" where the row says nothing more.
+ */
+export function refusedWith(said: string[], labels: string[]): Array<{ label: string; message: string }> {
   const plain = (t: string) => t.replace(/\*/g, "").replace(/\s+/g, " ").trim().toLowerCase();
   const known = [...new Set(labels.map(plain).filter(Boolean))].sort((a, b) => b.length - a.length);
-  const out = new Set<string>();
+  const out: Array<{ label: string; message: string }> = [];
   for (const s of said) {
     const row = s.replace(/^Error-/, "").replace(/\s+/g, " ").trim();
     if (!row) continue;
     const p = plain(row);
-    const label = labels.find((l) => plain(l) === known.find((k) => p === k || p.startsWith(`${k} `) || p.startsWith(`${k}:`)));
-    out.add(label ?? row);
+    const k = known.find((x) => p === x || p.startsWith(`${x} `) || p.startsWith(`${x}:`));
+    const label = labels.find((l) => plain(l) === k);
+    if (out.some((o) => o.label === (label ?? row))) continue;
+    // The row less the label's own words (its length, as the label is matched by its start).
+    const message = label && k ? row.replace(/\*/g, "").replace(/\s+/g, " ").trim().slice(k.length).replace(/^[\s:.-]+/, "").trim() : "";
+    out.push({ label: label ?? row, message });
   }
-  return [...out];
+  return out;
 }
 
 /**

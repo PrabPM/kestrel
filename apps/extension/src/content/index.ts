@@ -1,9 +1,9 @@
-import type { AgentActionResult, AgentObservation } from "@kestrel/shared";
-import { applyAnswer, collectAnswers, currentStep, detectAts, detectGate, extractJobMeta, runAutofill, type Bridge, type FillReport, type ReportItem } from "../engine";
-import { setTracer, type DriverNote } from "../engine/drivers";
+import { MEMORY_AUTO, bestMemoryMatch, normText, ownerOnly, type AgentAction, type AgentActionResult, type AgentField, type AgentObservation } from "@kestrel/shared";
+import { applyAnswer, applyAnswers, collectAnswers, currentStep, detectAts, detectGate, extractJobMeta, laterAddressLine, runAutofill, type Bridge, type FillReport, type ReportItem } from "../engine";
+import { setTracer, type DriverNote, type WriteResult } from "../engine/drivers";
 import { ID_ATTR, UI_ATTR, click, deepQueryAll, isHidden, setText, setWait, settle, sleep, waitFor } from "../engine/dom";
 import { advanceLabel, findAdvanceButton, switchedOff } from "../engine/advance";
-import { refusedLabels } from "../engine/workday";
+import { refusedLabels, refusedWith } from "../engine/workday";
 import { CONFIRMATION, confirmationShowing, hcaptchaBox, type ConfirmOptions, type Press } from "../engine/submit";
 import { discoverFields } from "../engine/discover";
 import { INVALID_OTP_PATTERN, clearOtpFields, fillOtp, findOtpSubmitButton, findVisibleOtpField, getOtpCompanyHints, hasInvalidOtpText, otpPromptShowing } from "../engine/otp-page";
@@ -119,6 +119,17 @@ function main() {
   let resume: File | null | undefined; // undefined = not fetched yet
   const acceptedAi = new Set<string>();
   const br = bridge();
+  /**
+   * Whose an answer being saved is: the agent's (ai_accepted) when it wrote it here, or when the filler entered it from an
+   * answer the agent wrote earlier and it is unchanged; otherwise the candidate's. Saved as "user", an AI answer reused once
+   * would become the candidate's own words, which the agent may then repeat for questions only the candidate answers.
+   */
+  const sourceOf = (question: string, uid: string, answer: string): "user" | "ai_accepted" => {
+    if (acceptedAi.has(uid)) return "ai_accepted";
+    // Whatever the filler's report says of the field now (a second fill reports it "kept"), the saved answer it matches.
+    const hit = state.boot?.answers.length ? bestMemoryMatch(question, state.job.company, state.boot.answers, companyAliases()) : null;
+    return hit && hit.score >= MEMORY_AUTO && hit.item.source === "ai_accepted" && normText(hit.item.answer) === normText(answer) ? "ai_accepted" : "user";
+  };
 
   const paint = () => panel?.render(state);
   const set = (patch: Partial<PanelState>) => { Object.assign(state, patch); paint(); };
@@ -267,13 +278,21 @@ function main() {
     if (stepNow() === from) set({ notice: errors ? `This step would not save: ${errors}` : "Next was pressed but the form stayed on this step. Check it and press Next yourself." });
   }
 
-  async function draft() {
+  /**
+   * skip: fields the agent left for the candidate (its leave is a decision, not a gap to fill). coverLetters: false in
+   * Autopilot, where a cover letter is the candidate's to write or attach (owner, 9 Nov 2026).
+   */
+  async function draft(opts: { skip?: ReadonlySet<string>; coverLetters?: boolean } = {}) {
     if (!state.report || state.drafting) return;
     // The step the drafts are for: on a wizard the page can move on while they are written (Workday's Next),
     // and the report is cleared then. Late drafts are for a step that is gone, so they are dropped.
     const report = state.report;
     // Employer questions, and a cover letter asked for as text (one attached as a file is the candidate's own document).
-    const targets = state.report.items.filter((i) => i.status === "unanswered" && (i.key === "custom" || (i.key === "cover_letter" && (i.kind === "textarea" || i.kind === "text"))) && !i.sensitive && i.kind !== "checkbox_group" && i.kind !== "file");
+    // Nothing only the candidate answers: not the always-theirs (proficiency, debarment…), and not what the record does not
+    // settle (a bond refused, past pay, accommodation): the agent is never asked those, so it never leaves them, and the
+    // drafter (told to answer everything, for the owner) would otherwise write them and Autopilot submit its guesses.
+    const own = (i: ReportItem) => ownerOnly(i.label, { company: state.job.company, languages: state.boot?.profile.extras.languages, options: i.options });
+    const targets = state.report.items.filter((i) => i.status === "unanswered" && (i.key === "custom" || (opts.coverLetters !== false && i.key === "cover_letter" && (i.kind === "textarea" || i.kind === "text"))) && !i.sensitive && i.kind !== "checkbox_group" && i.kind !== "file" && !opts.skip?.has(i.uid) && !own(i) && !(!i.required && laterAddressLine(i.label)));
     if (!targets.length) return;
     set({ drafting: true, error: undefined });
     const res = await send({
@@ -339,10 +358,7 @@ function main() {
   /** Persist what the candidate actually submitted so the next form can reuse it. */
   async function remember() {
     if (!state.report) return;
-    const items = collectAnswers(document, state.report).map((a) => {
-      const item = state.report!.items.find((i) => i.label === a.question);
-      return { ...a, source: item && acceptedAi.has(item.uid) ? "ai_accepted" as const : "user" as const };
-    });
+    const items = collectAnswers(document, state.report).map(({ uid, ...a }) => ({ ...a, source: sourceOf(a.question, uid, a.answer) }));
     if (items.length) await send({ type: "saveAnswers", payload: { company: state.job.company, items } });
   }
 
@@ -817,7 +833,17 @@ function main() {
     const by = (c.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => document.getElementById(id)?.innerText.trim()).filter(Boolean).join(" ");
     return (c.getAttribute("aria-label") || by || (c.id && document.querySelector<HTMLElement>(`label[for="${CSS.escape(c.id)}"]`)?.innerText.trim()) || "").replace(/\s+/g, " ").slice(0, 60);
   }).filter(Boolean))];
-  const formErrors = () => {
+  /**
+   * The fields marked invalid on screen just before the last press (Next or Submit): one marked after it, on a press that
+   * did not move, is a refusal even with no alert to say so (Greenhouse and Lever mark the box and write under it).
+   */
+  let invalidBefore: Set<Element> | null = null;
+  const newlyInvalid = () => (invalidBefore ? Array.from(document.querySelectorAll<HTMLElement>("[aria-invalid='true']")).filter(shown).filter((e) => !invalidBefore!.has(e)) : []);
+  const snapshotInvalid = () => { invalidBefore = new Set(Array.from(document.querySelectorAll("[aria-invalid='true']")).filter(shown)); };
+  /** What a field marked invalid says about itself (its aria-errormessage / aria-describedby), up to 200 characters. */
+  const invalidMessage = (c: Element) => `${c.getAttribute("aria-errormessage") || ""} ${c.getAttribute("aria-describedby") || ""}`.split(/\s+/).filter(Boolean)
+    .map((id) => document.getElementById(id)).filter(shown).map((e) => e.innerText.trim()).filter(Boolean).join(" ").slice(0, 200);
+  const formErrors = (max = 240) => {
     // Oracle announces its own progress in an alert region ("The form Address form loaded"): news, not a refusal. Hilton
     // stopped on that line alone (8 Nov 2026).
     const said = Array.from(document.querySelectorAll<HTMLElement>("[data-automation-id='errorMessage'], [data-automation-id='errorBanner'], [role='alert'], .error-message, .errors, .iCIMS_ErrorMessage, .iCIMS_Message_Error")).filter(shown).map((e) => e.innerText.trim()).filter((t) => t && !/success|uploaded|saved\b|added\b/i.test(t) && !/\bloaded\.?$/i.test(t));
@@ -825,7 +851,25 @@ function main() {
     const below = ats.id === "workday" ? invalidSaid().filter((t) => !said.some((s) => s.includes(t))) : [];
     const workday = !said.some((t) => /errors? found/i.test(t)) && (named.length || below.length || (ats.id === "workday" && errorHead()));
     const oracle = ats.id === "oracle" && said.length ? invalidNamed() : [];
-    return [...(oracle.length ? [`Not accepted: ${oracle.slice(0, 8).join("; ")}.`] : []), ...said, ...(workday ? ["Errors Found", ...named, ...[...new Set(below)]] : [])].join(" ").slice(0, 240);
+    // Marked invalid since the press, on a form that said nothing else (Greenhouse, Lever): their names and what each says.
+    const fresh = !said.length && !workday && !oracle.length ? newlyInvalid() : [];
+    const freshSaid = fresh.length ? [`Not accepted: ${[...new Set(fresh.map((c) => { const by = (c.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => document.getElementById(id)?.innerText.trim()).filter(Boolean).join(" "); return (c.getAttribute("aria-label") || by || (c.id && document.querySelector<HTMLElement>(`label[for="${CSS.escape(c.id)}"]`)?.innerText.trim()) || "").replace(/\s+/g, " ").slice(0, 60); }).filter(Boolean))].slice(0, 8).join("; ")}.`, ...new Set(fresh.map(invalidMessage).filter(Boolean))] : [];
+    return [...(oracle.length ? [`Not accepted: ${oracle.slice(0, 8).join("; ")}.`] : []), ...said, ...(workday ? ["Errors Found", ...named, ...[...new Set(below)]] : []), ...freshSaid].join(" ").slice(0, max);
+  };
+  /** Each report item the form has marked invalid, with what it says about it: Workday's summary rows, and aria-invalid boxes. */
+  const fieldErrors = (report: FillReport): Map<string, string> => {
+    const out = new Map<string, string>();
+    for (const r of refusedWith(errorButtons(), report.items.map((i) => i.label))) {
+      const item = report.items.find((i) => i.label === r.label);
+      if (item && r.message) out.set(item.uid, r.message.slice(0, 200));
+    }
+    for (const item of report.items) {
+      if (out.has(item.uid)) continue;
+      const el = deepQueryAll(document, `[${ID_ATTR}="${item.uid}"]`)[0];
+      const bad = el && (el.matches("[aria-invalid='true']") ? el : el.querySelector("[aria-invalid='true']"));
+      if (bad && shown(bad)) out.set(item.uid, invalidMessage(bad) || "The form marked this field invalid");
+    }
+    return out;
   };
   /**
    * The page around a press of Save and Continue, for a run that stops as "stuck": counts, flags and the page's own
@@ -886,58 +930,122 @@ function main() {
    * this page. The server decides; this side shows it the page, carries out what it asks, and reports
    * back. Returns what it said it did, or why it stopped.
    */
-  async function agentPass(allowConsent: boolean, application: string): Promise<string> {
+  /** Why the agent could not run on this page (its service refused, the server was down), for the run's stop message. */
+  let agentTrouble = "";
+  const ownerOnlyOf = (i: ReportItem) => ownerOnly(i.label, { company: state.job.company, languages: state.boot?.profile.extras.languages, options: i.options });
+  /**
+   * A question worth the model's call: open, not the candidate's alone, and either required or the employer's own question.
+   * Sensitive items, profile gaps the filler reported (an optional second address line) and cover letters are not: the
+   * agent was called for those alone, and its leaves then let the drafter write over them (agent, 9 Nov 2026).
+   */
+  const askable = (i: ReportItem) => i.kind !== "file" && !i.sensitive && (i.status === "unanswered" || i.status === "suggested" || i.status === "failed")
+    && (i.required || (i.key === "custom" && !laterAddressLine(i.label))) && i.key !== "cover_letter" && !ownerOnlyOf(i);
+  const AGENT_OPEN = new Set(["unanswered", "suggested", "failed", "needs_you"]);
+
+  /**
+   * The application agent (web app: lib/agent): a model works through what the built-in filler left on
+   * this page. The server decides; this side shows it the page, carries out what it asks, and reports
+   * back. Returns what it said it did, or why it stopped.
+   */
+  async function agentPass(allowConsent: boolean, application: string, opts: { blocked?: string; earlier?: Array<{ label: string; value: string }> } = {}): Promise<string> {
     const report = state.report;
     if (!report) return "";
-    const open = () => report.items.filter((i) => i.status !== "filled" && i.status !== "kept" && i.kind !== "file");
-    if (!open().length && !formErrors()) return "";
+    // What only the candidate answers is said plainly, with no call to the model.
+    for (const i of report.items) {
+      const own = AGENT_OPEN.has(i.status) && i.kind !== "file" ? ownerOnlyOf(i) : null;
+      if (own) i.reason = own.reason;
+    }
+    if (!report.items.some(askable) && !formErrors() && !opts.blocked) return "";
     let session: string | undefined;
     let results: AgentActionResult[] | undefined;
+    let doneOnce = false;
     for (let round = 0; round < 8; round++) {
+      const errs = fieldErrors(report);
       const observation: AgentObservation = {
-        url: location.href, step: stepNow(), errors: formErrors() || undefined,
-        fields: report.items.filter((i) => i.kind !== "file").map((i) => ({
-          uid: i.uid, label: i.label, kind: i.kind, required: i.required, status: i.status,
+        url: location.href, step: stepNow(), errors: formErrors(800) || undefined,
+        ...(round === 0 && opts.blocked ? { blocked: opts.blocked } : {}),
+        ...(opts.earlier?.length ? { earlier: opts.earlier.slice(-40) } : {}),
+        fields: report.items.filter((i) => i.kind !== "file").map((i): AgentField => ({
+          uid: i.uid, label: i.label, kind: i.kind, required: i.required, status: errs.has(i.uid) && (i.status === "filled" || i.status === "kept") ? i.status : errs.has(i.uid) ? "failed" : i.status,
           value: i.value, options: i.options, maxLength: i.maxLength, section: i.section,
-          reason: i.suggestion ? `Suggested from the candidate's past answers: ${i.suggestion}` : i.reason,
-          sensitive: i.sensitive || undefined, consent: i.key === "acknowledgement" || undefined,
+          reason: i.suggestion ? `${i.source === "profile" ? "From the candidate's profile" : "From a past answer"}: ${i.suggestion}` : i.reason,
+          sensitive: i.sensitive || undefined,
+          // An AI-use attestation is never a consent the candidate's rule covers.
+          consent: (i.key === "acknowledgement" && !/AI-use attestation/i.test(i.reason ?? "")) || undefined,
+          ...(i.inputType ? { inputType: i.inputType } : {}),
+          ...(i.placeholder ? { placeholder: i.placeholder } : {}),
+          ...(i.context ? { context: i.context } : {}),
+          ...(i.format ? { format: i.format } : {}),
+          ...(i.kind === "combobox" && !(i.options ?? []).some((o) => o.trim()) ? { typeahead: true } : {}),
+          ...(errs.get(i.uid) ?? i.error ? { error: errs.get(i.uid) ?? i.error } : {}),
+          ...(i.optionsPartial ? { optionsPartial: true, optionCount: i.options?.length } : {}),
         })),
       };
-      const res = await send({ type: "agent:step", payload: { session, job: { title: state.job.title, company: state.job.company, aliases: companyAliases(), description: state.job.description, url: state.job.url }, observation, results, allowConsent, application } });
-      if (!res.ok) { record({ event: "agent", error: res.error }); return `The agent stopped: ${res.error}`; }
+      const res = await send({ type: "agent:step", payload: { session, job: { title: state.job.title, company: state.job.company, aliases: companyAliases(), description: state.job.description, url: state.job.url, location: state.job.location }, observation, results, allowConsent, application } });
+      if (!res.ok) { agentTrouble = res.error; record({ event: "agent", error: res.error }); return `The agent stopped: ${res.error}`; }
+      agentTrouble = "";
       const out = res.data;
       session = out.session;
       results = [];
+      /** Carries one action out. A write that throws is a failed write, never a run left hanging (agent, 9 Nov 2026). */
+      const carry = async (a: Exclude<AgentAction, { tool: "leave" }>, item: ReportItem): Promise<WriteResult> => {
+        try {
+          if (a.tool === "check") return await applyAnswer(document, a.uid, a.checked ? "checked" : "unchecked", br, item.key);
+          const values = a.value.split(/\s*\|\s*/).filter(Boolean);
+          // The agent's value is one of the list's own rows: chosen as written, before the key's own reading of it (an
+          // acknowledgement's "yes" matching refuses "I acknowledge" among two accepting rows).
+          const exact = !!item.options?.length && values.every((v) => item.options!.some((o) => normText(o) === normText(v)));
+          return await applyAnswers(document, a.uid, values, br, exact ? "custom" : item.key);
+        } catch (e) {
+          return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+        }
+      };
+      const tried: Array<{ a: Exclude<AgentAction, { tool: "leave" }>; item: ReportItem; r: WriteResult }> = [];
       for (const a of out.actions) {
         const item = report.items.find((i) => i.uid === a.uid);
         if (!item) { results.push({ id: a.id, ok: false, reason: "That field is gone from the page" }); continue; }
         if (a.tool === "leave") {
-          Object.assign(item, { status: item.status === "failed" ? "failed" : "unanswered", reason: a.reason });
+          // A needs_you item stays one (it is still the candidate's), and a failed one stays failed.
+          Object.assign(item, { status: item.status === "failed" || item.status === "needs_you" ? item.status : "unanswered", reason: a.reason, leftByAgent: true });
           results.push({ id: a.id, ok: true });
           continue;
         }
-        const answer = a.tool === "check" ? (a.checked ? "checked" : "unchecked") : item.kind === "checkbox_group" ? a.value.split(/\s*\|\s*/).join("; ") : a.value;
-        let r = await applyAnswer(document, a.uid, answer, br, item.key);
-        if (a.tool === "fill" && item.kind === "multiselect" && a.value.includes(" | ")) {
-          for (const part of a.value.split(/\s*\|\s*/)) r = await applyAnswer(document, a.uid, part, br, item.key);
-        }
+        tried.push({ a, item, r: await carry(a, item) });
+      }
+      // Lists that never open in a tab Chrome is not drawing, and Workday's dates (taken only when focus leaves them): tried
+      // again with the tab in front.
+      const again = tried.filter((t) => !t.r.ok && (/did not (load|open)|no options/i.test(t.r.reason) || (ats.id === "workday" && t.item.kind === "date_parts")));
+      if (again.length && document.visibilityState === "hidden") await inFront(front, async () => { for (const t of again) t.r = await carry(t.a, t.item); });
+      for (const { a, item, r } of tried) {
         if (r.ok) {
           acceptedAi.add(a.uid);
-          Object.assign(item, { status: "filled", value: r.shown, source: "ai", suggestion: undefined, reason: out.model?.startsWith("mock:") ? "Answered by the stand-in model (no API credits), from your record" : "Answered by the agent" });
+          Object.assign(item, { status: "filled", value: r.shown, source: "ai", suggestion: undefined, leftByAgent: undefined, error: undefined, reason: out.model?.startsWith("mock:") ? "Answered by the stand-in model (no API credits), from your record" : "Answered by the agent" });
           mark(item);
-        } else Object.assign(item, { reason: r.reason });
-        results.push({ id: a.id, ok: r.ok, shown: r.ok ? r.shown : undefined, reason: r.ok ? undefined : r.reason });
+        } else {
+          Object.assign(item, { status: "failed", reason: r.reason.replace(/your saved answer/gi, "this answer"), ...(r.options?.length ? { options: r.options } : {}) });
+        }
+        results.push({ id: a.id, ok: r.ok, shown: r.ok ? r.shown : undefined, reason: r.ok ? undefined : r.reason.replace(/your saved answer/gi, "this answer"), ...(!r.ok && r.options?.length ? { options: r.options.slice(0, 400) } : {}) });
       }
       retally();
       paint();
       record({ event: "agent", round, model: out.model, actions: out.actions.length, done: out.done, turns: out.turns, usage: out.usage });
-      if (out.done) return out.summary ?? "";
+      if (out.done && !out.actions.length) return out.summary ?? "";
       if (!out.actions.length && round > 0) return "";
       await sleep(300); // dependent questions appear once an answer is in
+      const had = new Set(report.items.map((i) => i.uid));
       if (state.report === report) {
-        // Fields that appeared because of an answer join the report, as the built-in filler sees them.
-        const again = await runAutofill({ doc: document, profile: state.boot!.profile, answers: state.boot!.answers, company: state.job.company, companyAliases: companyAliases(), jobLocation: state.job.location, bridge: br, write: false }).catch(() => null);
-        for (const it of again?.items ?? []) if (!report.items.some((i) => i.uid === it.uid)) report.items.push(it);
+        // Fields that appeared because of an answer ("Please specify" under Other) are filled by the filler as it would any
+        // field, rows peeked and all; what it cannot answer joins the report for the agent's next round.
+        const fresh = await runAutofill({ doc: document, profile: state.boot!.profile, answers: state.boot!.answers, company: state.job.company, companyAliases: companyAliases(), jobLocation: state.job.location, bridge: br, write: true, onItem: mark, skipUids: had }).catch(() => null);
+        for (const it of fresh?.items ?? []) if (!report.items.some((i) => i.uid === it.uid)) report.items.push(it);
+        retally();
+        paint();
+      }
+      // Done, with answers in the same breath: once more only if they opened something or did not take.
+      if (out.done) {
+        const opened = report.items.some((i) => !had.has(i.uid) && askable(i));
+        if (doneOnce || (!opened && results.every((r) => r.ok))) return out.summary ?? "";
+        doneOnce = true;
       }
     }
     return "";
@@ -1146,11 +1254,56 @@ function main() {
     const cameBack = () => finish("needs_you", formErrors() ? `The form reported: ${formErrors()}` : "Submit was pressed, and the same form came back without a confirmation. Look for the employer's confirmation email before applying again.", formErrors() ? "errors_after_submit" : "no_confirmation");
     if (carried && (await waitFor(() => !!advanceButton(), 5000, 300)) && sameSubmit()) return cameBack();
 
-    let repairs = 0;
+    /**
+     * Repairs (fill again after the form refused a press): two per page and four per run. One for the whole run let a single
+     * refusal on step 1 end the run at the next refusal on step 3 (agent, 9 Nov 2026).
+     */
+    let repairsHere = 0;
+    let repairsRun = 0;
+    let pageAt: string | null = null;
+    const mayRepair = () => repairsHere < 2 && repairsRun < 4;
+    const repaired = () => { repairsHere++; repairsRun++; };
+    /** The page's Next was switched off and the agent was asked about it, once per page. */
+    let hintedAt: string | null = null;
+    /** What earlier pages of this run were answered with: the agent sees it, so this page agrees with them. */
+    const EARLIER = `kestrel:ap-earlier:${job.run.id}`;
+    const earlier = (): Array<{ label: string; value: string }> => { try { return JSON.parse(sessionStorage.getItem(EARLIER) || "[]"); } catch { return []; } };
+    const keepEarlier = (items: ReportItem[]) => {
+      const list = earlier().filter((e) => !items.some((i) => i.label === e.label));
+      for (const i of items) if ((i.status === "filled" || i.status === "kept") && i.kind !== "file" && i.label && i.value) list.push({ label: i.label.slice(0, 120), value: i.sensitive ? "answered" : i.value.slice(0, 80) });
+      try { sessionStorage.setItem(EARLIER, JSON.stringify(list.slice(-60))); } catch { /* storage blocked */ }
+    };
+    /**
+     * This page's answers, saved before it is left: what the agent wrote (ai_accepted) is kept for the next form, from every
+     * page of a wizard, where it had been kept only from the page Submit was pressed on (agent, 9 Nov 2026).
+     */
+    const savePage = async (report: FillReport) => {
+      keepEarlier(report.items);
+      const items = collectAnswers(document, report).map(({ uid, ...a }) => ({ ...a, source: sourceOf(a.question, uid, a.answer) }));
+      if (items.length) await send({ type: "saveAnswers", payload: { company: state.job.company, items } });
+    };
+    /** Plain acknowledgements ("I have read…", "information is accurate"); legal questions and AI-use promises stay untouched. */
+    const acknowledge = async (report: FillReport) => {
+      if (!job.settings.acceptConsent) return;
+      for (const i of report.items.filter((x) => x.status === "needs_you" && x.key === "acknowledgement" && !/AI-use attestation/i.test(x.reason ?? ""))) {
+        const r = await applyAnswer(document, i.uid, i.kind === "checkbox" ? "checked" : "yes", br, "acknowledgement");
+        if (r.ok) Object.assign(i, { status: "filled", value: r.shown, source: "profile", reason: "Acknowledged under your Autopilot rules" });
+      }
+    };
+    /** The agent's pass over this page; what it could not do is remembered for the stop message. */
+    const agentOn = async (blocked?: string) => {
+      const said = await agentPass(job.settings.acceptConsent, `run:${job.run.id}`, { blocked, earlier: earlier() });
+      if (said) set({ notice: said });
+      return said;
+    };
+    /** The stop for required questions still open, saying first when the agent could not run. */
+    const blockersStop = (blockers: ReportItem[]) => finish("needs_you", `${agentTrouble ? `The AI agent could not run (${agentTrouble}). ` : ""}${blockers.length} required ${blockers.length === 1 ? "question needs" : "questions need"} you: ${blockers.slice(0, 3).map((b) => b.label.slice(0, 70)).join("; ")}`, "blockers");
     for (let step = 0; step < 12; step++) {
+      const here = stepNow() ?? location.pathname;
+      if (here !== pageAt) { pageAt = here; repairsHere = 0; }
       // A Workday date is taken only when focus leaves its box, which needs a drawn tab (workdayDateToType): a step with a
       // date to type, or typed and refused, is filled with the tab in front.
-      if (ats.id === "workday" && front.hidden() && workdayDateToType(document, repairs > 0)) await inFront(front, fill);
+      if (ats.id === "workday" && front.hidden() && workdayDateToType(document, repairsHere > 0)) await inFront(front, fill);
       else await fill();
       // Some lists only open on a page Chrome is drawing, and a background tab is not drawn (BambooHR's
       // State). Bring this tab forward once, fill what failed, and give the window back.
@@ -1170,32 +1323,30 @@ function main() {
       const report = state.report;
       if (state.phase !== "done" || !report) return finish("failed", state.error || "The form could not be filled", "fill_error");
 
-      if (job.settings.acceptConsent) {
-        // Only plain acknowledgements ("I have read…", "information is accurate"); legal questions stay untouched.
-        for (const i of report.items.filter((x) => x.status === "needs_you" && x.key === "acknowledgement")) {
-          const r = await applyAnswer(document, i.uid, i.kind === "checkbox" ? "checked" : "yes", br, "acknowledgement");
-          if (r.ok) Object.assign(i, { status: "filled", value: r.shown, source: "profile", reason: "Acknowledged under your Autopilot rules" });
-        }
-      }
-      if (job.settings.agent) {
-        const said = await agentPass(job.settings.acceptConsent, `run:${job.run.id}`);
-        if (said) set({ notice: said });
-      }
-      // The built-in drafter backs the agent up: whatever is still open is drafted, with its own checks.
-      if (job.settings.autoDraft) {
-        // Remembered prose was written for another employer ("Why Stripe?"): unattended, it is drafted
-        // afresh for this one rather than pasted. Assisted mode shows it to the candidate instead.
+      await acknowledge(report);
+      // Remembered prose was written for another employer ("Why Stripe?"): unattended, it is written afresh for this one
+      // rather than pasted. Before the agent, so it is not shown to it as the answer (Socure was offered Sardine's, 8 Nov 2026).
+      // Assisted mode shows it to the candidate instead.
+      const unattended = job.settings.agent || job.settings.autoDraft;
+      if (unattended) {
         for (const i of report.items) {
           if (i.status === "suggested" && i.source === "memory" && i.key === "custom" && !i.options?.length) Object.assign(i, { status: "unanswered", suggestion: undefined, source: undefined });
         }
-        await draft();
+      }
+      let agentStopped = false;
+      if (job.settings.agent) agentStopped = (await agentOn()).startsWith("The agent stopped");
+      // The built-in drafter backs the agent up: whatever is still open is drafted, with its own checks. Not what the agent
+      // decided to leave (unless it could not run), and never a cover letter.
+      if (job.settings.autoDraft) {
+        const left = new Set(job.settings.agent && !agentStopped ? report.items.filter((i) => i.leftByAgent).map((i) => i.uid) : []);
+        await draft({ skip: left, coverLetters: false });
         for (const i of report.items.filter((x) => x.status === "suggested" && x.source === "ai" && x.suggestion)) await insert(i.uid, i.suggestion!);
       }
       retally();
       paint();
 
       const blockers = report.items.filter((i) => i.required && i.status !== "filled" && i.status !== "kept");
-      if (blockers.length) return finish("needs_you", `${blockers.length} required ${blockers.length === 1 ? "question needs" : "questions need"} you: ${blockers.slice(0, 3).map((b) => b.label.slice(0, 70)).join("; ")}`, "blockers");
+      if (blockers.length) return blockersStop(blockers);
       // The form is on screen but something only the candidate may do sits in it: a password to choose, a notice to accept.
       const gate = detectGate(document, ats.id);
       if (gate && signsIn()) {
@@ -1228,20 +1379,49 @@ function main() {
       // Review it and submit" would send the candidate to a page with nothing to review (Tempus, 8 Nov 2026).
       if (!btn && ats.id === "workday") return finish("needs_you", "Workday left the application: this page is none of its steps (signed out, or back on its job search)", "stuck");
       if (!btn) return finish("ready", "Filled. Review it and submit", "no_button");
-      if (btn.disabled) return finish("needs_you", "The form will not let Submit be pressed yet — a required answer is still missing", "disabled");
+      // A button switched off is the form holding out for an answer: the agent is told so once on this page, and the button
+      // given a moment to come on (Rippling-style forms switch Next on only when satisfied).
+      const unblock = async (b: { el: HTMLElement; kind: string }): Promise<boolean> => {
+        if (!job.settings.agent || hintedAt === pageAt || !state.report) return false;
+        hintedAt = pageAt;
+        const name = (advanceLabel(b.el) || (b.kind === "submit" ? "Submit" : "Next")).slice(0, 40);
+        await agentOn(`The form's '${name}' button is switched off: something it requires is still missing. Answer the open fields the record settles, optional ones included.`);
+        return !!(await waitFor(() => { const now = advanceButton(); return !!now && !now.disabled && !switchedOff(now.el); }, 6000, 300));
+      };
+      const openOnPage = () => (state.report?.items ?? report.items).filter((i) => i.status !== "filled" && i.status !== "kept" && i.kind !== "file").sort((a, b) => Number(b.required) - Number(a.required));
+      if (btn.disabled) {
+        if (await unblock(btn)) continue;
+        const open = openOnPage();
+        return finish("needs_you", `The form will not let ${btn.kind === "submit" ? "Submit" : "its Next button"} be pressed yet — a required answer is still missing${open.length ? `. It may want: ${open.slice(0, 3).map((i) => i.label.slice(0, 70)).join("; ")}` : ""}`, "disabled");
+      }
       if (btn.kind === "submit") {
         if (job.settings.mode !== "auto") return finish("ready", job.settings.holdReason || "Filled and ready. Review it and press Submit", "review");
         // Let uploads and dependent questions settle, then make sure every answer is still in place.
         await settle(document, 800, 6000);
-        if (repairs === 0) { await fill(); retally(); }
-        const reopened = state.report?.items.filter((i) => i.required && i.status !== "filled" && i.status !== "kept") ?? [];
-        if (reopened.length) return finish("needs_you", `The form would not keep an answer for: ${reopened.slice(0, 3).map((b) => b.label.slice(0, 70)).join("; ")}`, "answer_dropped");
+        if (repairsHere === 0) {
+          const had = new Set(report.items.filter((i) => i.status === "filled" || i.status === "kept").map((i) => i.uid));
+          await fill();
+          retally();
+          // Questions that appeared since (a follow-up to an answer): the agent's, before anything is called dropped.
+          let open = state.report?.items.filter((i) => i.required && i.status !== "filled" && i.status !== "kept") ?? [];
+          if (open.some((i) => !had.has(i.uid)) && job.settings.agent && state.report) {
+            await acknowledge(state.report);
+            await agentOn();
+            retally();
+            open = state.report?.items.filter((i) => i.required && i.status !== "filled" && i.status !== "kept") ?? [];
+          }
+          const dropped = open.filter((i) => had.has(i.uid));
+          if (dropped.length) return finish("needs_you", `The form would not keep an answer for: ${dropped.slice(0, 3).map((b) => b.label.slice(0, 70)).join("; ")}`, "answer_dropped");
+          if (open.length) return blockersStop(open);
+        }
+        if (state.report) await savePage(state.report);
         if (sameSubmit()) return cameBack();
         sessionStorage.setItem(SUBMITTED, job.run.id);
         pressedAt ??= Date.now();
         const pressing = findAdvanceButton(document)?.el ?? btn.el;
         try { sessionStorage.setItem(PRESS, JSON.stringify({ run: job.run.id, at: pressedAt, path: location.pathname, label: advanceLabel(pressing) } satisfies Press)); } catch { /* storage blocked */ }
         saidBefore = CONFIRMATION.test(pageText());
+        snapshotInvalid();
         // The page may not outlive the press (a plain form post loads a new document, a tab can be closed):
         // the service worker is told first, so a run that ends without a word is known to have been sent.
         await send({ type: "autopilot:pressed", at: pressedAt, runId: job.run.id });
@@ -1259,8 +1439,8 @@ function main() {
           const found = await offerCode(pressedAt - 5000);
           return finish("needs_you", found ? "The site emailed a security code to finish submitting. Kestrel found it in your Gmail: open this tab and press Enter the code in the Kestrel panel." : "The site emailed you a security code. Enter it in this tab to finish submitting", "code_after_submit");
         }
-        // The form itself says something is missing: fill once more and try again, once.
-        if (refused() && repairs++ < 1) { redo = refusedFields(); sessionStorage.removeItem(SUBMITTED); await sleep(600); continue; }
+        // The form itself says something is missing: fill once more (the agent with it, shown each field's error) and try again.
+        if (refused() && mayRepair()) { repaired(); redo = refusedFields(); sessionStorage.removeItem(SUBMITTED); await sleep(600); continue; }
         return finish("needs_you", refused() ? `The form reported: ${formErrors()}` : "Submit was pressed but no confirmation appeared — check this tab", refused() ? "errors_after_submit" : "no_confirmation");
       }
 
@@ -1275,6 +1455,8 @@ function main() {
         if (again > 2) return finish("needs_you", formErrors() ? `The form reported: ${formErrors()}` : "The site keeps returning to this step after it is submitted", "stuck");
       }
       all.push(...report.items);
+      await savePage(report);
+      snapshotInvalid();
       const before = stepNow() ?? pageText().slice(0, 400);
       // Nothing on screen either way, in a tab Chrome is not drawing: none of the 11 stuck runs' captures shows Workday's
       // "Errors Found", yet GE HealthCare's was there once its tab was in front (8 Nov 2026). pressNext looks again with
@@ -1293,6 +1475,8 @@ function main() {
       // not have (Thyssenkrupp's follow-up to "authorized to work", 8 Nov 2026): name what is still open on the step.
       if (pressed.off) {
         if (pressed.fronted && !pressed.shown) return finish("needs_you", NOT_DRAWN, "stuck");
+        const b = advanceButton();
+        if (b && (await unblock(b))) continue;
         const name = (advanceButton()?.el.innerText || "Save and Continue").trim().slice(0, 30);
         const open = report.items.filter((i) => i.status !== "filled" && i.status !== "kept" && i.kind !== "file").sort((a, b) => Number(b.required) - Number(a.required));
         return finish("needs_you", open.length
@@ -1304,10 +1488,11 @@ function main() {
       if (captcha() && (stepNow() ?? pageText().slice(0, 400)) === before) return finish("needs_you", `Complete the CAPTCHA, then press ${(press && advanceLabel(press.el)) || "the form's button"}`, "captcha");
       // The step refused what was there: fill once more, entering again the fields it names (a phone number Workday shows
       // but no longer holds after the phone's country changed: Repligen, 8 Nov 2026), and try again, once.
-      if (formErrors() && repairs++ < 1) { redo = refusedFields(); await sleep(400); state.report = undefined; continue; }
+      if (formErrors() && mayRepair()) { repaired(); redo = refusedFields(); await sleep(400); state.report = undefined; continue; }
       if (!moved || formErrors()) return finish("needs_you", formErrors() ? `The form reported: ${formErrors()}` : pressed.fronted && !pressed.shown ? NOT_DRAWN : "Could not move to the next step", "stuck");
       if (confirmedNow()) return finish("submitted", "", "submitted");
       steps++;
+      invalidBefore = null;
       state.report = undefined;
       state.step = stepNow();
       await sleep(700); // let the new step render
