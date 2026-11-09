@@ -602,6 +602,12 @@ function main() {
       return ok;
     },
     hidden: () => document.visibilityState === "hidden",
+    raise: async () => {
+      const r = await send({ type: "autopilot:front", on: true, raise: true, place: placeOf(window) });
+      const ok = !!(r.ok && r.data);
+      holdsFront ||= ok;
+      return ok;
+    },
   };
   // A page that goes while its tab is in front (the account step's confirmation link opened in this tab) never gave the
   // window back, and every other Autopilot tab then waited 45 s for it (8 Nov 2026).

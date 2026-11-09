@@ -71,7 +71,7 @@ function text(q: DraftQuestion, ctx: Ctx): Draft {
   if (/referr|who referred|employee referral/.test(l)) return none("Referral questions are yours to answer");
   if (/pronounc/.test(l)) return none("Only you know this one");
 
-  if (/why (do you want|are you interested|.*excite|.*appl)|what (interests|excites|attracts|draws) you|why .{0,40}\?$|interest in (this|the) (role|position|company)|motivat/.test(l)) {
+  if (/why (do you want|are you interested|.*excite|.*appl)|what (interests|excites|attracts|draws) you|why .{0,40}\?$|interest in (this|the) (role|position|company)|your interest (in|and)|overview of your interest|motivat/.test(l)) {
     return ok([
       `I am applying for ${f.role} because it is the work I have been doing and want to keep doing: as ${f.cur.title} at ${f.cur.company}, I ${lower1(proof || "own product outcomes end to end")}.`,
       strengths ? `The posting's emphasis on ${strengths} matches where I have spent the last ${f.years || "several"} years.` : "",
@@ -107,7 +107,7 @@ function text(q: DraftQuestion, ctx: Ctx): Draft {
     if (subject && !ownField(subject, ctx)) return none(`Your profile does not say how many years you have with ${subject}. Answer it once and Kestrel will remember it`);
     return f.years ? ok(String(f.years)) : none("Add your years of experience to your profile");
   }
-  if (/current (location|city)|where are you (located|based)|country are you based/.test(l)) {
+  if (/current (location|city)|where are you (located|based)|country are you based|(plan|intend|expect) to work from|where (will|would) you (be )?work(ing)? from/.test(l)) {
     const loc = [ctx.profile.basics.city, ctx.profile.basics.region, ctx.profile.basics.country].filter(Boolean).join(", ");
     return loc ? ok(/country/.test(l) ? ctx.profile.basics.country || loc : loc) : none("Add your location to your profile");
   }

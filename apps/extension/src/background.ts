@@ -373,7 +373,7 @@ async function addTrace(entry: unknown): Promise<void> {
   } catch { /* a trace is best effort */ }
 }
 
-async function bringForward(on: boolean, sender?: chrome.runtime.MessageSender, place?: Place): Promise<boolean> {
+async function bringForward(on: boolean, sender?: chrome.runtime.MessageSender, place?: Place, raise?: boolean): Promise<boolean> {
   const ap = await getAp();
   const tab = sender?.tab;
   if (!ap.running || !tab?.id || !lanesOf(ap).some((l) => l.tabId === tab.id)) return false;
@@ -402,8 +402,10 @@ async function bringForward(on: boolean, sender?: chrome.runtime.MessageSender, 
     const fit = at ? backOnScreen(at) : null;
     let moved: string | boolean = false;
     if (fit && win?.state === "normal") moved = await chrome.windows.update(tab.windowId, fit).then(() => true, (e) => String(e));
+    // In front in its window and still not drawn: the window is behind another app's. Chrome's window comes to the front.
+    if (raise) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
     // Which window the page is in, where it is, and what was done: the trace a stop at Next is read against.
-    void addTrace({ at: Date.now(), event: "front", url: tab.url, window: tab.windowId, state: win?.state, focused: win?.focused, bounds: win && [win.left, win.top, win.width, win.height], place, fit, moved });
+    void addTrace({ at: Date.now(), event: "front", url: tab.url, window: tab.windowId, state: win?.state, focused: win?.focused, bounds: win && [win.left, win.top, win.width, win.height], place, fit, moved, raise: !!raise });
     return true;
   }
   if (!front || front.tabId !== tab.id) return true;
@@ -931,7 +933,7 @@ chrome.runtime.onMessage.addListener((req: Request, sender, sendResponse: (r: Re
     return true;
   }
   if (req.type === "autopilot:front") {
-    void bringForward(req.on, sender, req.place).then((ok) => sendResponse({ ok: true, data: ok }), () => sendResponse({ ok: true, data: false }));
+    void bringForward(req.on, sender, req.place, req.raise).then((ok) => sendResponse({ ok: true, data: ok }), () => sendResponse({ ok: true, data: false }));
     return true;
   }
   handle(req, sender)
