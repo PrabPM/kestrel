@@ -1,11 +1,11 @@
 import {
   AI_ATTESTATION, EXPORT_STATUS_LIST, KEY_LABELS, MEMORY_AUTO, SENSITIVE_KEYS, bestMemoryMatch, classifyByOptions, classifyField, classifySectionField, displayValue,
-  exportControlRow, interviewAiPolicy, matchOption, parseYearMonth, pickLocationOption, resolveChoice, resolveFor, resolveSectionValue, resolveValue, residenceAnswer, salaryAnswer, socialSite, stateCode,
+  exportControlRow, interviewAiPolicy, matchOption, ownerOnly, parseAnyDate, parseYearMonth, pickLocationOption, resolveChoice, resolveFor, resolveSectionValue, resolveValue, residenceAnswer, salaryAnswer, socialSite, stateCode,
   type FieldKey, type FillStats, type Profile, type SavedAnswer,
 } from "@kestrel/shared";
 import { detectAts, type AtsId, type AtsInfo } from "./ats";
 import { discoverFields, type Field, type FieldKind } from "./discover";
-import { clearChoice, homeCounty, notePlace, readValue, setEmployer, setHome, writeCheckbox, writeCheckboxGroup, writeChoice, writeDateParts, writeFile, writePromptList, writeText, type Bridge, type WriteResult } from "./drivers";
+import { clearChoice, homeCounty, notePlace, readValue, ROWS_KEPT, setEmployer, setHome, writeCheckbox, writeCheckboxGroup, writeChoice, writeDateParts, writeFile, writePromptList, writeText, type Bridge, type WriteResult } from "./drivers";
 import { fire, setNativeValue, settle, waitFor } from "./dom";
 import { currentStep, fileRole, prepareSite } from "./sites";
 import { detectGate } from "./gate";
@@ -43,6 +43,17 @@ export interface ReportItem {
   options?: string[];
   maxLength?: number | null;
   section?: string;
+  /** What the control is and shows, for the agent: its type, its hint, the text around it, what format it takes. */
+  inputType?: string;
+  placeholder?: string;
+  context?: string;
+  format?: "number" | "date" | "url" | "email" | "tel";
+  /** The list had more rows than were read (a driver's cap): what is in options is not all of it. */
+  optionsPartial?: boolean;
+  /** The form's own message on this field, read after a press it refused. */
+  error?: string;
+  /** The agent left it for the candidate: the backup drafter does not write it either. */
+  leftByAgent?: boolean;
 }
 
 export interface FillReport {
@@ -69,6 +80,8 @@ export interface EngineInput {
   onItem?: (item: ReportItem) => void;
   /** Labels of fields the site refused on the last press: entered afresh even though they show a value. */
   redo?: string[];
+  /** Fields already reported (the agent's rescan after its answers): left out of this pass altogether. */
+  skipUids?: ReadonlySet<string>;
 }
 
 /** How many of the profile's skills go into a pick-several skills list. */
@@ -171,6 +184,32 @@ function wantsDate(f: Field): boolean {
   return f.inputType === "date" || f.inputType === "month" || /\b(mm|dd|yyyy)\b/i.test(f.el.getAttribute("placeholder") || "") || !!f.el.closest("[class*='datepicker' i], [class*='date-picker' i]");
 }
 
+const NUMBER_LABEL = /\b(number only|numbers only|numeric( value)?|digits only|whole number)\b/i;
+const LINK_KEYS: ReadonlySet<FieldKey> = new Set(["linkedin", "github", "portfolio", "twitter"]);
+/** The shape of answer a control takes, as the page shows it: what the agent is told to give (its format rules, server side). */
+function formatOf(f: Field, key: FieldKey): ReportItem["format"] {
+  const t = f.inputType;
+  if (f.kind === "date_parts" || t === "date" || t === "month" || (f.kind === "text" && wantsDate(f))) return "date";
+  if (f.kind !== "text" && f.kind !== "textarea") return undefined;
+  if (t === "email" || key === "email") return "email";
+  if (t === "tel" || key === "phone") return "tel";
+  // Only typed boxes: a prose question that mentions "number" is not a number box.
+  if (t === "number" || /numeric|decimal/.test(f.el.getAttribute("inputmode") || "") || (f.kind === "text" && NUMBER_LABEL.test(f.label))) return "number";
+  if (t === "url" || LINK_KEYS.has(key)) return "url";
+  return undefined;
+}
+
+/**
+ * A date written any common way, in the shape this box takes (its type, its placeholder): as the filler types dates. At the
+ * precision given: "2020-05" into an MM/YYYY box is "05/2020", never a full date with a made-up day; "2020" stays a year.
+ */
+function dateInto(f: Field, answer: string): string | null {
+  const t = answer.trim();
+  const d = /^\d{4}$/.test(t) ? { year: t, month: "", day: undefined } : parseAnyDate(t);
+  if (!d) return null;
+  return dateText(f, "start_date", [d.year, d.month, d.day].filter(Boolean).join("-")) || null;
+}
+
 /**
  * "Please specify" right under "How did you hear about us?": where, within the source just chosen. iCIMS shows it as a
  * list ("Contacted by Recruiter" / "Job Posting" under LinkedIn: Urban Outfitters) or a text box (H&R Block), 8 Nov 2026.
@@ -235,6 +274,13 @@ function dateText(f: Field, key: FieldKey, stored: string): string {
   if (f.inputType === "date") return ym.month ? `${ym.year}-${ym.month}-${ym.day ?? "01"}` : "";
   if (/yyyy-mm-dd/.test(hint) && ym.day) return `${ym.year}-${ym.month}-${ym.day}`;
   if (/yyyy-mm/.test(hint)) return ym.month ? `${ym.year}-${ym.month}` : ym.year;
+  // A box that asks a month and year, or a year, takes no day, whatever the date holds (an MM/YYYY box given 05/01/2020
+  // garbles it against its mask or maxlength).
+  if (!/\bdd\b/.test(hint)) {
+    const my = /\bmm\s*([/.-])\s*yyyy\b/.exec(hint);
+    if (my) return ym.month ? `${ym.month}${my[1]}${ym.year}` : ym.year;
+    if (/^\s*yyyy\s*$/i.test(f.el.getAttribute("placeholder") || "") || (/\byyyy\b/.test(hint) && !/\bmm\b|month/.test(hint))) return ym.year;
+  }
   // A whole date in a text box (a date picker): month/day/year, which pickers read as a local date. An ISO
   // "2026-12-01" is read as midnight UTC and shows as 30 November west of Greenwich (Ashby, 30 Oct 2026).
   if (ym.day && ym.month) return /dd\/mm/.test(hint) ? `${ym.day}/${ym.month}/${ym.year}` : `${ym.month}/${ym.day}/${ym.year}`;
@@ -304,10 +350,17 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
   // right whichever way that was answered; filled from the profile it can say "NA" under a No (Greenhouse, 30 Oct 2026).
   if (!f.required && (f.kind === "text" || f.kind === "textarea") && /^\s*\(?if (yes|so)\b|^\s*if you (answered|selected|chose|said) ["“'‘]?yes/i.test(f.label)) return null;
   const sensitive = SENSITIVE_KEYS.has(key);
+  const placeholder = (f.el.getAttribute("placeholder") || "").trim().slice(0, 60);
+  // A tick box or a short label says little by itself ("I acknowledge the above", "Yes"): the text around it says what.
+  const around = (f.kind === "checkbox" || f.label.length < 30 ? nearbyText(f).slice(f.label.length + 1) : f.context || "").replace(/\s+/g, " ").trim().slice(0, 300);
   const item: ReportItem = {
     uid: f.uid, label: (f.kind === "file" && key !== "custom" ? KEY_LABELS[key] : f.label) || KEY_LABELS[key], key, kind: f.kind, required: f.required, sensitive,
     status: "unanswered", options: f.options.length ? f.options : undefined, maxLength: f.maxLength,
     section: f.section?.heading,
+    ...(f.inputType && f.inputType !== "text" ? { inputType: f.inputType } : {}),
+    ...(placeholder ? { placeholder } : {}),
+    ...(around && around !== f.label ? { context: around } : {}),
+    ...(formatOf(f, key) ? { format: formatOf(f, key) } : {}),
   };
   const done = (status: Status, extra: Partial<ReportItem> = {}): ReportItem => Object.assign(item, { status }, extra);
   const from = (r: WriteResult, source: ReportItem["source"]): ReportItem =>
@@ -440,7 +493,9 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
       // can make. Makai Labs' was ticked (Ashby, UAT 30 Oct 2026, Ishwarya).
       // A rule for interviews only is the candidate's standing answer to give (ai_policy: Santander, 8 Nov 2026), never assumed.
       const near = nearbyText(f).toLowerCase();
-      if (AI_ATTESTATION.test(near) && !(interviewAiPolicy(near) && resolveValue("ai_policy", profile).kind === "value")) return done("needs_you", { reason: "AI-use attestation — Kestrel never fills this" });
+      // Reported as restricted, not as an acknowledgement: Autopilot ticks every open acknowledgement under its consent rule,
+      // and ticked this one (agent, 9 Nov 2026).
+      if (AI_ATTESTATION.test(near) && !(interviewAiPolicy(near) && resolveValue("ai_policy", profile).kind === "value")) return done("needs_you", { key: "restricted", sensitive: true, reason: "AI-use attestation — Kestrel never fills this" });
       if (resolveValue(key, profile).kind !== "value") return done("needs_you", { reason: "An acknowledgement — tick it yourself, or let Kestrel do it under Profile → Standing answers" });
       if (!write) return done("suggested", { suggestion: "checked", source: "profile" });
       return from(await writeCheckbox(f, true), "profile");
@@ -693,15 +748,23 @@ function agreesWithProfile(key: "first_name" | "last_name" | "phone", current: s
 
 /** "Address Line 2", "Address 3", "Home Address - Line 2": the lines after the street. */
 const LATER_ADDRESS_LINE = /\baddress\b.{0,12}\b(line\s*)?[23]\b|\b(line\s*)?[23]\b.{0,6}\baddress\b/i;
+/** A line of the address after the street: the record has none, and nothing (agent, drafter) makes one up. */
+export const laterAddressLine = (label: string): boolean => LATER_ADDRESS_LINE.test(label);
 
 /** Employer-specific question: answer memory first, otherwise leave it for the AI draft / the user. */
 async function custom(f: Field, item: ReportItem, input: EngineInput, why?: string): Promise<ReportItem> {
   const write = input.write !== false;
+  // Only the candidate answers these (proficiency, debarment, cover letters…): not from memory, not as a suggestion.
+  const own = ownerOnly(f.label, { company: input.company, languages: input.profile.extras.languages });
+  if (own?.always) return Object.assign(item, { status: "needs_you" as Status, reason: own.reason });
   const found = bestMemoryMatch(f.label, input.company, input.answers, input.companyAliases);
   // A later address line saved as the whole address, street included, repeated the street there (Photon's Address Line 2
   // and 3, 8 Nov 2026). The record has no second line: such an answer is never used.
   const street = (input.profile.basics.address || "").trim().toLowerCase();
   const hit = found && street && LATER_ADDRESS_LINE.test(f.label) && found.item.answer.toLowerCase().includes(street) ? null : found;
+  // What the record does not settle (a bond refused, past pay) is answered from memory only in the candidate's own words:
+  // never from an answer the agent or the drafter once wrote.
+  if (own && hit && hit.item.source !== "user") return Object.assign(item, { status: "unanswered" as Status, reason: own.reason });
   // A list that only shows its rows once opened: look, so that a drafted answer (and the candidate) can pick from them.
   // Also when a saved answer is only offered: BDX's "How many years of relevant experience…" (Workday, 8 Nov 2026) went to
   // the agent with no rows, because a loosely similar saved answer had skipped the look.
@@ -711,7 +774,7 @@ async function custom(f: Field, item: ReportItem, input: EngineInput, why?: stri
     // focus never lands) shows every row for it, where a sentinel character filtered them all away and the agent was given
     // no options (InterSystems' "Job Location", Greenhouse, 8 Nov 2026). A space matches no row, so nothing is chosen.
     const peek = await writeChoice(f, "custom", " ", input.bridge).catch(() => null);
-    if (peek && !peek.ok && peek.options?.length && peek.options.length <= 60) item.options = peek.options;
+    if (peek && !peek.ok && peek.options?.length) { item.options = peek.options; if (peek.options.length >= ROWS_KEPT) item.optionsPartial = true; }
   };
   if (!hit) {
     item.status = "unanswered";
@@ -758,7 +821,7 @@ async function custom(f: Field, item: ReportItem, input: EngineInput, why?: stri
   if (r.ok) return Object.assign(item, { status: "filled" as Status, value: r.shown, source: "memory" as const });
   // The saved answer is not one of the rows: the rows the list showed go with it, for the agent to choose from.
   const rows = r.ok ? undefined : r.options;
-  if (rows?.length && rows.length <= 60 && !item.options?.length) item.options = rows;
+  if (rows?.length && !item.options?.length) { item.options = rows; if (rows.length >= ROWS_KEPT) item.optionsPartial = true; }
   else await peekRows();
   return Object.assign(item, { status: "suggested" as Status, suggestion: answer, source: "memory" as const, reason: r.reason });
 }
@@ -787,7 +850,7 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
   // time we reach it. Fields are tracked by a stable signature and re-discovered when that happens.
   const scanFields = () => {
     const seen = new Map<string, number>();
-    return discoverFields(root).map((f) => {
+    return discoverFields(root).filter((f) => !input.skipUids?.has(f.uid)).map((f) => {
       const base = `${f.kind}|${f.name}|${f.label}|${f.section?.index ?? ""}`;
       const n = seen.get(base) ?? 0;
       seen.set(base, n + 1);
@@ -954,24 +1017,45 @@ export async function runAutofill(input: EngineInput): Promise<FillReport> {
 export async function applyAnswer(doc: Document, uidValue: string, answer: string, bridge?: Bridge, key: FieldKey = "custom"): Promise<WriteResult> {
   const f = discoverFields(doc).find((x) => x.uid === uidValue);
   if (!f) return { ok: false, reason: "This field is no longer on the page" };
+  // Workday's date group (month, day, year boxes): the agent's "2026-12-01" in its parts. Typed into the group's wrapper as
+  // text, it threw, and the run hung with no result (agent, 9 Nov 2026).
+  if (f.kind === "date_parts") {
+    const d = /^\d{4}$/.test(answer.trim()) ? { year: answer.trim(), month: "" } : parseAnyDate(answer);
+    return d ? writeDateParts(f, d, bridge) : { ok: false, reason: "Give the date as YYYY-MM-DD" };
+  }
   if (f.kind === "checkbox_group") return writeCheckboxGroup(f, answer);
   // `key` says what kind of answer this is, so the right row is found whatever the form calls it ("I agree" for a yes to an acknowledgement).
   if (CHOICE_KINDS.has(f.kind)) return writeChoice(f, key, answer, bridge);
   if (f.kind === "checkbox") return writeCheckbox(f, /^(yes|checked|true)$/i.test(answer));
+  // A date box takes the date in its own shape (12/01/2026 into a type=date box would be refused, ISO into a picker misread).
+  if (f.kind === "text" && wantsDate(f)) return writeText(f, dateInto(f, answer) ?? answer, bridge);
   return writeText(f, answer, bridge);
 }
 
+/**
+ * Several answers for one field (the agent's "English | Hindi"): a pick-several list takes them all, added one after the
+ * other, where writing each alone cleared the one before (Workday's multiselect clears its chips first: only Hindi was left).
+ */
+export async function applyAnswers(doc: Document, uidValue: string, values: string[], bridge?: Bridge, key: FieldKey = "custom"): Promise<WriteResult> {
+  const f = discoverFields(doc).find((x) => x.uid === uidValue);
+  if (!f) return { ok: false, reason: "This field is no longer on the page" };
+  const vs = values.map((v) => v.trim()).filter(Boolean);
+  if (f.kind === "multiselect" && vs.length > 1) return writePromptList(f, vs, vs.length, bridge);
+  if (f.kind === "checkbox_group") return writeCheckboxGroup(f, vs.join("; "));
+  return applyAnswer(doc, uidValue, vs.join(" | "), bridge, key);
+}
+
 /** Current answers to employer questions, harvested at submit time so the next application can reuse them. */
-export function collectAnswers(doc: Document, report: FillReport): Array<{ question: string; answer: string; kind: "text" | "choice" }> {
+export function collectAnswers(doc: Document, report: FillReport): Array<{ uid: string; question: string; answer: string; kind: "text" | "choice" }> {
   const byUid = new Map(discoverFields(doc).map((f) => [f.uid, f]));
-  const out: Array<{ question: string; answer: string; kind: "text" | "choice" }> = [];
+  const out: Array<{ uid: string; question: string; answer: string; kind: "text" | "choice" }> = [];
   for (const item of report.items) {
     if (item.sensitive || item.key !== "custom" || !item.label) continue;
     const f = byUid.get(item.uid);
     if (!f || f.kind === "file" || f.kind === "checkbox") continue;
     const answer = readValue(f);
     if (!answer || answer.length > 4000) continue;
-    out.push({ question: item.label, answer, kind: CHOICE_KINDS.has(f.kind) || f.kind === "checkbox_group" ? "choice" : "text" });
+    out.push({ uid: item.uid, question: item.label, answer, kind: CHOICE_KINDS.has(f.kind) || f.kind === "checkbox_group" ? "choice" : "text" });
   }
   return out;
 }
