@@ -682,12 +682,16 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
     // Fall through to memory: the user may have answered this on an earlier form.
   }
 
-  // A required Facebook or X box the record has no profile for: "facebook.com" / "x.com" (socialSite). With its scheme
-  // where the box is a URL box, or where the site turned the bare address down; optional boxes stay empty.
+  // A required Facebook or X box the record has no profile for: "facebook.com" / "x.com" (socialSite). The full address
+  // where the box is a URL box, or where the site turned the bare one down; optional boxes stay empty. The full address
+  // ends in "/": SmartRecruiters takes "https://facebook.com/" as a Facebook profile URL and turns down
+  // "https://facebook.com" (Sportradar, 9 Nov 2026). Its X box takes only a handle, never an address, so a required one
+  // there is the candidate's to fill.
   if (f.required && (f.kind === "text" || f.kind === "textarea")) {
     const site = socialSite(key, f.label);
+    if (site === "x.com" && ats === "smartrecruiters") return done("needs_you", { reason: "SmartRecruiters takes only an X handle here, not an address — enter yours" });
     if (site) {
-      const say = named(f.label) || (f.el as HTMLInputElement).type === "url" ? `https://${site}` : site;
+      const say = named(f.label) || (f.el as HTMLInputElement).type === "url" ? `https://${site}/` : site;
       if (!write) return done("suggested", { suggestion: say, source: "profile" });
       return from(await writeText(f, say, bridge), "profile");
     }
