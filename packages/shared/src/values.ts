@@ -925,6 +925,19 @@ const COUNTRY_WORDS: Array<[RegExp, RegExp]> = [
 const ANY_COUNTRY = /\b(united states|u\.?s\.?a?\.?|america|canada|mexico|united kingdom|u\.?k\.?|england|ireland|germany|france|spain|italy|netherlands|poland|portugal|sweden|india|singapore|australia|japan|china|brazil|israel|emea|europe|european union|eu\b|apac|latam)\b/i;
 
 /**
+ * True when the role's location names only countries other than the candidate's own ("Berlin, Germany" for a candidate
+ * in the United States). The record's citizenship speaks for the right to work at home only.
+ */
+export function roleAbroad(p: Profile, jobLocation?: string): boolean {
+  const here = (p.basics.country || "").trim();
+  const mine = COUNTRY_WORDS.find(([own]) => own.test(here))?.[1] ?? null;
+  const loc = (jobLocation || "").trim();
+  if (!mine || !loc) return false;
+  // "Remote - US or Canada" names the candidate's own country: not abroad.
+  return !mine.test(loc) && ANY_COUNTRY.test(loc);
+}
+
+/**
  * Lists that ask one of the profile's questions in their own words, where "yes" and "no" are not on
  * offer: a work-authorization status, "do you live here or will you move?", "are you based in the US
  * or Canada?". Each answer follows from what the candidate set, and only when exactly one row is
