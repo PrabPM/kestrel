@@ -40,9 +40,16 @@ const yn = (uid: string, label: string): AgentField => ({ uid, label, kind: "lis
 
 describe("are you currently one of our employees (UMB, Ryder, 9 Nov 2026)", () => {
   it("is No when the work history does not name the employer", async () => {
-    const by = await step([yn("umb", "Are you currently an active UMB employee?"), yn("ryder", "Are you currently a Ryder employee?")], "UMB");
-    expect(by.umb).toMatchObject({ tool: "fill", value: "No" });
-    expect(by.ryder).toMatchObject({ tool: "fill", value: "No" });
+    expect((await step([yn("umb", "Are you currently an active UMB employee?")], "UMB")).umb).toMatchObject({ tool: "fill", value: "No" });
+    expect((await step([yn("ryder", "Are you currently a Ryder employee?")], "Ryder")).ryder).toMatchObject({ tool: "fill", value: "No" });
+    // Another employer's name on this employer's form is not read off the history.
+    expect((await step([yn("ryder", "Are you currently a Ryder employee?")], "UMB")).ryder?.value).not.toBe("No");
+  });
+
+  it("never reads a visa, government or employment type as an employer (review, 9 Nov 2026)", async () => {
+    const labels = ["Are you currently an H-1B employee?", "Are you currently an OPT employee?", "Are you currently a Federal employee?", "Are you currently an active Federal employee?", "Are you currently a W2 employee?", "Are you currently a Full-Time employee?", "Are you currently an Equal Opportunity employee?"];
+    const by = await step(labels.map((l, i) => yn(`q${i}`, l)), "UMB");
+    for (let i = 0; i < labels.length; i++) expect(by[`q${i}`]?.value, labels[i]).not.toBe("No");
   });
 
   it("is never answered No for the employer the candidate works at", async () => {
@@ -56,6 +63,20 @@ describe("the built-in drafter (Availity, RevenueCat, 9 Nov 2026)", () => {
     const [d] = mockDraft([{ id: "q", label: "Please provide a brief overview of your interest and relevant experience as it relates to the role.", kind: "text" }], { profile: user.profile, job: { title: "Product Manager", company: "Availity" } });
     expect(d.grounded).toBe(true);
     expect(d.answer).toMatch(/Acme Health/);
+  });
+
+  it("does not write the motivation paragraph into an interest in something else", () => {
+    for (const label of ["What is your interest in contract-to-hire or part-time work?", "If you are not selected for this role, please describe your interest in other open positions at Acme.", "Tell us about your interest and experience with Salesforce administration."]) {
+      const [d] = mockDraft([{ id: "q", label, kind: "text" }], { profile: user.profile, job: { title: "Product Manager", company: "Acme" } });
+      expect(d.grounded, label).toBe(false);
+    }
+  });
+
+  it("does not answer office or yes/no questions about where they work with their address", () => {
+    for (const label of ["Do you plan to work from our Boston office at least 3 days per week?", "Do you expect to work from home full time?", "Which of our hubs (New York, Austin, Denver) do you plan to work from?"]) {
+      const [d] = mockDraft([{ id: "q", label, kind: "text" }], { profile: user.profile, job: {} });
+      expect(d.answer, label).not.toBe("Atlanta, Georgia, United States");
+    }
   });
 
   it("answers where the candidate will work from with their location", () => {

@@ -76,6 +76,8 @@ describe("Tsys and Availity (9 Nov 2026)", () => {
     const rows = ["GED", "High School", "Associates", "Bachelors", "Masters", "Doctorate"];
     expect(classifyField({ label, choice: true, options: rows }).key).toBe("degree");
     expect(classifyField({ label: "Expected graduation date", choice: false }).key).toBe("graduation_date");
+    // Graduation dates that mention the highest degree are still graduation dates (review, 9 Nov 2026).
+    for (const l of ["Graduation Date (Highest Degree)", "Graduation year of highest degree obtained", "Year of graduation for your highest degree", "Highest Degree Graduation Date"]) expect(classifyField({ label: l, choice: false }).key, l).toBe("graduation_date");
     const r = resolveValue("degree", rec);
     expect(r.kind).toBe("value");
     expect(rows[matchOption("degree", (r as { value: string }).value, rows)]).toBe("Masters");
@@ -92,5 +94,8 @@ describe("Tsys and Availity (9 Nov 2026)", () => {
     expect(pick(["Immediately", "Within 30 days", "More than 30 days"], "2026-11-09")).toBe("Within 30 days");
     expect(pick(["Immediately", "Within 30 days", "More than 30 days"], "2026-10-01")).toBe("More than 30 days");
     expect(pick(["Immediately", "2 weeks", "4+ weeks"], "2026-10-01")).toBe("4+ weeks");
+    // Several open rows: the latest bound the start passes (review, 9 Nov 2026).
+    expect(pick(["1 week", "2+ weeks", "3+ weeks"], "2026-11-09")).toBe("3+ weeks");
+    expect(pick(["Immediately", "Within 2 weeks", "After 2 weeks", "After 1 month", "After 2 months"], "2026-09-01")).toBe("After 2 months");
   });
 });

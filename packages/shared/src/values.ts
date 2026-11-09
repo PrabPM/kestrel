@@ -878,7 +878,8 @@ function startOption(p: Profile, options: string[], now = new Date()): number {
     const open = /^(?:after|more than|over|longer than|beyond)\s+(\d+)\s*(day|week|month)s?$/.exec(t) ?? /^(\d+)\s*\+\s*(day|week|month)s?$/.exec(t);
     return open ? { i, days: Number(open[1]) * unit(open[2]), open: true } : null;
   }).filter((r): r is { i: number; days: number; open?: boolean } => !!r && (r.open ? need > r.days || (/\+/.test(options[r.i]) && need >= r.days) : r.days >= need))
-    .sort((a, b) => Number(!!a.open) - Number(!!b.open) || a.days - b.days);
+    // A bounded row that reaches the start first, the nearest; else the open row with the latest bound the start passes.
+    .sort((a, b) => Number(!!a.open) - Number(!!b.open) || (a.open ? b.days - a.days : a.days - b.days));
   return rows.length ? rows[0].i : -1;
 }
 

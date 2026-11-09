@@ -403,9 +403,12 @@ async function bringForward(on: boolean, sender?: chrome.runtime.MessageSender, 
     let moved: string | boolean = false;
     if (fit && win?.state === "normal") moved = await chrome.windows.update(tab.windowId, fit).then(() => true, (e) => String(e));
     // In front in its window and still not drawn: the window is behind another app's. Chrome's window comes to the front.
-    if (raise) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+    // Not a minimised or full-screen window: those are the candidate's arrangement, as above.
+    let raised: string | boolean = false;
+    if (raise && (win?.state === "normal" || win?.state === "maximized")) raised = await chrome.windows.update(tab.windowId, { focused: true }).then(() => true, (e) => String(e));
     // Which window the page is in, where it is, and what was done: the trace a stop at Next is read against.
-    void addTrace({ at: Date.now(), event: "front", url: tab.url, window: tab.windowId, state: win?.state, focused: win?.focused, bounds: win && [win.left, win.top, win.width, win.height], place, fit, moved, raise: !!raise });
+    void addTrace({ at: Date.now(), event: "front", url: tab.url, window: tab.windowId, state: win?.state, focused: win?.focused, bounds: win && [win.left, win.top, win.width, win.height], place, fit, moved, raise: !!raise, raised });
+    if (raise && raised !== true) return false;
     return true;
   }
   if (!front || front.tabId !== tab.id) return true;
