@@ -364,6 +364,15 @@ function laneFor(ap: Ap, sender: chrome.runtime.MessageSender | undefined, hint:
 let front: { tabId: number; windowId: number; giveBack: number | null; holders: Set<string> } | null = null;
 /** The page (tab and frame) of an application under way. */
 const atWork = (ap: Ap, key: string) => lanesOf(ap).some((l) => laneKey(l.tabId, l.framed ? l.frameId : undefined) === key);
+/** One entry in the developer trace (dev:trace), when it is on. Best effort. */
+async function addTrace(entry: unknown): Promise<void> {
+  try {
+    const { devTrace, devTraceLog } = await chrome.storage.local.get(["devTrace", "devTraceLog"]);
+    if (!devTrace) return;
+    await chrome.storage.local.set({ devTraceLog: [...((devTraceLog as unknown[]) ?? []), JSON.stringify(entry).slice(0, 6000)].slice(-80) });
+  } catch { /* a trace is best effort */ }
+}
+
 async function bringForward(on: boolean, sender?: chrome.runtime.MessageSender, place?: Place): Promise<boolean> {
   const ap = await getAp();
   const tab = sender?.tab;
@@ -387,7 +396,11 @@ async function bringForward(on: boolean, sender?: chrome.runtime.MessageSender, 
     // A window off the screen is never drawn, in front or not: it is put back on its screen (place.ts). Only a window in
     // its normal state: a minimised, maximised or full-screen one is the candidate's to arrange.
     const fit = place ? backOnScreen(place) : null;
-    if (fit && (await chrome.windows.get(tab.windowId).catch(() => null))?.state === "normal") await chrome.windows.update(tab.windowId, fit).catch(() => {});
+    const win = await chrome.windows.get(tab.windowId).catch(() => null);
+    let moved: string | boolean = false;
+    if (fit && win?.state === "normal") moved = await chrome.windows.update(tab.windowId, fit).then(() => true, (e) => String(e));
+    // Which window the page is in, where it is, and what was done: the trace a stop at Next is read against.
+    void addTrace({ at: Date.now(), event: "front", url: tab.url, window: tab.windowId, state: win?.state, focused: win?.focused, bounds: win && [win.left, win.top, win.width, win.height], place, fit, moved });
     return true;
   }
   if (!front || front.tabId !== tab.id) return true;
@@ -892,12 +905,7 @@ chrome.runtime.onMessage.addListener((req: Request, sender, sendResponse: (r: Re
   }
   void noteActivity(sender);
   if (req.type === "trace:add") {
-    void (async () => {
-      const { devTrace, devTraceLog } = await chrome.storage.local.get(["devTrace", "devTraceLog"]);
-      if (!devTrace) return;
-      const entry = JSON.stringify(req.entry).slice(0, 6000);
-      await chrome.storage.local.set({ devTraceLog: [...((devTraceLog as unknown[]) ?? []), entry].slice(-80) });
-    })().catch(() => { /* a trace is best effort */ });
+    void addTrace(req.entry);
     sendResponse({ ok: true, data: null });
     return true;
   }
