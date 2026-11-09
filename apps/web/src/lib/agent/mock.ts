@@ -250,7 +250,15 @@ export function hasExperienceWith(question: string, p: Profile): boolean {
  * Questions the record settles that the built-in drafter does not phrase: what a model would read straight off
  * the profile. Returns the value to fill, or null.
  */
-function recordAnswer(f: AgentField, p: Profile, job: { title?: string; company?: string; description?: string; url?: string }, filled: Array<{ label: string; value: string }> = []): string | null {
+/** The name, when it is this employer's own (the posting's company or one of its other names); otherwise undefined. */
+function thisEmployer(name: string | undefined, job: { company?: string; aliases?: string[] }): string | undefined {
+  const key = (s: string) => s.toLowerCase().replace(/\b(inc|llc|ltd|corp|corporation|co|company|bank|group|holdings)\b\.?/g, "").replace(/[^a-z0-9]/g, "");
+  const n = name ? key(name) : "";
+  if (n.length < 2) return undefined;
+  return [job.company, ...(job.aliases ?? [])].some((c) => { const k = c ? key(c) : ""; return !!k && (k === n || (Math.min(k.length, n.length) >= 3 && (k.startsWith(n) || n.startsWith(k)))); }) ? name : undefined;
+}
+
+function recordAnswer(f: AgentField, p: Profile, job: { title?: string; company?: string; aliases?: string[]; description?: string; url?: string }, filled: Array<{ label: string; value: string }> = []): string | null {
   const options = (f.options ?? []).filter((o) => o.trim());
   const l = f.label;
   const b0 = p.basics;
@@ -474,11 +482,12 @@ function recordAnswer(f: AgentField, p: Profile, job: { title?: string; company?
     // "Are you a current contractor for Lucid, or any of its entities?" (Lucid, 8 Nov 2026): the work history names no such role.
     // "Are you, or have you ever been, a contractor for the Federal Reserve System…?" (RB, 8 Nov 2026).
     ?? /\b(?:[Aa]re you|[Hh]ave you been)(?:,? or have you (?:ever )?been,?)? (?:a |an )?(?:current |former )?(?:contractor|consultant|employee|intern|vendor) (?:for|of|at|with) (?:the )?([A-Z0-9][\w&.'’ -]{0,40}?)(?=[,?.;:(]|\s+(?:or|and|including)\b|$)/.exec(l)?.[1]?.trim()
-    // "…, are you an existing HP employee?" (HP, 8 Nov 2026): the employer's name before the word. "Are you currently an
-    // active UMB employee?", "Are you currently a Ryder employee?" (UMB, Ryder, 9 Nov 2026) say "currently" first.
-    ?? /\b[Aa]re you (?:currently |presently )?(?:an? )?(?:(?:existing|current|active) )+([A-Z][\w&.'’-]{0,30}(?: [A-Z][\w&.'’-]{0,30}){0,3}) (?:employee|contractor|worker|team member|associate)\b/.exec(l)?.[1]?.trim()
+    // "…, are you an existing HP employee?" (HP, 8 Nov 2026): the employer's name before the word.
+    ?? /\b[Aa]re you (?:an? )?(?:existing|current) ([A-Z][\w&.'’-]{0,30}(?: [A-Z][\w&.'’-]{0,30}){0,3}) (?:employee|contractor|worker|team member|associate)\b/.exec(l)?.[1]?.trim()
     // "Are you currently engaged as a temp or contractor in any capacity at Cambium Learning Group, Inc.?" (8 Nov 2026).
-    ?? /\b[Aa]re you (?:currently|presently) (?:an? )([A-Z][\w&.'’-]{0,30}(?: [A-Z][\w&.'’-]{0,30}){0,3}) (?:employee|contractor|worker|team member|associate)\b/.exec(l)?.[1]?.trim()
+    // "Are you currently an active UMB employee?", "Are you currently a Ryder employee?" (UMB, Ryder, 9 Nov 2026). Only when the
+    // name is this employer's: "an H-1B employee", "a Federal employee", "a W2 employee" are not employers.
+    ?? thisEmployer(/\b[Aa]re you (?:currently|presently) (?:an? )?(?:(?:existing|current|active) )*([A-Z][\w&.'’-]{0,30}(?: [A-Z][\w&.'’-]{0,30}){0,3}) (?:employee|contractor|worker|team member|associate)\b/.exec(l)?.[1]?.trim(), job)
     ?? /\b(?:[Aa]re you|[Hh]ave you (?:ever )?been) (?:currently |previously |ever )?engaged as (?:a |an )?(?:temp|temporary|contractor|consultant|contingent worker|freelancer)(?: or (?:a |an )?(?:temp|temporary|contractor|consultant|contingent worker|freelancer))?(?: in any capacity)? (?:at|for|with|by) (?:the )?([A-Z0-9][\w&.'’ -]{0,40}?)(?=[,?.;:(]|\s+(?:or|and|including)\b|$)/.exec(l)?.[1]?.trim()
     // "Have you ever performed services for Northrop Grumman as a contractor/contingent worker…?" (NGC, 8 Nov 2026).
     ?? /\b[Hh]ave you (?:ever )?(?:performed|provided) (?:services|work) (?:for|to) (?:the )?([A-Z0-9][\w&.'’ -]{0,40}?)(?=[,?.;:(/]|\s+(?:as|or|and|including)\b|$)/.exec(l)?.[1]?.trim()
