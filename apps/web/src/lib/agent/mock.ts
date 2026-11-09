@@ -474,9 +474,11 @@ function recordAnswer(f: AgentField, p: Profile, job: { title?: string; company?
     // "Are you a current contractor for Lucid, or any of its entities?" (Lucid, 8 Nov 2026): the work history names no such role.
     // "Are you, or have you ever been, a contractor for the Federal Reserve System…?" (RB, 8 Nov 2026).
     ?? /\b(?:[Aa]re you|[Hh]ave you been)(?:,? or have you (?:ever )?been,?)? (?:a |an )?(?:current |former )?(?:contractor|consultant|employee|intern|vendor) (?:for|of|at|with) (?:the )?([A-Z0-9][\w&.'’ -]{0,40}?)(?=[,?.;:(]|\s+(?:or|and|including)\b|$)/.exec(l)?.[1]?.trim()
-    // "…, are you an existing HP employee?" (HP, 8 Nov 2026): the employer's name before the word.
-    ?? /\b[Aa]re you (?:an? )?(?:existing|current) ([A-Z][\w&.'’-]{0,30}(?: [A-Z][\w&.'’-]{0,30}){0,3}) (?:employee|contractor|worker|team member|associate)\b/.exec(l)?.[1]?.trim()
+    // "…, are you an existing HP employee?" (HP, 8 Nov 2026): the employer's name before the word. "Are you currently an
+    // active UMB employee?", "Are you currently a Ryder employee?" (UMB, Ryder, 9 Nov 2026) say "currently" first.
+    ?? /\b[Aa]re you (?:currently |presently )?(?:an? )?(?:(?:existing|current|active) )+([A-Z][\w&.'’-]{0,30}(?: [A-Z][\w&.'’-]{0,30}){0,3}) (?:employee|contractor|worker|team member|associate)\b/.exec(l)?.[1]?.trim()
     // "Are you currently engaged as a temp or contractor in any capacity at Cambium Learning Group, Inc.?" (8 Nov 2026).
+    ?? /\b[Aa]re you (?:currently|presently) (?:an? )([A-Z][\w&.'’-]{0,30}(?: [A-Z][\w&.'’-]{0,30}){0,3}) (?:employee|contractor|worker|team member|associate)\b/.exec(l)?.[1]?.trim()
     ?? /\b(?:[Aa]re you|[Hh]ave you (?:ever )?been) (?:currently |previously |ever )?engaged as (?:a |an )?(?:temp|temporary|contractor|consultant|contingent worker|freelancer)(?: or (?:a |an )?(?:temp|temporary|contractor|consultant|contingent worker|freelancer))?(?: in any capacity)? (?:at|for|with|by) (?:the )?([A-Z0-9][\w&.'’ -]{0,40}?)(?=[,?.;:(]|\s+(?:or|and|including)\b|$)/.exec(l)?.[1]?.trim()
     // "Have you ever performed services for Northrop Grumman as a contractor/contingent worker…?" (NGC, 8 Nov 2026).
     ?? /\b[Hh]ave you (?:ever )?(?:performed|provided) (?:services|work) (?:for|to) (?:the )?([A-Z0-9][\w&.'’ -]{0,40}?)(?=[,?.;:(/]|\s+(?:as|or|and|including)\b|$)/.exec(l)?.[1]?.trim()

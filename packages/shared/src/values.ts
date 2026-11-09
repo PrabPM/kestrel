@@ -872,8 +872,13 @@ function startOption(p: Profile, options: string[], now = new Date()): number {
     const t = o.toLowerCase().trim();
     if (/^(immediate(ly)?|right away|asap|now)\b/.test(t)) return { i, days: 0 };
     const m = /^(?:within |in |up to )?(\d+)\s*(day|week|month)s?$/.exec(t);
-    return m ? { i, days: Number(m[1]) * unit(m[2]) } : null;
-  }).filter((r): r is { i: number; days: number } => !!r && r.days >= need).sort((a, b) => a.days - b.days);
+    if (m) return { i, days: Number(m[1]) * unit(m[2]) };
+    // Open-ended: "After 2 weeks", "More than 30 days", "4+ weeks" (Availity, 9 Nov 2026). It covers any start later than
+    // its bound, and is taken only when no bounded row reaches the candidate's start.
+    const open = /^(?:after|more than|over|longer than|beyond)\s+(\d+)\s*(day|week|month)s?$/.exec(t) ?? /^(\d+)\s*\+\s*(day|week|month)s?$/.exec(t);
+    return open ? { i, days: Number(open[1]) * unit(open[2]), open: true } : null;
+  }).filter((r): r is { i: number; days: number; open?: boolean } => !!r && (r.open ? need > r.days || (/\+/.test(options[r.i]) && need >= r.days) : r.days >= need))
+    .sort((a, b) => Number(!!a.open) - Number(!!b.open) || a.days - b.days);
   return rows.length ? rows[0].i : -1;
 }
 

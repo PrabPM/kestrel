@@ -57,3 +57,40 @@ describe("languages", () => {
     expect(emptyProfile().extras.languages).toEqual([]);
   });
 });
+
+// 9 Nov 2026 round: Tsys's degree list read as a graduation date; Availity's open-ended start row not understood.
+describe("Tsys and Availity (9 Nov 2026)", () => {
+  // The owner's record: an M.S. and an MBA, a B.Tech; earliest start 1 December 2026, two weeks' notice.
+  const rec = ProfileSchema.parse({
+    ...emptyProfile(),
+    education: [
+      { school: "Georgia Institute of Technology", degree: "Master of Science", field: "Computer Science", startDate: "2025-01", endDate: "2026-05" },
+      { school: "FMS, University of Delhi", degree: "Master of Business Administration", field: "Marketing", startDate: "2020-09", endDate: "2022-04" },
+      { school: "Delhi Technological University", degree: "Bachelor of Technology", field: "Information Technology", startDate: "2015-08", endDate: "2019-05" },
+    ],
+    extras: { earliestStart: "2026-12-01", noticePeriod: "2 weeks" },
+  });
+  it("reads Tsys's highest-degree list as the degree, and picks Masters", async () => {
+    const { classifyField, matchOption, resolveValue } = await import("../src");
+    const label = "As a condition of employment, Global Payments will verify your highest level of education completed, not attended. Please indicate your highest degree obtained. Future graduation dates do not apply.";
+    const rows = ["GED", "High School", "Associates", "Bachelors", "Masters", "Doctorate"];
+    expect(classifyField({ label, choice: true, options: rows }).key).toBe("degree");
+    expect(classifyField({ label: "Expected graduation date", choice: false }).key).toBe("graduation_date");
+    const r = resolveValue("degree", rec);
+    expect(r.kind).toBe("value");
+    expect(rows[matchOption("degree", (r as { value: string }).value, rows)]).toBe("Masters");
+  });
+
+  it("picks Availity's open-ended row when the earliest start is beyond it, and the bounded row when it is not", async () => {
+    const { resolveChoice } = await import("../src");
+    const rows = ["Immediately", "2 weeks", "After 2 weeks"];
+    const q = "When are you available to start work?";
+    const at = (d: string) => rows[resolveChoice("start_date", q, rows, rec, { now: new Date(d) })];
+        expect(at("2026-11-09")).toBe("After 2 weeks");
+    expect(at("2026-11-25")).toBe("2 weeks");
+    const pick = (opts: string[], d: string) => opts[resolveChoice("start_date", q, opts, rec, { now: new Date(d) })] ?? "none";
+    expect(pick(["Immediately", "Within 30 days", "More than 30 days"], "2026-11-09")).toBe("Within 30 days");
+    expect(pick(["Immediately", "Within 30 days", "More than 30 days"], "2026-10-01")).toBe("More than 30 days");
+    expect(pick(["Immediately", "2 weeks", "4+ weeks"], "2026-10-01")).toBe("4+ weeks");
+  });
+});
