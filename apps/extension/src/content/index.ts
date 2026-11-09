@@ -1,4 +1,4 @@
-import { normText, ownerOnly, type AgentAction, type AgentActionResult, type AgentField, type AgentObservation } from "@kestrel/shared";
+import { MEMORY_AUTO, bestMemoryMatch, normText, ownerOnly, type AgentAction, type AgentActionResult, type AgentField, type AgentObservation } from "@kestrel/shared";
 import { applyAnswer, applyAnswers, collectAnswers, currentStep, detectAts, detectGate, extractJobMeta, laterAddressLine, runAutofill, type Bridge, type FillReport, type ReportItem } from "../engine";
 import { setTracer, type DriverNote, type WriteResult } from "../engine/drivers";
 import { ID_ATTR, UI_ATTR, click, deepQueryAll, isHidden, setText, setWait, settle, sleep, waitFor } from "../engine/dom";
@@ -119,6 +119,17 @@ function main() {
   let resume: File | null | undefined; // undefined = not fetched yet
   const acceptedAi = new Set<string>();
   const br = bridge();
+  /**
+   * Whose an answer being saved is: the agent's (ai_accepted) when it wrote it here, or when the filler entered it from an
+   * answer the agent wrote earlier and it is unchanged; otherwise the candidate's. Saved as "user", an AI answer reused once
+   * would become the candidate's own words, which the agent may then repeat for questions only the candidate answers.
+   */
+  const sourceOf = (question: string, uid: string, answer: string): "user" | "ai_accepted" => {
+    if (acceptedAi.has(uid)) return "ai_accepted";
+    // Whatever the filler's report says of the field now (a second fill reports it "kept"), the saved answer it matches.
+    const hit = state.boot?.answers.length ? bestMemoryMatch(question, state.job.company, state.boot.answers, companyAliases()) : null;
+    return hit && hit.score >= MEMORY_AUTO && hit.item.source === "ai_accepted" && normText(hit.item.answer) === normText(answer) ? "ai_accepted" : "user";
+  };
 
   const paint = () => panel?.render(state);
   const set = (patch: Partial<PanelState>) => { Object.assign(state, patch); paint(); };
@@ -277,7 +288,11 @@ function main() {
     // and the report is cleared then. Late drafts are for a step that is gone, so they are dropped.
     const report = state.report;
     // Employer questions, and a cover letter asked for as text (one attached as a file is the candidate's own document).
-    const targets = state.report.items.filter((i) => i.status === "unanswered" && (i.key === "custom" || (opts.coverLetters !== false && i.key === "cover_letter" && (i.kind === "textarea" || i.kind === "text"))) && !i.sensitive && i.kind !== "checkbox_group" && i.kind !== "file" && !opts.skip?.has(i.uid) && !ownerOnly(i.label)?.always && !(!i.required && laterAddressLine(i.label)));
+    // Nothing only the candidate answers: not the always-theirs (proficiency, debarment…), and not what the record does not
+    // settle (a bond refused, past pay, accommodation): the agent is never asked those, so it never leaves them, and the
+    // drafter (told to answer everything, for the owner) would otherwise write them and Autopilot submit its guesses.
+    const own = (i: ReportItem) => ownerOnly(i.label, { company: state.job.company, languages: state.boot?.profile.extras.languages, options: i.options });
+    const targets = state.report.items.filter((i) => i.status === "unanswered" && (i.key === "custom" || (opts.coverLetters !== false && i.key === "cover_letter" && (i.kind === "textarea" || i.kind === "text"))) && !i.sensitive && i.kind !== "checkbox_group" && i.kind !== "file" && !opts.skip?.has(i.uid) && !own(i) && !(!i.required && laterAddressLine(i.label)));
     if (!targets.length) return;
     set({ drafting: true, error: undefined });
     const res = await send({
@@ -343,7 +358,7 @@ function main() {
   /** Persist what the candidate actually submitted so the next form can reuse it. */
   async function remember() {
     if (!state.report) return;
-    const items = collectAnswers(document, state.report).map(({ uid, ...a }) => ({ ...a, source: acceptedAi.has(uid) ? "ai_accepted" as const : "user" as const }));
+    const items = collectAnswers(document, state.report).map(({ uid, ...a }) => ({ ...a, source: sourceOf(a.question, uid, a.answer) }));
     if (items.length) await send({ type: "saveAnswers", payload: { company: state.job.company, items } });
   }
 
@@ -908,7 +923,7 @@ function main() {
    */
   /** Why the agent could not run on this page (its service refused, the server was down), for the run's stop message. */
   let agentTrouble = "";
-  const ownerOnlyOf = (i: ReportItem) => ownerOnly(i.label, { company: state.job.company, languages: state.boot?.profile.extras.languages });
+  const ownerOnlyOf = (i: ReportItem) => ownerOnly(i.label, { company: state.job.company, languages: state.boot?.profile.extras.languages, options: i.options });
   /**
    * A question worth the model's call: open, not the candidate's alone, and either required or the employer's own question.
    * Sensitive items, profile gaps the filler reported (an optional second address line) and cover letters are not: the
@@ -1255,7 +1270,7 @@ function main() {
      */
     const savePage = async (report: FillReport) => {
       keepEarlier(report.items);
-      const items = collectAnswers(document, report).map(({ uid, ...a }) => ({ ...a, source: acceptedAi.has(uid) ? "ai_accepted" as const : "user" as const }));
+      const items = collectAnswers(document, report).map(({ uid, ...a }) => ({ ...a, source: sourceOf(a.question, uid, a.answer) }));
       if (items.length) await send({ type: "saveAnswers", payload: { company: state.job.company, items } });
     };
     /** Plain acknowledgements ("I have read…", "information is accurate"); legal questions and AI-use promises stay untouched. */

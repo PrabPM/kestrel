@@ -11,7 +11,7 @@ const { postingFacts } = await import("@/lib/agent/context");
  * forms' own (UAT 8 Nov 2026 and the agent tests).
  */
 const profile = ownerProfile();
-const evidence = evidenceFor(JSON.stringify(profileView(profile)), postingFacts(""));
+const evidence = evidenceFor(JSON.stringify(profileView(profile)));
 const run = (f: AgentField, value: string | boolean, consent = true) => {
   const call = typeof value === "boolean" ? { id: "c", name: "check", args: { uid: f.uid, checked: value } } : { id: "c", name: "fill", args: { uid: f.uid, value } };
   return vet(call, { fields: new Map([[f.uid, f]]), allowConsent: consent, evidence, held: [] }, { profile, company: "Acme" });

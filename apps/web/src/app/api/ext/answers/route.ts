@@ -10,7 +10,8 @@ const POSTING_BOUND = /\b(relocat\w*|office|on-?site|in[- ]person|hybrid|commut\
 
 /**
  * Remembers what the candidate submitted, keyed by the question with the employer's name factored out. What the agent
- * wrote (source ai_accepted) never replaces an answer the candidate gave themselves (source user).
+ * wrote (source ai_accepted) never replaces an answer the candidate gave themselves (source user), and never becomes one
+ * by being submitted again unchanged.
  */
 export const POST = ext(async (user, req) => {
   const body = (await req.json()) as SaveAnswersRequest;
@@ -38,7 +39,9 @@ export const POST = ext(async (user, req) => {
       .values({ userId: user.id, question, normalized, company, answer, kind: item.kind === "choice" ? "choice" : "text", source, uses: 1 })
       .onConflictDoUpdate({
         target: [schema.answers.userId, schema.answers.normalized, schema.answers.company],
-        set: { answer, question, source, uses: sql`${schema.answers.uses} + 1`, updatedAt: new Date() },
+        // The same answer sent again keeps whose it was: an AI-written answer the filler re-entered from memory comes back
+        // labelled "user", and is still the AI's. A changed answer is the sender's.
+        set: { answer, question, source: sql`CASE WHEN ${schema.answers.answer} = excluded.answer THEN ${schema.answers.source} ELSE excluded.source END`, uses: sql`${schema.answers.uses} + 1`, updatedAt: new Date() },
         // The candidate's own answer stays theirs: only another of theirs replaces it.
         setWhere: sql`${schema.answers.source} <> 'user' OR excluded.source = 'user'`,
       });

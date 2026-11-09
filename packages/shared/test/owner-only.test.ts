@@ -16,6 +16,13 @@ describe("ownerOnly", () => {
     "I certify that I did not use ChatGPT or any other AI tool to write my answers",
     "Enter the security code we emailed you",
     "Create a password",
+    // However else a form asks how well (review, 9 Nov 2026).
+    "Rate your English language skills",
+    "What is your level of English?",
+    "English level",
+    "Spoken English",
+    "How would you rate your Hindi?",
+    "Language skills - English",
   ])("never answers %s", (label) => {
     expect(ownerOnly(label)).toMatchObject({ always: true });
   });
@@ -48,8 +55,18 @@ describe("ownerOnly", () => {
     "Why do you want to work at Acme?",
     "I have read and agree to the privacy notice",
     "What is your proficiency with SQL?",
+    "What languages do you speak?",
+    "Which languages do you speak fluently?",
+    "Rate your programming language skills",
   ])("leaves %s to the record and the agent", (label) => {
     expect(ownerOnly(label)).toBeNull();
+  });
+
+  it("reads a language's name over rows that are levels as a proficiency question, and a skill's rows as a self-rating", () => {
+    expect(ownerOnly("English", { options: ["Basic", "Intermediate", "Advanced", "Native"] })).toMatchObject({ always: true });
+    expect(ownerOnly("Hindi", { options: ["A1", "A2", "B1", "B2", "C1", "C2"] })).toMatchObject({ always: true });
+    expect(ownerOnly("Language 1", { options: ["English", "Hindi", "Spanish"] })).toBeNull();
+    expect(ownerOnly("SQL", { options: ["Beginner", "Intermediate", "Advanced"] })).toBeNull();
   });
 
   it("names the candidate's languages when it leaves a proficiency question", () => {

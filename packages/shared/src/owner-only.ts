@@ -13,7 +13,16 @@ export interface OwnerOnly { reason: string; always: boolean }
 
 const LANGUAGE = /\blanguages?\b|\b(english|hindi|spanish|french|german|mandarin|chinese|cantonese|japanese|portuguese|arabic|korean|italian|russian|punjabi|urdu|bengali|tamil|telugu|marathi|gujarati|vietnamese|tagalog|dutch|polish|turkish|hebrew)\b/i;
 
-export function ownerOnly(label: string, ctx: { company?: string; languages?: string[] } = {}): OwnerOnly | null {
+/**
+ * How well, not which: a self-rating word beside a spoken language ("Rate your English language skills", "English level").
+ * "Which languages do you speak fluently?" asks which, and the record answers it.
+ */
+const HOW_WELL = /\b(proficien\w*|rate|rating|level|skills?|spoken|written|native|cefr|competenc\w*|abilit\w*|command of)\b|how (well|good|fluent)/i;
+/** Rows that are language levels: Basic / Intermediate / Native, or the CEFR's A1–C2. */
+const LEVEL_ROW = /^\s*(\d\s*[-–:.]\s*)?(basic|beginner|elementary|limited|conversational|intermediate|upper[- ]intermediate|advanced|proficient|fluent|full professional|professional working|native|bilingual|mother tongue|[abc][12])\b/i;
+const NOT_SPOKEN = /\b(programming|coding|scripting|query|computer|markup|sign language)\b/i;
+
+export function ownerOnly(label: string, ctx: { company?: string; languages?: string[]; options?: string[] } = {}): OwnerOnly | null {
   const l = label.replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
   if (!l) return null;
   const always = (reason: string): OwnerOnly => ({ reason, always: true });
@@ -24,7 +33,12 @@ export function ownerOnly(label: string, ctx: { company?: string; languages?: st
   // ---- never Kestrel's -------------------------------------------------------------------------------------
   // J&J: "Indicate your proficiency of the English language:"; H&R Block: "Level of Proficiency 1". How well is not in the
   // record (owner, 8 Nov 2026: "only know english, hindi"). "Language 1" and "Do you speak any other languages…" are not this.
-  if ((/\bproficien|\bfluency\b|how (well|fluent)/i.test(l) && LANGUAGE.test(l)) || /^(level of proficiency|proficiency( level)?|fluency)\b/i.test(l)) {
+  // Also "Rate your English language skills", "What is your level of English?", "Spoken English", "How would you rate your
+  // Hindi?", and a language's name over rows that are levels (owner, 9 Nov 2026: English and Hindi stay with the owner).
+  const levelRows = (ctx.options ?? []).filter((o) => LEVEL_ROW.test(o)).length >= 2;
+  const spoken = LANGUAGE.test(l) && !NOT_SPOKEN.test(l);
+  if ((/\bproficien|\bfluency\b|how (well|fluent)/i.test(l) && LANGUAGE.test(l)) || /^(level of proficiency|proficiency( level)?|fluency)\b/i.test(l)
+    || (spoken && (HOW_WELL.test(l) || levelRows))) {
     return always(langs.length ? `Your record lists your languages (${langs.join(", ")}) but not how well you speak each: choose the level yourself.` : "Your record lists no languages or proficiency levels: choose them yourself, and add them to your profile.");
   }
   // Abbott and J&J: Open Payments reporting asks whether the candidate is a licensed health care professional.

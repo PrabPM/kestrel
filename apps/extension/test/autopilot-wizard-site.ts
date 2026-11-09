@@ -7,7 +7,11 @@ import type { AgentScript } from "./autopilot-harness";
 export const WIZARD_URL = "https://careers.acme.example/apply/1";
 export const WIZARD_HTML = `<head><title>Acme - Senior Product Manager</title></head><body><form id="app"></form></body>`;
 
-export function wizard(opts: { attestation: boolean }) {
+/**
+ * shape "harness" (the default) answers as the server's harness does: a page's answers with done false (its finish waits
+ * for the page after them), then, told they took, done with no actions. "oneShot": answers and done in one reply.
+ */
+export function wizard(opts: { attestation: boolean; shape?: "harness" | "oneShot" }) {
   const steps = [
     `<h2>Step 1 of 3: About you</h2>
      <div><label for="first">First name</label><input type="text" id="first" name="first" required></div>
@@ -35,14 +39,21 @@ export function wizard(opts: { attestation: boolean }) {
       draw();
     });
   };
+  let sessions = 0;
   const agent: AgentScript = (req) => {
+    // The harness's second call on a page: the results of its answers, and the page after them. Its finish is said now.
+    if (opts.shape !== "oneShot" && req.session && req.results?.length) {
+      return { session: req.session, actions: [], done: true, summary: `Answered ${req.results.filter((r) => r.ok).length}.` };
+    }
     const open = req.observation.fields.filter((f) => !f.sensitive && (f.status === "unanswered" || f.status === "failed"));
     const actions = open.flatMap((f, n) => {
       if (/why do you want/i.test(f.label)) return [{ id: `w${n}`, tool: "fill" as const, uid: f.uid, value: "Acme's payments team works on the problems I spent six years on at Paytm." }];
       if (/card issuing/i.test(f.label)) return [{ id: `c${n}`, tool: "fill" as const, uid: f.uid, value: "Yes" }];
       return [];
     });
-    return { session: "s1", actions, done: true, summary: `Answered ${actions.length}.` };
+    const session = req.session ?? `s${++sessions}`;
+    if (opts.shape === "oneShot" || !actions.length) return { session, actions, done: true, summary: `Answered ${actions.length}.` };
+    return { session, actions, done: false };
   };
   return { site, agent };
 }
