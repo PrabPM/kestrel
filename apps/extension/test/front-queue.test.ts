@@ -10,6 +10,7 @@ type Tab = { id: number; windowId: number; active: boolean };
 const tabs = new Map<number, Tab>();
 const session: Record<string, unknown> = {};
 const local: Record<string, unknown> = {};
+const windows = new Map<number, { id: number; state: string; left: number; top: number; width: number; height: number }>();
 let onMessage: ((req: unknown, sender: unknown, reply: (r: unknown) => void) => boolean | void) | undefined;
 
 const event = () => ({ addListener: () => {}, removeListener: () => {} });
@@ -35,6 +36,10 @@ beforeAll(async () => {
           if (p.active) for (const o of tabs.values()) if (o.windowId === t.windowId) o.active = o.id === id;
           return t;
         },
+      },
+      windows: {
+        get: async (id: number) => { const w = windows.get(id); if (!w) throw new Error(`No window with id: ${id}`); return w; },
+        update: async (id: number, p: Record<string, number>) => Object.assign(windows.get(id)!, p),
       },
       declarativeNetRequest: { updateSessionRules: async () => {} },
     },
@@ -141,5 +146,36 @@ describe("bringing an Autopilot tab forward", () => {
     session.autopilot = { running: true, note: "", done: 0, host: 10, lanes: [framedLane(10, 3, "l")] };
     expect(await askFrom(11, 0, true)).toBe(false);
     expect(tabs.get(1)!.active).toBe(true);
+  });
+
+  // A Chrome window opened for Claude in Chrome sat just below the screen (top 956, work area 32 to 956): its
+  // SmartRecruiters tabs came forward and still were never drawn (Sportradar, Versant, 9 Nov 2026).
+  const askAt = (tabId: number, place: Record<string, number>) => new Promise<unknown>((resolve) => {
+    onMessage!({ type: "autopilot:front", on: true, place }, { tab: tabs.get(tabId) }, (r) => resolve((r as { data: unknown }).data));
+  });
+  const below = { x: 0, y: 956, w: 1464, h: 732, sx: 0, sy: 32, sw: 1470, sh: 924 };
+
+  it("puts a window that is off the screen back on it", async () => {
+    tabs.clear();
+    for (const id of [1, 12]) tabs.set(id, { id, windowId: 9, active: id === 1 });
+    windows.set(9, { id: 9, state: "normal", left: 0, top: 956, width: 1464, height: 732 });
+    session.autopilot = { running: true, note: "", done: 0, lanes: [lane(12, "m")] };
+    expect(await askAt(12, below)).toBe(true);
+    expect(windows.get(9)).toMatchObject({ left: 0, top: 32, width: 1464, height: 732 });
+    await ask(12, false);
+  });
+
+  it("leaves a window on the screen, or a minimised one, where it is", async () => {
+    tabs.clear();
+    for (const id of [1, 13]) tabs.set(id, { id, windowId: 9, active: id === 1 });
+    windows.set(9, { id: 9, state: "normal", left: 200, top: 100, width: 900, height: 700 });
+    session.autopilot = { running: true, note: "", done: 0, lanes: [lane(13, "n")] };
+    await askAt(13, { ...below, x: 200, y: 100, w: 900, h: 700 });
+    expect(windows.get(9)).toMatchObject({ left: 200, top: 100 });
+    await ask(13, false);
+    windows.set(9, { id: 9, state: "minimized", left: 0, top: 956, width: 1464, height: 732 });
+    await askAt(13, below);
+    expect(windows.get(9)).toMatchObject({ top: 956 });
+    await ask(13, false);
   });
 });
