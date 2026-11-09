@@ -356,6 +356,8 @@ function starredInCss(el: HTMLElement): boolean {
  * Versant, Mirantis stopped at Next, 9 Nov 2026).
  */
 const REQUIRED_HOLDER = /required[_-]?(group|wrapper|container|holder)$/i;
+/** An element's class names, an <svg>'s too (its className is an object, not the names). */
+const classes = (n: Element): string[] => (n.getAttribute("class") || "").split(/\s+/).filter(Boolean);
 
 function isRequired(el: HTMLElement, label: string, wrapper?: Element | null): boolean {
   if ((el as HTMLInputElement).required || el.getAttribute("aria-required") === "true") return true;
@@ -365,9 +367,9 @@ function isRequired(el: HTMLElement, label: string, wrapper?: Element | null): b
   const marked = (lab: Element | null | undefined): boolean =>
     !!lab && (/[*✱]|\(required\)/i.test(text(lab)) ||
       // Some kits draw the asterisk in CSS and only mark the label with a class.
-      String(lab.className).split(/\s+/).some((c) => /(^|[_-])required([_-]|$)/i.test(c) && !REQUIRED_HOLDER.test(c)) ||
+      classes(lab).some((c) => /(^|[_-])required([_-]|$)/i.test(c) && !REQUIRED_HOLDER.test(c)) ||
       Array.from(lab.querySelectorAll("[class*='required' i], [class*='asterisk' i], abbr[title='required' i]")).some((n) =>
-        n.matches("abbr, [class*='asterisk' i]") || String(n.className).split(/\s+/).some((c) => /required/i.test(c) && !REQUIRED_HOLDER.test(c))));
+        n.matches("abbr, [class*='asterisk' i]") || classes(n).some((c) => /required/i.test(c) && !REQUIRED_HOLDER.test(c))));
   // The control's own <label for> is the surest place to look.
   const id = el.getAttribute("id");
   if (id) {
