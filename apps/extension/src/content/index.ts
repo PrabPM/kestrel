@@ -17,6 +17,7 @@ import { companyExcluder } from "@kestrel/shared";
 import { GAVE_UP, NOT_HERE, SPENT, UNREADABLE, backFromSpentLink, resendDue } from "../engine/account";
 import { aimLink } from "../engine/mail";
 import { send, type AutopilotJob, type AutopilotResult, type AutopilotStop, type FormCapture } from "../messages";
+import { placeOf } from "../place";
 import { Panel, type PanelState } from "./panel";
 import { NOT_DRAWN, inFront, pressNext, untilDrawn, type Front } from "./front";
 
@@ -594,7 +595,8 @@ function main() {
   let holdsFront = false;
   const front: Front = {
     ask: async (on) => {
-      const r = await send({ type: "autopilot:front", on });
+      // Where its window is: one off the screen is moved back onto it, or Chrome never draws this page (place.ts).
+      const r = await send({ type: "autopilot:front", on, place: on ? placeOf(window) : undefined });
       const ok = !!(r.ok && r.data);
       holdsFront = on && ok;
       return ok;
