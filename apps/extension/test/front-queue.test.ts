@@ -165,6 +165,34 @@ describe("bringing an Autopilot tab forward", () => {
     await ask(12, false);
   });
 
+  it("goes by the window's own bounds when the page reports it as 0 x 0 (a tab that is not drawn)", async () => {
+    tabs.clear();
+    for (const id of [1, 14]) tabs.set(id, { id, windowId: 9, active: id === 1 });
+    windows.set(9, { id: 9, state: "normal", left: 0, top: 956, width: 1464, height: 732 });
+    session.autopilot = { running: true, note: "", done: 0, lanes: [lane(14, "o")] };
+    await askAt(14, { ...below, x: 0, y: 0, w: 0, h: 0 });
+    expect(windows.get(9)).toMatchObject({ left: 0, top: 32, width: 1464, height: 732 });
+    await ask(14, false);
+  });
+
+  // Raised only when it came forward and still was not drawn, and only a normal or maximised window (review, 9 Nov 2026).
+  const raiseAt = (tabId: number) => new Promise<unknown>((resolve) => {
+    onMessage!({ type: "autopilot:front", on: true, raise: true, place: { ...below, y: 100 } }, { tab: tabs.get(tabId) }, (r) => resolve((r as { data: unknown }).data));
+  });
+  it("raises Chrome's window for a tab that asks, unless the window is minimised or full screen", async () => {
+    tabs.clear();
+    for (const id of [1, 15]) tabs.set(id, { id, windowId: 9, active: id === 1 });
+    session.autopilot = { running: true, note: "", done: 0, lanes: [lane(15, "p")] };
+    windows.set(9, { id: 9, state: "normal", left: 0, top: 100, width: 1000, height: 700 });
+    expect(await raiseAt(15)).toBe(true);
+    expect((windows.get(9) as { focused?: boolean }).focused).toBe(true);
+    await ask(15, false);
+    windows.set(9, { id: 9, state: "minimized", left: 0, top: 100, width: 1000, height: 700 });
+    expect(await raiseAt(15)).toBe(false);
+    expect((windows.get(9) as { focused?: boolean }).focused).toBeUndefined();
+    await ask(15, false);
+  });
+
   it("leaves a window on the screen, or a minimised one, where it is", async () => {
     tabs.clear();
     for (const id of [1, 13]) tabs.set(id, { id, windowId: 9, active: id === 1 });

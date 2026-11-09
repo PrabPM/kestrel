@@ -244,6 +244,23 @@ function dateText(f: Field, key: FieldKey, stored: string): string {
 }
 
 /** The field's label and the text around it (its question block, at most ~1,500 characters), for statements a tick box refers to. */
+/**
+ * The block asks, in its own question, whether the candidate wants updates or messages from the employer ("Would you like to
+ * receive updates about the interview process…?"). Only that question is read, never the rest of the block; an opt-out,
+ * an AI-use promise, or a question the classifier puts elsewhere (eligibility, background checks) is never it.
+ */
+function asksForUpdates(near: string): boolean {
+  if (AI_ATTESTATION.test(near.toLowerCase()) || interviewAiPolicy(near.toLowerCase())) return false;
+  const ask = near.split(/(?<=[?])\s+/).map((s) => s.trim()).filter((s) => s.endsWith("?")).pop();
+  if (!ask) return false;
+  const sentence = ask.split(/(?<=[.!])\s+/).pop() ?? ask;
+  if (!/\b(would you like|do you want|do you wish|may we|can we|do you (agree|consent) to (receive|be contacted))\b/i.test(sentence)) return false;
+  if (!/\b(updates?|messages?|texts?|sms|notifications?|alerts?|communications?)\b/i.test(sentence)) return false;
+  if (/\bopt[- ]?out\b|unsubscribe|\bstop\b|\bnot\b|n't\b/i.test(sentence)) return false;
+  const k = classifyField({ label: sentence, choice: false }).key;
+  return k === "custom" || k === "marketing_consent";
+}
+
 function nearbyText(f: Field): string {
   let n: HTMLElement | null = f.el;
   let best = f.label;
@@ -437,6 +454,15 @@ async function fillOne(f: Field, input: EngineInput, facts: FormFacts, ats: AtsI
       return from(await writeCheckbox(f, want), "profile");
     }
     if (current) return done("kept", { value: "checked" });
+    // A lone required "Yes" under a question about receiving updates or messages ("Would you like to receive updates about
+    // the interview process…?", Prosper, 9 Nov 2026): the candidate's standing answer on updates and marketing settles it.
+    if (f.required && /^\s*(yes|i agree|i consent|agree|opt[- ]?in)\s*\*?\s*$/i.test(f.label) && asksForUpdates(nearbyText(f))) {
+      const r = resolveValue("marketing_consent", profile);
+      if (r.kind === "value" && r.value === "yes") {
+        if (!write) return done("suggested", { suggestion: "checked", source: "profile" });
+        return from(await writeCheckbox(f, true), "profile");
+      }
+    }
     // An unknown tick box is a commitment; we only repeat one you made before.
     const hit = bestMemoryMatch(f.label, company, answers, companyAliases);
     if (hit && hit.score >= MEMORY_AUTO && /^(yes|checked|true)$/i.test(hit.item.answer)) {

@@ -236,7 +236,9 @@ const RULES: Rule[] = [
 
   // ---- education ----------------------------------------------------------
   { key: "gpa", re: /\bgpa\b|\bg\.p\.a\.?|grade point/ },
-  { key: "graduation_date", re: /graduat\w+ (date|year)|year of graduation|grad(uation)? year|expected graduation|when (do|did|will) you graduat/ },
+  // "…verify your highest level of education completed… Please indicate your highest degree obtained. Future graduation
+  // dates do not apply." (Tsys, 9 Nov 2026) asks for the degree, its rows GED to Doctorate.
+  { key: "graduation_date", re: /graduat\w+ (date|year)|year of graduation|grad(uation)? year|expected graduation|when (do|did|will) you graduat/, not: /graduation dates? (do|does) not apply|completed, not attended/ },
   { key: "field_of_study", re: /field of study|\bmajor\b|discipline|area of study|concentration|course of study/ },
   // "What is your highest level of completed education?" (Gemini, 8 Nov 2026). A degree still being studied for is not the profile's.
   { key: "degree", re: /\bdegree\b|level of (completed )?education|education level|highest (level of )?(completed )?education/, not: /currently (working )?(toward|towards|pursuing|enrolled)|working toward|pursuing|in progress|anticipated|expected (to )?(graduat|complet)/ },
