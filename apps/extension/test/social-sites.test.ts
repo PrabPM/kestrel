@@ -35,13 +35,13 @@ describe("required Facebook and X boxes", () => {
   it("gives a URL box the scheme its own check wants", async () => {
     const doc = page(`<label for="fb">Facebook URL</label><input id="fb" type="url" name="q_fb" required>`);
     await runAutofill({ doc, profile, answers, company: "Acme" });
-    expect((doc.getElementById("fb") as HTMLInputElement).value).toBe("https://facebook.com");
+    expect((doc.getElementById("fb") as HTMLInputElement).value).toBe("https://facebook.com/");
   });
 
   it("enters the full address once the site has turned the bare one down", async () => {
     const doc = page(`<label for="fb">Facebook</label><input id="fb" name="q_fb" required value="facebook.com">`);
     await runAutofill({ doc, profile, answers, company: "Acme", redo: ["Facebook"] });
-    expect((doc.getElementById("fb") as HTMLInputElement).value).toBe("https://facebook.com");
+    expect((doc.getElementById("fb") as HTMLInputElement).value).toBe("https://facebook.com/");
   });
 
   it("is only for Facebook and X boxes, never a question about them or another network", () => {

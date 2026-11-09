@@ -348,6 +348,15 @@ function starredInCss(el: HTMLElement): boolean {
   return false;
 }
 
+/**
+ * A class that names the box a label's words sit in, required or not, rather than a required mark: SmartRecruiters puts
+ * every label in <span class="c-spl-form-field-label-required-group"> and marks the required ones with a
+ * <span class="c-spl-form-field-required-mark">*</span> inside it. Read as a mark, it made every optional box required,
+ * and the optional Facebook and X boxes got "facebook.com" / "x.com", which SmartRecruiters turns down (Sportradar,
+ * Versant, Mirantis stopped at Next, 9 Nov 2026).
+ */
+const REQUIRED_HOLDER = /required[_-]?(group|wrapper|container|holder)$/i;
+
 function isRequired(el: HTMLElement, label: string, wrapper?: Element | null): boolean {
   if ((el as HTMLInputElement).required || el.getAttribute("aria-required") === "true") return true;
   if (el.closest("[aria-required='true']")) return true;
@@ -356,7 +365,9 @@ function isRequired(el: HTMLElement, label: string, wrapper?: Element | null): b
   const marked = (lab: Element | null | undefined): boolean =>
     !!lab && (/[*✱]|\(required\)/i.test(text(lab)) ||
       // Some kits draw the asterisk in CSS and only mark the label with a class.
-      /(^|[\s_-])required([\s_-]|$)/i.test(String(lab.className)) || !!lab.querySelector("[class*='required' i], [class*='asterisk' i], abbr[title='required' i]"));
+      String(lab.className).split(/\s+/).some((c) => /(^|[_-])required([_-]|$)/i.test(c) && !REQUIRED_HOLDER.test(c)) ||
+      Array.from(lab.querySelectorAll("[class*='required' i], [class*='asterisk' i], abbr[title='required' i]")).some((n) =>
+        n.matches("abbr, [class*='asterisk' i]") || String(n.className).split(/\s+/).some((c) => /required/i.test(c) && !REQUIRED_HOLDER.test(c))));
   // The control's own <label for> is the surest place to look.
   const id = el.getAttribute("id");
   if (id) {
