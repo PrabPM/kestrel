@@ -70,6 +70,8 @@ function dialIndex(country: string, options: string[]): number {
 
 const norm = (s: string) =>
   s.toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9+#' ]+/g, " ").replace(/\s+/g, " ").trim();
+/** Text as lists compare it: lower case, curly quotes straightened, punctuation as spaces. */
+export const normText = norm;
 
 /** The row a list shows when nothing has been chosen. */
 const NO_CHOICE = /^(no selection|not selected|none selected|nothing selected|select( one| an option)?|please select|choose( one)?|[-–—\s]*(select|choose|none)?[-–—\s]*|[-–—\s]+no answer[-–—\s]+)$/i;
@@ -455,6 +457,31 @@ export function parseYearMonth(s: string): { year: string; month: string; day?: 
   if (m) return { year: m[1], month: (m[2] ?? "").padStart(m[2] ? 2 : 0, "0"), day: m[3]?.padStart(2, "0") };
   m = /^(\d{1,2})\/(\d{4})$/.exec(s.trim());
   if (m) return { year: m[2], month: m[1].padStart(2, "0") };
+  return null;
+}
+
+const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/**
+ * Any common way of writing a date, as { year, month, day? }: "2026-12-01", "12/01/2026" (U.S. order), "12/2026",
+ * "December 1, 2026", "1 Dec 2026", "Dec 2026". Null for anything else ("next month", "ASAP").
+ */
+export function parseAnyDate(s: string): { year: string; month: string; day?: string } | null {
+  const t = s.trim().replace(/(\d)(st|nd|rd|th)\b/gi, "$1").replace(/\s+/g, " ");
+  const two = (n: string | number) => String(n).padStart(2, "0");
+  const ok = (y: number, m: number, d?: number) => y >= 1900 && y <= 2200 && m >= 1 && m <= 12 && (d === undefined || (d >= 1 && d <= 31));
+  let m = /^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?(?:T.*)?$/.exec(t);
+  if (m && ok(+m[1], +m[2], m[3] ? +m[3] : undefined)) return { year: m[1], month: two(m[2]), ...(m[3] ? { day: two(m[3]) } : {}) };
+  m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(t);
+  if (m && ok(+m[3], +m[1], +m[2])) return { year: m[3], month: two(m[1]), day: two(m[2]) };
+  m = /^(\d{1,2})[/.-](\d{4})$/.exec(t);
+  if (m && ok(+m[2], +m[1])) return { year: m[2], month: two(m[1]) };
+  const mon = (w: string) => MONTH_NAMES.indexOf(w.slice(0, 3).toLowerCase()) + 1;
+  m = /^([a-z]{3,9})\.? (\d{1,2}),? (\d{4})$/i.exec(t);
+  if (m && mon(m[1]) && ok(+m[3], mon(m[1]), +m[2])) return { year: m[3], month: two(mon(m[1])), day: two(m[2]) };
+  m = /^(\d{1,2}) ([a-z]{3,9})\.?,? (\d{4})$/i.exec(t);
+  if (m && mon(m[2]) && ok(+m[3], mon(m[2]), +m[1])) return { year: m[3], month: two(mon(m[2])), day: two(m[1]) };
+  m = /^([a-z]{3,9})\.?,? (\d{4})$/i.exec(t);
+  if (m && mon(m[1]) && ok(+m[2], mon(m[1]))) return { year: m[2], month: two(mon(m[1])) };
   return null;
 }
 
@@ -1072,6 +1099,8 @@ export function questionCurrency(question: string): string | null {
 }
 
 const per = (yearly: number, period: PayPeriod) => period === "month" ? Math.round(yearly / 12 / 100) * 100 : period === "hour" ? Math.round(yearly / 2080) : yearly;
+/** A yearly figure in another period, rounded as the filler types it (a month to the hundred, an hour to the dollar). */
+export const perPeriod = per;
 
 /**
  * A range the question itself states ("Salary range for this role: $90,000 - $120,000"), as yearly figures. Null when it

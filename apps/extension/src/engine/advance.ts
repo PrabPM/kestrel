@@ -40,6 +40,9 @@ export function findAdvanceButton(doc: Document): Advance | null {
   return pick(deepQueryAll<HTMLElement>(doc, CONTROLS));
 }
 
+/** A button that moves a form on a page (never a bare "Review", never a link): "Save & Next", "Continue to review"… */
+const NEXT = /^(next|continue|save (and|&) continue|save (and|&) next|proceed|next step|next page|continue to (review|next step)|review (your |my )?application|continue application)$/i;
+
 function pick(found: HTMLElement[]): Advance | null {
   const off = switchedOff;
   const all = found.filter((b) => !inOwnUi(b) && !isHidden(b));
@@ -67,9 +70,13 @@ function pick(found: HTMLElement[]): Advance | null {
   // application's own steps: a step, not the application's submit. Neither was known, and both ICE runs stopped at their
   // filled profile with "no button" (8 Nov 2026). Its "Finish Later" is never pressed.
   const profile = (b: HTMLElement) => /^(submit|update) profile$/i.test(label(b)) && (b.tagName !== "A" || (b.getAttribute("role") === "button" && inForm(b)));
-  const next = buttons.filter((b) => (b.tagName !== "A" && /^(next|continue|save (and|&) continue|save and next|proceed|next step)$/i.test(label(b))) || profile(b)).pop();
+  const isNext = (b: HTMLElement) => b.tagName !== "A" && NEXT.test(label(b));
+  const next = buttons.filter((b) => isNext(b) || profile(b)).pop();
   if (next) return { el: next, kind: "next" };
-  // Nothing can be pressed. If the form's own submit is there but switched off, say so rather than "no button".
+  // Nothing can be pressed. If the form's own submit is there but switched off, say so rather than "no button"; and a Next
+  // switched off is a step still wanting an answer, not a finished form ("Filled. Review it and submit": agent, 9 Nov 2026).
   const blocked = all.filter((b) => off(b) && rank(b) > 0).pop();
-  return blocked ? { el: blocked, kind: "submit", disabled: true } : null;
+  if (blocked) return { el: blocked, kind: "submit", disabled: true };
+  const nextOff = all.filter((b) => off(b) && isNext(b)).pop();
+  return nextOff ? { el: nextOff, kind: "next", disabled: true } : null;
 }
