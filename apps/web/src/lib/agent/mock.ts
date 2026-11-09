@@ -442,7 +442,9 @@ function recordAnswer(f: AgentField, p: Profile, job: { title?: string; company?
   }
   // Social profiles the record does not hold, required anyway (Mirantis: "Facebook", "X (fka Twitter)").
   // Only where required: Workday checks these are links, and refused "N/A" in optional ones (Q2, 8 Nov 2026).
-  if (f.required && !options.length && /^\s*(facebook|instagram|tiktok|x( \(fka twitter\))?|twitter|threads|mastodon|bluesky)( (profile|url|handle|link))?\s*:?\s*$/i.test(l)) return "N/A";
+  // Facebook and X: the network's own address, which passes a link check (owner, 9 Nov 2026; the extension does the same).
+  const social = /^\s*(facebook|instagram|tiktok|x( \(fka twitter\))?|twitter|threads|mastodon|bluesky)( (profile|url|handle|link))?\s*:?\s*$/i.exec(l);
+  if (f.required && !options.length && social) return /^facebook$/i.test(social[1]) ? "facebook.com" : /^(x|twitter)\b/i.test(social[1]) ? "x.com" : "N/A";
   // "How did you hear about us?" with nothing saved that fits (McKesson, 8 Nov 2026): Kestrel found the posting on the
   // employer's own careers site, so that option; else a job board. The prompt asks a model for the same.
   if (options.length && /how did you (hear|learn|find out)|where did you (hear|find|learn|see)|(application|referral|candidate) source|source of (your )?(application|referral)/i.test(l)) {

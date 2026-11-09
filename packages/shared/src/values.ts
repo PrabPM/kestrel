@@ -338,6 +338,19 @@ export function onsiteAnswer(question: string, p: Profile, jobLocation = ""): Re
   return { kind: "value", value: "no" };
 }
 
+/**
+ * What goes in a required Facebook or X box when the record holds no such profile: the network's own address, as the
+ * owner asked (9 Nov 2026: "for fb and x if mandatory we just say facebook.com and x.com"), so the form's link check
+ * passes. Workday refused "N/A" ("Error-Facebook Invalid URL", Q2, 8 Nov 2026), and Mirantis requires both. Null for
+ * any other box: other networks, and questions about these ones ("Do you have a Facebook account?").
+ */
+export function socialSite(key: FieldKey, label: string): string | null {
+  const l = label.replace(/\*/g, "").replace(/\((required|optional)\)/gi, "").replace(/\s+/g, " ").trim();
+  if (/^(your )?facebook( (profile|page|account))?( (url|link|address))?:?$/i.test(l)) return "facebook.com";
+  if (key === "twitter" && !/\?$/.test(l) && !/^(do|does|are|have|is)\b/i.test(l)) return "x.com";
+  return null;
+}
+
 /** The profile's answer to a question, where the question's own wording changes what that answer is. */
 export function resolveFor(key: FieldKey, question: string, p: Profile): Resolved {
   if (key === "work_authorization" || key === "sponsorship") {

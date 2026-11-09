@@ -177,6 +177,8 @@ describe("the stand-in model (KESTREL_AGENT=mock)", () => {
       { uid: "onsite", label: "This role requires working onsite in our South San Francisco office 2–3 days per week. Will you be able to meet this requirement by your start date?", kind: "button_group", required: true, status: "unanswered", options: ["Yes", "No"] },
       { uid: "comfy", label: "How comfortable are you working on highly technical product areas and informing design decisions (e.g., APIs, data models, integrations)?", kind: "radio", required: true, status: "unanswered", options: ["Very comfortable – I regularly work at this level", "Somewhat comfortable", "Not comfortable", "Not applicable"] },
       { uid: "fb", label: "Facebook", kind: "text", required: true, status: "unanswered" },
+      { uid: "xfka", label: "X (fka Twitter)", kind: "text", required: true, status: "unanswered" },
+      { uid: "insta", label: "Instagram", kind: "text", required: true, status: "unanswered" },
       { uid: "metro", label: "If you are based in the US, what city/metro area do you reside in or closest to?", kind: "text", required: true, status: "unanswered" },
       // TRM Labs, 8 Nov 2026.
       { uid: "workloc", label: "What is your work location", kind: "text", required: true, status: "unanswered" },
@@ -211,7 +213,10 @@ describe("the stand-in model (KESTREL_AGENT=mock)", () => {
     expect(by.fincrime?.tool).not.toBe("fill");
     expect(v("onsite")).toBe("Yes");
     expect(v("comfy")).toBe("Somewhat comfortable");
-    expect(v("fb")).toBe("N/A");
+    // Facebook and X: the network's own address (owner, 9 Nov 2026); other networks are still "N/A".
+    expect(v("fb")).toBe("facebook.com");
+    expect(v("xfka")).toBe("x.com");
+    expect(v("insta")).toBe("N/A");
     expect(v("metro")).toBe("Atlanta, Georgia, United States");
     expect(v("workloc")).toBe("Atlanta, Georgia, United States");
     expect(v("hpemp")).toBe("No");
