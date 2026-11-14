@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
 import { deleteAnswer, saveAnswer } from "@/app/actions";
 import { Empty, ago } from "@/components/ui";
@@ -13,7 +14,7 @@ export default async function Answers() {
   return (
     <div className="max-w-3xl">
       <h1 className="display text-4xl">Saved answers</h1>
-      <p className="mt-2 text-mute">What you have told employers before. When a new form asks the same thing in different words, Kestrel fills short factual answers and offers longer ones for review. Work-authorization and self-identification answers are not kept here — they live in your profile and are only ever set by you.</p>
+      <p className="mt-2 text-mute">Manage work authorization and self-identification in <Link href="/app/profile" className="underline">Profile</Link>.</p>
 
       <form action={saveAnswer} className="card mt-6 space-y-3 p-5">
         <p className="font-semibold">Add an answer</p>

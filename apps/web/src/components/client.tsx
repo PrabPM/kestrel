@@ -197,7 +197,7 @@ export function JobSitePassword() {
     setOlder("");
     setState(res ? (res.error ? { error: res.error } : { done: fallback ? "Older password saved in this browser." : "Older password removed." }) : { error: "The extension did not answer. Reload this page after installing it." });
   }
-  if (!ext.installed) return <p className="chip chip-amber">Install and connect the extension first: the password is kept there, in your browser, and nowhere else.</p>;
+  if (!ext.installed) return <p className="chip chip-amber">Extension not detected</p>;
   const weak = value.length > 0 && !(value.length >= 8 && /[a-z]/.test(value) && /[A-Z]/.test(value) && /\d/.test(value) && /[^A-Za-z0-9]/.test(value));
   return (
     <div className="max-w-md space-y-2">
@@ -212,7 +212,7 @@ export function JobSitePassword() {
         {state.done ? <span className="text-sm text-moss">{state.done}</span> : null}
         {state.error ? <span role="alert" className="text-sm text-rust-dark">{state.error}</span> : null}
       </div>
-      <p className="text-xs text-mute">Use a password made for this, not one you use anywhere else: every employer site you apply through gets an account with it.</p>
+      <p className="text-xs text-mute">Use a dedicated password. It is reused across employer accounts Kestrel creates.</p>
       {ext.password ? (
         <>
           <label className="block pt-2">
@@ -223,7 +223,7 @@ export function JobSitePassword() {
             <button type="button" className="btn btn-sm" disabled={!older || state.busy} onClick={() => saveOlder(older)} data-testid="account-fallback-save">Save older password</button>
             {ext.older ? <button type="button" className="btn btn-sm btn-ghost" disabled={state.busy} onClick={() => saveOlder("")}>Remove</button> : null}
           </div>
-          <p className="text-xs text-mute">Kestrel tries it once per site, on the site's sign-in, where the job-site password was turned down on an account that already existed (and first there, once it has got in). Never for a new account. Kept in this browser only.</p>
+          <p className="text-xs text-mute">Used only to sign in to existing accounts.</p>
         </>
       ) : null}
     </div>
@@ -272,10 +272,10 @@ export function AutopilotWorkspace({ queued, tools, rules, queue }: { queued: nu
           ? <button className="btn" onClick={() => send({ type: "autopilot", action: "stop" })} data-testid="autopilot-stop">Stop Autopilot</button>
           : <>
               <button className="btn btn-primary" disabled={!queued} onClick={() => begin(true)} data-testid="autopilot-start">Start Autopilot{queued ? ` · ${queued} queued` : ""}</button>
-              <button className="btn btn-ghost btn-sm" disabled={!queued} onClick={() => begin(false)} data-testid="autopilot-start-tabs" title="Each application in a background tab of its own, as before">In background tabs</button>
+              <button className="btn btn-ghost btn-sm" disabled={!queued} onClick={() => begin(false)} data-testid="autopilot-start-tabs" title="Open applications in background tabs">In background tabs</button>
             </>}
         {silent && !ext.running ? <p role="alert" className="w-full text-sm text-rust-dark" data-testid="autopilot-silent">The Kestrel extension did not answer. Reload this page, then press Start again.</p> : null}
-        <span className="text-sm text-mute" data-testid="autopilot-note">{ext.running ? ext.note || "Working through your queue…" : ext.note || (queued ? "Applies right on this page, up to three at a time. Keep this tab open." : "Queue some roles first.")}</span>
+        <span className="text-sm text-mute" data-testid="autopilot-note">{ext.running ? ext.note || "Applying… Keep this tab open." : ext.note}</span>
       </div>
     );
   // Side by side while there is room: one wide, two halves, three thirds from 1280 px. All of them on screen: Chrome
@@ -295,7 +295,7 @@ export function AutopilotWorkspace({ queued, tools, rules, queue }: { queued: nu
               {ext.tabs.map((t) => (
                 <span key={t.runId} className="flex items-center gap-2">
                   <span className="font-semibold">{t.title}</span><span className="text-mute">· {t.company}</span>
-                  <button className="btn btn-sm" onClick={() => send({ type: "autopilot", action: "show", runId: t.runId })}>Show that tab</button>
+                  <button className="btn btn-sm" onClick={() => send({ type: "autopilot", action: "show", runId: t.runId })}>Open tab</button>
                 </span>
               ))}
             </div>

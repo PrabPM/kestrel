@@ -71,7 +71,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<Rec
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="display text-4xl">{sp.welcome ? `Here is where to start, ${user.profile.basics.firstName || "there"}.` : "Roles for you"}</h1>
+          <h1 className="display text-4xl">Roles for you</h1>
           <p className="mt-2 text-sm text-mute">
             {total} open {total === 1 ? "role" : "roles"} {user.families.length ? `across your ${mine.length} role ${mine.length === 1 ? "family" : "families"}` : "across every role family"}
             {refreshed ? ` · employer boards last read ${ago(refreshed)}` : " · employer boards have not been read yet"}
@@ -79,9 +79,9 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<Rec
           <BoardStatus />
           {taste.votes.size ? (
             <form action={resetTaste} className="mt-1 text-xs text-mute">
-              Ranking is tuned by your {taste.votes.size} rating{taste.votes.size === 1 ? "" : "s"} and your applications. <button className="underline" data-testid="reset-taste">Forget my ratings</button>
+              {taste.votes.size} role rating{taste.votes.size === 1 ? "" : "s"}. <button className="underline" data-testid="reset-taste">Forget my ratings</button>
             </form>
-          ) : <p className="mt-1 text-xs text-mute">Rate roles “More like this” or “Not for me” and the ranking learns what you want.</p>}
+          ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
           <form action={refreshJobs}><Pending busy="Starting…" className="btn">Refresh from employer boards</Pending></form>
@@ -92,7 +92,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<Rec
 
       {complete.score < 0.75 ? (
         <p className="mt-5 rounded-xl border border-line bg-white px-4 py-3 text-sm">
-          Your profile is missing <span className="font-semibold">{complete.missing.slice(0, 4).join(", ")}</span>, so fit scores and autofill will be thinner than they could be. <Link className="font-semibold underline" href="/app/profile">Complete your profile</Link>
+          Your profile is missing <span className="font-semibold">{complete.missing.slice(0, 4).join(", ")}</span>. <Link className="font-semibold underline" href="/app/profile">Complete your profile</Link>
         </p>
       ) : null}
 
@@ -114,9 +114,8 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<Rec
 
       <div className="mt-6">
         {!jobs.length && !refreshed ? (
-          <Empty title="Your feed is empty because no employer boards have been read yet.">
-            <p>Kestrel reads openings directly from employers' own boards on Workday, iCIMS, Greenhouse, Oracle and the other applicant systems, every employer it can find on each. The first read takes a while; this page shows its progress.</p>
-            <form action={refreshJobs} className="mt-4"><Pending busy="Starting…" className="btn btn-primary">Load live roles</Pending></form>
+          <Empty title="No roles loaded yet.">
+            <form action={refreshJobs}><Pending busy="Starting…" className="btn btn-primary">Load live roles</Pending></form>
           </Empty>
         ) : !jobs.length ? (
           <Empty title="Nothing matches these filters."><Link href="/app/jobs" className="underline">Clear filters</Link></Empty>

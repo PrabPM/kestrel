@@ -21,7 +21,6 @@ export default async function Tracker() {
   return (
     <div>
       <h1 className="display text-4xl">Tracker</h1>
-      <p className="mt-2 text-sm text-mute">Every application the extension or Autopilot touches lands here on its own.</p>
       <div className="mt-6 grid gap-3 sm:grid-cols-4">
         {[["Applied", sent.length], ["This week", week], ["Interviews or offers", responses], ["Response rate", sent.length ? `${Math.round((responses / sent.length) * 100)}%` : "—"]].map(([l, v]) => (
           <div key={l} className="card p-4"><p className="font-display text-3xl">{v}</p><p className="text-xs font-medium text-mute">{l}</p></div>

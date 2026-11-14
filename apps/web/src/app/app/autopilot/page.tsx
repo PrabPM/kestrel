@@ -31,10 +31,7 @@ export default async function Autopilot() {
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="display text-4xl">Autopilot</h1>
-        <p className="mt-2 max-w-2xl text-mute">Works through your queue right on this page, up to three applications at a time side by side: each is filled from your profile, gets its short answers drafted, and — if you allow it — is submitted, then the next one takes its place. Workday, Oracle and other sites you sign in to run one at a time in a tab of their own. Whatever it cannot finish stays in the queue marked “Needs you”, with what it is waiting for.</p>
-      </div>
+      <h1 className="display text-4xl">Autopilot</h1>
 
       <AutopilotWorkspace
         queued={queued}
@@ -47,11 +44,11 @@ export default async function Autopilot() {
           <h2 className="font-display text-2xl">Rules</h2>
           <fieldset className="space-y-2">
             <legend className="label">When an application is completely filled</legend>
-            <input type="hidden" name="mode" value="auto" /><div className="rounded-xl border border-line p-3"><span className="font-semibold">Submit it for me</span><span className="block text-sm text-mute">Only when no required question is unanswered and nothing failed. You get a receipt for each.</span></div>
+            <input type="hidden" name="mode" value="auto" /><div className="rounded-xl border border-line p-3"><span className="font-semibold">Submit it for me</span><span className="block text-sm text-mute">Submits when required fields are complete and no errors remain.</span></div>
           </fieldset>
           <fieldset className="space-y-2 rounded-xl border border-line p-3">
             <legend className="label px-1">Schedule</legend>
-            <label className="flex gap-3"><input type="checkbox" name="scheduleEnabled" defaultChecked={s.schedule.enabled} className="mt-1" data-testid="schedule-enabled" /><span><span className="font-semibold">Run every day by itself</span><span className="block text-sm text-mute">At the time below, Autopilot queues your best new matches and starts. Your browser needs to be open; if it is closed then, the run starts when you next open it that day.</span></span></label>
+            <label className="flex gap-3"><input type="checkbox" name="scheduleEnabled" defaultChecked={s.schedule.enabled} className="mt-1" data-testid="schedule-enabled" /><span><span className="font-semibold">Run daily</span><span className="block text-sm text-mute">Requires Chrome to be open.</span></span></label>
             <div className="flex flex-wrap items-center gap-3 pl-7 text-sm">
               <label className="flex items-center gap-2">At <input className="input !w-28" type="time" name="scheduleTime" defaultValue={s.schedule.time} /></label>
               <label className="flex items-center gap-2">queue up to <input className="input !w-20" type="number" name="scheduleCount" min={1} max={25} defaultValue={s.schedule.count} /> new matches</label>
@@ -59,18 +56,16 @@ export default async function Autopilot() {
             {s.schedule.lastRunOn ? <p className="pl-7 text-xs text-mute">Last scheduled run: {s.schedule.lastRunOn}</p> : null}
           </fieldset>
           {owner
-            ? <p className="text-sm"><span className="label">Applications per day</span><span className="block font-semibold" data-testid="no-daily-cap">No daily limit on this account (owner)</span><input type="hidden" name="dailyCap" value={s.dailyCap} /></p>
+            ? <p className="text-sm"><span className="label">Applications per day</span><span className="block font-semibold" data-testid="no-daily-cap">No daily limit</span><input type="hidden" name="dailyCap" value={s.dailyCap} /></p>
             : <label className="block"><span className="label">Applications per day, at most</span><input className="input !w-28" type="number" name="dailyCap" min={1} max={40} defaultValue={s.dailyCap} /></label>}
-          <div className="rounded-xl border border-line p-3" data-testid="ai-fills-all"><span className="font-semibold">AI fills everything, A to Z{agentOn ? ` (${agentModel})` : ""}</span><span className="block text-sm text-mute">The AI agent answers every open question from your resume, story bank and past answers, its drafts go in without waiting for your review, and privacy-notice and “information is accurate” acknowledgements are ticked for you. Eligibility, demographic and legal questions come only from your profile; it never states a figure that is not in your record. <a className="underline" href="/app/agent">Try it on a sample application</a>.</span>{!agentOn && <span className="mt-1 block text-sm text-amber" data-testid="agent-off">{agent.error} Autopilot still fills from your profile and saved answers; questions those do not cover are left in the tab for you or your own agents.</span>}</div>
+          <div className="rounded-xl border border-line p-3" data-testid="ai-fills-all"><span className="font-semibold">AI drafting{agentOn ? ` (${agentModel})` : ""}</span><span className="block text-sm text-mute">Autopilot can submit drafts and accept routine acknowledgements. <a className="underline" href="/app/agent">Try a sample</a>.</span>{!agentOn && <span className="mt-1 block text-sm text-amber" data-testid="agent-off">{agent.error} Autofill is still available.</span>}</div>
           <fieldset className="space-y-2 rounded-xl border border-line p-3" data-testid="guard">
             <legend className="px-1 font-semibold">Reputation rules</legend>
-            <p className="text-sm text-mute">So employers never see a bot. Autopilot skips a posting, and says why, when it would break one of these.</p>
             <label className="block text-sm">At most <input className="input !inline-block !w-16 !py-0.5 text-center" type="number" name="perCompany" min={0} max={50} defaultValue={s.guard.perCompany} /> applications to one employer every <input className="input !inline-block !w-16 !py-0.5 text-center" type="number" name="companyDays" min={1} max={365} defaultValue={s.guard.companyDays} /> days <span className="text-mute">(0 = no limit)</span></label>
             <label className="block text-sm">Never the same role at the same employer again within <input className="input !inline-block !w-16 !py-0.5 text-center" type="number" name="reapplyDays" min={0} max={730} defaultValue={s.guard.reapplyDays} /> days</label>
             <label className="block text-sm">Skip postings with a fit score under <input className="input !inline-block !w-16 !py-0.5 text-center" type="number" name="minFit" min={0} max={100} defaultValue={s.guard.minFit} /> <span className="text-mute">(0 = off; practice postings are exempt)</span></label>
           </fieldset>
           <button className="btn btn-dark">Save rules</button>
-          <p className="text-xs text-mute">Autopilot never solves CAPTCHAs or touches LinkedIn or Indeed, and creates employer-site accounts only if you allow it under Profile → Employer-site accounts. Otherwise it pauses and hands you the tab.</p>
         </form>}
         queue={<>
           <h2 className="font-display text-2xl">Queue and history</h2>

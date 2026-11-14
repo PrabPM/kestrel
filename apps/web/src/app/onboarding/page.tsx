@@ -12,8 +12,7 @@ export default async function Page() {
   return (
     <main className="mx-auto max-w-3xl px-5 py-10">
       <Logo />
-      <h1 className="display mt-8 text-4xl sm:text-5xl">Six quick things, then your feed.</h1>
-      <p className="mt-3 max-w-xl text-mute">About three minutes. The more you set here, the less Kestrel has to stop and ask.</p>
+      <h1 className="display mt-8 text-4xl sm:text-5xl">Set up your profile</h1>
       <div className="mt-8">
         <Onboarding initial={user.profile} picked={user.families} families={FAMILIES.map((f) => ({ id: f.id, label: f.label, blurb: f.blurb }))} />
       </div>

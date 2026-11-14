@@ -57,16 +57,15 @@ export default async function Landing() {
       {/* Hero */}
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-10 lg:grid-cols-[1.05fr_0.95fr] lg:pt-16">
         <div>
-          <p className="eyebrow">Job applications, filled and tracked for you</p>
           <h1 className="display mt-5 text-5xl sm:text-6xl lg:text-[4.4rem]">
-            Your job search, run for you. <span className="text-rust">With receipts.</span>
+            Find roles and fill applications faster
           </h1>
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-mute">
-            Kestrel reads employer job boards directly, ranks roles against your background, and fills the application — Workday included — in your own browser. Then it shows you every field it entered and the few it left for you.
+            Find roles on employer job boards, autofill applications in Chrome, and track what was submitted.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link href={cta.href} className="btn btn-primary btn-lg">{cta.label}</Link>
-            <a href="/practice/workday.html" className="btn btn-lg">Try it on a practice application</a>
+            <a href="/practice/workday.html" className="btn btn-lg">Try a practice application</a>
           </div>
           <p className="mt-4 text-sm text-mute">Autofill, tracker and saved answers are free. No card to start.</p>
         </div>
@@ -120,18 +119,16 @@ export default async function Landing() {
 
       {/* How it works */}
       <section id="how" className="mx-auto max-w-6xl px-5 py-20">
-        <p className="eyebrow">How it works</p>
-        <h2 className="display mt-3 text-4xl">From posting to submitted, in four moves.</h2>
+        <h2 className="display text-4xl">How it works</h2>
         <ol className="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
           {[
-            ["Discover", "Kestrel pulls openings straight from employers' own applicant systems, and retires them the day the employer does."],
-            ["Rank", "Each role is scored against your titles, skills, level and location. Blockers — no sponsorship, clearance required, too many years asked — are flagged before you spend a minute."],
-            ["Fill", "The extension completes the form from your profile: repeating work history, dropdowns, date pickers, resume upload. Step by step on multi-page forms."],
-            ["Submit", "Autopilot submits each application once nothing is left to answer. Every one lands in your tracker."],
-          ].map(([t, d], i) => (
+            ["Find roles", "Browse openings from employer job boards."],
+            ["Check fit", "See how each role matches your skills and preferences."],
+            ["Autofill", "Use your profile and résumé to complete forms in Chrome."],
+            ["Track applications", "Review submissions and applications that need your attention."],
+          ].map(([t, d]) => (
             <li key={t} className="card p-6">
-              <p className="font-display text-4xl text-rust">{i + 1}</p>
-              <p className="mt-3 font-semibold">{t}</p>
+              <p className="font-semibold">{t}</p>
               <p className="mt-1.5 text-sm leading-relaxed text-mute">{d}</p>
             </li>
           ))}
